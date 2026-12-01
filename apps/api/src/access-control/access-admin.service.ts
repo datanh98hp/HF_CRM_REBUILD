@@ -710,7 +710,7 @@ export class AccessAdminService {
     const where: Prisma.CustomerStatusHistoryWhereInput = {
       ...(branchIds === null ? {} : { customer: { branchId: { in: branchIds } } }),
       ...(query.adviserId ? { changedById: query.adviserId } : {}),
-      ...(query.result ? { toStatus: query.result as import('../generated/prisma/client.js').CustomerStatus } : {}),
+      ...(query.result ? { toStatus: query.result } : {}),
       ...(from || to ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
       ...(query.search ? { customer: { ...(branchIds === null ? {} : { branchId: { in: branchIds } }), OR: [
         { fullName: { contains: query.search, mode: 'insensitive' } },
@@ -739,7 +739,7 @@ export class AccessAdminService {
     const where: Prisma.CustomerStatusHistoryWhereInput = {
       ...(branchIds === null ? {} : { customer: { branchId: { in: branchIds } } }),
       ...(query.adviserId ? { changedById: query.adviserId } : {}),
-      ...(query.result ? { toStatus: query.result as import('../generated/prisma/client.js').CustomerStatus } : {}),
+      ...(query.result ? { toStatus: query.result } : {}),
       ...(from || to ? { createdAt: { ...(from ? { gte: from } : {}), ...(to ? { lte: to } : {}) } } : {}),
       ...(query.search ? { customer: { ...(branchIds === null ? {} : { branchId: { in: branchIds } }), OR: [{ fullName: { contains: query.search, mode: 'insensitive' } }, { phone: { contains: query.search } }, { address: { contains: query.search, mode: 'insensitive' } }] } } : {}),
     };

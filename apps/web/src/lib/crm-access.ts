@@ -93,6 +93,7 @@ const vietnamesePermissionDescriptions: Record<string, string> = {
   'branches.read': 'Xem chi nhánh trong phạm vi được cấp.',
   'customers.assign': 'Phân công khách hàng trong phạm vi được cấp.',
   'customers.read': 'Xem dữ liệu khách hàng trong phạm vi được cấp.',
+  'customer-statuses.manage': 'Quản lý quy trình trạng thái khách hàng (chỉ ADMIN).',
   'loan-applications.assign': 'Phân công hồ sơ vay trong phạm vi được cấp.',
   'loan-applications.read': 'Xem hồ sơ vay trong phạm vi được cấp.',
   'permissions.delegate': 'Ủy quyền quyền chức năng và phạm vi trong giới hạn thẩm quyền được giao.',

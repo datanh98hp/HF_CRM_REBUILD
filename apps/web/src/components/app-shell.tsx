@@ -9,6 +9,7 @@ import {
   ChevronRight,
   FileCheck2,
   FileSpreadsheet,
+  GitBranch,
   ScrollText,
   LogOut,
   Menu,
@@ -25,7 +26,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-type AccessSection = 'customers' | 'customer-import' | 'products' | 'contracts' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
+type AccessSection = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
 type CapabilityNotice = { status: string; ready: boolean; messageVi: string };
 type ShellProps = {
   children: ReactNode;
@@ -38,6 +39,7 @@ type ShellProps = {
   canReadAudit: boolean;
   canReadCustomers: boolean;
   canImportCustomers: boolean;
+  canManageCustomerStatuses: boolean;
   canAccessPlans: boolean;
   canReadPlanCatalog: boolean;
   canReadTasks: boolean;
@@ -75,6 +77,7 @@ export function AppShell({
   canReadAudit,
   canReadCustomers,
   canImportCustomers,
+  canManageCustomerStatuses,
   canAccessPlans,
   canReadPlanCatalog,
   canReadTasks,
@@ -156,6 +159,7 @@ export function AppShell({
         ...(canReadBranches ? [{ key: 'branches', label: 'Chi nhánh', icon: Building2, section: 'branches' as const }] : []),
         ...(canReadRoles ? [{ key: 'roles', label: 'Vai trò & quyền', icon: ShieldCheck, section: 'roles' as const }] : []),
         ...(canReadAudit ? [{ key: 'audit', label: 'Nhật ký hệ thống', icon: ScrollText, section: 'audit' as const }] : []),
+        ...(canManageCustomerStatuses ? [{ key: 'customer-statuses', label: 'Quản lý trạng thái khách hàng', icon: GitBranch, section: 'customer-statuses' as const }] : []),
       ],
     },
     { label: 'Tài khoản', items: [{ key: 'profile', label: 'Hồ sơ của tôi', icon: UserRound, section: null }] },
@@ -173,6 +177,8 @@ export function AppShell({
       ? 'Sản phẩm vay'
     : activeSection === 'customer-import'
       ? 'Nhập khách hàng'
+    : activeSection === 'customer-statuses'
+      ? 'Quản lý trạng thái khách hàng'
     : activeSection === 'contracts'
       ? 'Quản lý Hợp đồng'
     : activeSection === 'users'

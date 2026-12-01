@@ -486,9 +486,9 @@ function ContractWorkspace({
 
       <section className="mb-4 grid min-w-0 grid-cols-1 items-end gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)] sm:p-4 xl:w-[65%]" aria-label="Bộ lọc hợp đồng">
         <form onSubmit={submitSearch} className="grid min-w-0 gap-1.5">
-          <label htmlFor="contract-search" className="text-sm font-medium text-slate-800">Mã hợp đồng</label>
+          <label htmlFor="contract-search" className="text-sm font-medium text-slate-800">Tìm hồ sơ hợp đồng</label>
           <div className="flex min-w-0 gap-2">
-            <Input id="contract-search" value={searchText} onChange={(event) => setSearchText(event.target.value)} maxLength={120} placeholder="Nhập mã hợp đồng" className="h-10 min-w-0 flex-1 bg-white" />
+            <Input id="contract-search" value={searchText} onChange={(event) => setSearchText(event.target.value)} maxLength={120} placeholder="Mã hồ sơ, họ tên, CCCD hoặc số điện thoại" className="h-10 min-w-0 flex-1 bg-white" />
             <Button type="submit" variant="outline" className="h-10 shrink-0" aria-label="Tìm hợp đồng"><Search aria-hidden="true" />Tìm</Button>
           </div>
         </form>

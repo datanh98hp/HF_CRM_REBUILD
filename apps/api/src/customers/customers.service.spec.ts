@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { ForbiddenException } from '@nestjs/common';
-import { AccessScope, CustomerStatus, LoanContractStatus, Prisma } from '../generated/prisma/client.js';
+import { AccessScope, LoanContractStatus, Prisma } from '../generated/prisma/client.js';
 import { CustomersService } from './customers.service.js';
 
 describe('CustomersService contract approval', () => {
@@ -28,7 +28,7 @@ describe('CustomersService contract approval', () => {
   let service: CustomersService;
 
   beforeEach(() => {
-    customer = { id: contract.customerId, branchId: contract.branchId, createdById: 'owner-id', status: CustomerStatus.QUALIFIED, assignments: [] };
+    customer = { id: contract.customerId, branchId: contract.branchId, createdById: 'owner-id', status: 'QUALIFIED', assignments: [] };
     tx = {
       loanProduct: {
         updateMany: jest.fn(async () => ({ count: 1 })),
@@ -155,8 +155,8 @@ describe('CustomersService contract approval', () => {
     const createdAt = new Date('2026-11-25T05:30:00.000Z');
     prisma.customerStatusHistory.findMany.mockResolvedValue([{
       id: 'history-id',
-      fromStatus: CustomerStatus.NEW,
-      toStatus: CustomerStatus.CONTACTED,
+      fromStatus: 'NEW',
+      toStatus: 'CONTACTED',
       reason: 'Đã gọi và hẹn tư vấn',
       createdAt,
       changedBy: { displayName: 'Tư vấn viên' },
@@ -166,8 +166,8 @@ describe('CustomersService contract approval', () => {
     await expect(service.customerStatusHistory(actor, customer.id)).resolves.toEqual({
       items: [{
         id: 'history-id',
-        fromStatus: CustomerStatus.NEW,
-        toStatus: CustomerStatus.CONTACTED,
+        fromStatus: 'NEW',
+        toStatus: 'CONTACTED',
         reason: 'Đã gọi và hẹn tư vấn',
         changedAt: createdAt,
         changedBy: 'Tư vấn viên',
@@ -179,8 +179,8 @@ describe('CustomersService contract approval', () => {
   it('paginates customer status history without dropping older entries', async () => {
     const entries = Array.from({ length: 11 }, (_, index) => ({
       id: `history-${index + 1}`,
-      fromStatus: CustomerStatus.NEW,
-      toStatus: CustomerStatus.CONTACTED,
+      fromStatus: 'NEW',
+      toStatus: 'CONTACTED',
       reason: `Ghi chú ${index + 1}`,
       createdAt: new Date(`2026-11-${String(25 - index).padStart(2, '0')}T05:30:00.000Z`),
       changedBy: null,
@@ -335,13 +335,13 @@ describe('CustomersService contract approval', () => {
     expect(result.status).toBe(LoanContractStatus.APPROVED);
     expect(tx.customer.update).toHaveBeenCalledWith({
       where: { id: customer.id },
-      data: { status: CustomerStatus.CONVERTED },
+      data: { status: 'CONVERTED' },
     });
     expect(tx.customerStatusHistory.create).toHaveBeenCalledWith({
       data: {
         customerId: customer.id,
-        fromStatus: CustomerStatus.QUALIFIED,
-        toStatus: CustomerStatus.CONVERTED,
+        fromStatus: 'QUALIFIED',
+        toStatus: 'CONVERTED',
         reason: 'Automatically converted after a loan contract was approved',
         changedById: actor.id,
       },
@@ -349,13 +349,13 @@ describe('CustomersService contract approval', () => {
     expect(audit.write).toHaveBeenCalledWith(tx, expect.objectContaining({
       action: 'customer.status.changed',
       targetId: customer.id,
-      beforeState: { status: CustomerStatus.QUALIFIED },
-      afterState: { status: CustomerStatus.CONVERTED },
+      beforeState: { status: 'QUALIFIED' },
+      afterState: { status: 'CONVERTED' },
     }));
   });
 
   it('does not create duplicate conversion history for an already converted customer', async () => {
-    customer.status = CustomerStatus.CONVERTED;
+    customer.status = 'CONVERTED';
 
     await service.approveContract(actor, contract.id);
 
@@ -394,6 +394,21 @@ describe('CustomersService contract approval', () => {
     access.hasPermission.mockResolvedValue(true);
     const globalResult = await service.listLoanContracts(actor, { pageSize: 10 });
     expect(globalResult.items[0]).toHaveProperty('canReview', true);
+  });
+
+  it('searches contracts by contract number, customer name, CCCD, and normalized phone', async () => {
+    await service.listLoanContracts(actor, { pageSize: 10, search: '  0912 345 678  ' });
+
+    expect(prisma.loanContract.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        OR: [
+          { contractNumber: { contains: '0912 345 678', mode: 'insensitive' } },
+          { customer: { is: { fullName: { contains: '0912 345 678', mode: 'insensitive' } } } },
+          { customer: { is: { cccd: { contains: '0912 345 678', mode: 'insensitive' } } } },
+          { customer: { is: { phoneNormalized: { contains: '0912345678' } } } },
+        ],
+      },
+    }));
   });
 
   it('limits unapproved customer product details and includes approved source and description', async () => {

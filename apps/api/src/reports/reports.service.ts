@@ -119,14 +119,6 @@ export function disbursementWithinScope(
     && (!selection.adviserId || selection.adviserId === owner.adviserId);
 }
 
-const customerStatusLabels: Record<string, string> = {
-  NEW: 'Mới',
-  CONTACTED: 'Đã liên hệ',
-  QUALIFIED: 'Tiềm năng',
-  IN_PROGRESS: 'Đang tư vấn',
-  CONVERTED: 'Đã chuyển đổi',
-  CLOSED: 'Đã đóng',
-};
 const planStatusLabels: Record<string, string> = {
   DRAFT: 'Bản nháp',
   PENDING_APPROVAL: 'Chờ duyệt',
@@ -654,6 +646,12 @@ export class ReportsService {
       select: { id: true, branchId: true, status: true, createdAt: true },
     }));
     const statusCounts = groupCounts(customers, (row) => row.status);
+    const customerStatusDefinitions = await this.prisma.customerStatusDefinition.findMany({
+      select: { code: true, name: true },
+    });
+    const customerStatusLabels = Object.fromEntries(
+      customerStatusDefinitions.map(({ code, name }) => [code, name]),
+    );
     const branchCounts = groupCounts(customers, (row) => row.branchId);
     const branchIds = [...branchCounts.keys()];
     const branches = branchIds.length

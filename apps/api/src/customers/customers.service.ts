@@ -12,7 +12,6 @@ import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   AccessScope,
-  CustomerStatus,
   DuplicateReviewStatus,
   LoanContractStatus,
   LoanProductStatus,
@@ -27,6 +26,7 @@ import {
   AssignCustomerDto,
   BulkAssignCustomersDto,
   ChangeCustomerStatusDto,
+  CreateCustomerStatusDto,
   CreateCustomerDto,
   CreateLoanContractDto,
   CreateLoanContractDisbursementDto,
@@ -38,10 +38,12 @@ import {
   CustomerListQueryDto,
   LoanProductListQueryDto,
   ResolveDuplicateDto,
+  ReorderCustomerStatusesDto,
   SetLoanProductFormulaDto,
   SetLoanProductStatusDto,
   UpdateLoanProductDto,
   UpdateCustomerDto,
+  UpdateCustomerStatusDto,
   UpdateLoanRequestStatusDto,
 } from './customer.dto.js';
 import { normalizeVietnamesePhone, normalizeVietnamesePhoneSearch } from './phone-normalizer.js';
@@ -267,7 +269,10 @@ export class CustomersService {
     await this.assertCustomerAccess(actor, 'customers.manage', customer);
     if (customer.status === dto.status) throw new BadRequestException({ code: 'CUSTOMER_STATUS_UNCHANGED' });
     return this.prisma.$transaction(async (tx) => {
-      if (dto.status === CustomerStatus.CONVERTED) {
+      const definition = await tx.customerStatusDefinition.findUnique({ where: { code: dto.status } });
+      if (!definition) throw new BadRequestException({ code: 'CUSTOMER_STATUS_NOT_FOUND' });
+      if (!definition.isActive) throw new ConflictException({ code: 'CUSTOMER_STATUS_INACTIVE' });
+      if (dto.status === 'CONVERTED') {
         const contractCount = await tx.loanContract.count({
           where: {
             customerId,
@@ -291,6 +296,194 @@ export class CustomersService {
         reason: dto.reason.trim(), beforeState: { status: customer.status }, afterState: { status: updated.status }, requestId: requestId(request),
       });
       return updated;
+    });
+  }
+
+  async listCustomerStatuses(actor: ActorContext) {
+    this.assertStaff(actor);
+    await this.access.assertPermission(actor.id, 'customers.read');
+    const [definitions, customers, fromHistory, toHistory] = await this.prisma.$transaction([
+      this.prisma.customerStatusDefinition.findMany({ orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] }),
+      this.prisma.customer.groupBy({ by: ['status'], orderBy: { status: 'asc' }, _count: { _all: true } }),
+      this.prisma.customerStatusHistory.groupBy({ by: ['fromStatus'], orderBy: { fromStatus: 'asc' }, _count: { _all: true } }),
+      this.prisma.customerStatusHistory.groupBy({ by: ['toStatus'], orderBy: { toStatus: 'asc' }, _count: { _all: true } }),
+    ] as const);
+    const readCount = (count: { _all?: number } | true | undefined) =>
+      typeof count === 'object' && count !== null ? count._all ?? 0 : 0;
+    const customerCounts = new Map(customers.map(({ status, _count }) => [status, readCount(_count)]));
+    const historyCounts = new Map<string, number>();
+    for (const { fromStatus, _count } of fromHistory) {
+      historyCounts.set(fromStatus, (historyCounts.get(fromStatus) ?? 0) + readCount(_count));
+    }
+    for (const { toStatus, _count } of toHistory) {
+      historyCounts.set(toStatus, (historyCounts.get(toStatus) ?? 0) + readCount(_count));
+    }
+    return definitions.map((definition) => {
+      const customerCount = customerCounts.get(definition.code) ?? 0;
+      const historyCount = historyCounts.get(definition.code) ?? 0;
+      return { ...definition, customerCount, historyCount, usageCount: customerCount + historyCount };
+    });
+  }
+
+  async createCustomerStatus(actor: ActorContext, dto: CreateCustomerStatusDto, request?: ActorRequest) {
+    await this.assertCustomerStatusAdmin(actor);
+    const name = dto.name.trim();
+    if (name.length < 2) throw new BadRequestException({ code: 'CUSTOMER_STATUS_NAME_INVALID' });
+    return this.prisma.$transaction(async (tx) => {
+      const duplicateName = await tx.customerStatusDefinition.findFirst({
+        where: { name: { equals: name, mode: 'insensitive' } },
+        select: { code: true },
+      });
+      if (duplicateName) throw new ConflictException({ code: 'CUSTOMER_STATUS_NAME_EXISTS' });
+
+      const baseCode = this.customerStatusCodeBase(name);
+      let code = baseCode;
+      let suffix = 2;
+      while (await tx.customerStatusDefinition.findUnique({ where: { code }, select: { code: true } })) {
+        const ending = `_${suffix}`;
+        code = `${baseCode.slice(0, 64 - ending.length)}${ending}`;
+        suffix += 1;
+      }
+
+      const lastDefinition = await tx.customerStatusDefinition.findFirst({
+        orderBy: { sortOrder: 'desc' },
+        select: { sortOrder: true },
+      });
+      const created = await tx.customerStatusDefinition.create({
+        data: {
+          code,
+          name,
+          color: dto.color ?? 'gray',
+          sortOrder: (lastDefinition?.sortOrder ?? -1) + 1,
+          isActive: dto.isActive ?? true,
+        },
+      });
+      await this.audit.write(tx, {
+        actor,
+        action: 'customer_status.created',
+        targetType: 'customer_status',
+        targetId: created.code,
+        afterState: { code: created.code, name: created.name, color: created.color, isActive: created.isActive },
+        requestId: requestId(request),
+      });
+      return created;
+    });
+  }
+
+  async updateCustomerStatus(
+    actor: ActorContext,
+    code: string,
+    dto: UpdateCustomerStatusDto,
+    request?: ActorRequest,
+  ) {
+    await this.assertCustomerStatusAdmin(actor);
+    if (dto.name === undefined && dto.color === undefined && dto.isActive === undefined) {
+      throw new BadRequestException({ code: 'CUSTOMER_STATUS_UPDATE_EMPTY' });
+    }
+    if (code === 'CONVERTED' && dto.isActive === false) {
+      throw new ConflictException({ code: 'CUSTOMER_STATUS_REQUIRED' });
+    }
+
+    return this.prisma.$transaction(async (tx) => {
+      const existing = await tx.customerStatusDefinition.findUnique({ where: { code } });
+      if (!existing) throw new NotFoundException({ code: 'CUSTOMER_STATUS_NOT_FOUND' });
+      const name = dto.name?.trim();
+      if (dto.name !== undefined && (!name || name.length < 2)) {
+        throw new BadRequestException({ code: 'CUSTOMER_STATUS_NAME_INVALID' });
+      }
+      if (name && name.toLocaleLowerCase('vi') !== existing.name.toLocaleLowerCase('vi')) {
+        const duplicateName = await tx.customerStatusDefinition.findFirst({
+          where: { code: { not: code }, name: { equals: name, mode: 'insensitive' } },
+          select: { code: true },
+        });
+        if (duplicateName) throw new ConflictException({ code: 'CUSTOMER_STATUS_NAME_EXISTS' });
+      }
+      const joiningWorkflow = dto.isActive === true && !existing.isActive;
+      const lastDefinition = joiningWorkflow
+        ? await tx.customerStatusDefinition.findFirst({
+          orderBy: { sortOrder: 'desc' },
+          select: { sortOrder: true },
+        })
+        : null;
+      const updated = await tx.customerStatusDefinition.update({
+        where: { code },
+        data: {
+          ...(name ? { name } : {}),
+          ...(dto.color !== undefined ? { color: dto.color } : {}),
+          ...(dto.isActive !== undefined ? { isActive: dto.isActive } : {}),
+          ...(joiningWorkflow ? { sortOrder: (lastDefinition?.sortOrder ?? -1) + 1 } : {}),
+        },
+      });
+      await this.audit.write(tx, {
+        actor,
+        action: 'customer_status.updated',
+        targetType: 'customer_status',
+        targetId: code,
+        beforeState: { name: existing.name, color: existing.color, isActive: existing.isActive },
+        afterState: { name: updated.name, color: updated.color, isActive: updated.isActive },
+        requestId: requestId(request),
+      });
+      return updated;
+    });
+  }
+
+  async reorderCustomerStatuses(actor: ActorContext, dto: ReorderCustomerStatusesDto, request?: ActorRequest) {
+    await this.assertCustomerStatusAdmin(actor);
+    return this.prisma.$transaction(async (tx) => {
+      const definitions = await tx.customerStatusDefinition.findMany({
+        select: { code: true, sortOrder: true },
+        orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+      });
+      const currentCodes = new Set(definitions.map(({ code }) => code));
+      if (dto.codes.length !== currentCodes.size || dto.codes.some((code) => !currentCodes.has(code))) {
+        throw new BadRequestException({ code: 'CUSTOMER_STATUS_ORDER_MISMATCH' });
+      }
+      await Promise.all(dto.codes.map((code, index) => tx.customerStatusDefinition.update({
+        where: { code },
+        data: { sortOrder: index },
+      })));
+      const ordered = await tx.customerStatusDefinition.findMany({
+        orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+      });
+      await this.audit.write(tx, {
+        actor,
+        action: 'customer_status.reordered',
+        targetType: 'customer_status_workflow',
+        beforeState: definitions.map(({ code }) => code),
+        afterState: dto.codes,
+        requestId: requestId(request),
+      });
+      return ordered;
+    });
+  }
+
+  async deleteCustomerStatus(actor: ActorContext, code: string, request?: ActorRequest) {
+    await this.assertCustomerStatusAdmin(actor);
+    if (code === 'CONVERTED') throw new ConflictException({ code: 'CUSTOMER_STATUS_REQUIRED' });
+    return this.prisma.$transaction(async (tx) => {
+      const definition = await tx.customerStatusDefinition.findUnique({ where: { code } });
+      if (!definition) throw new NotFoundException({ code: 'CUSTOMER_STATUS_NOT_FOUND' });
+      const [customerCount, historyCount] = await Promise.all([
+        tx.customer.count({ where: { status: code } }),
+        tx.customerStatusHistory.count({ where: { OR: [{ fromStatus: code }, { toStatus: code }] } }),
+      ]);
+      if (customerCount || historyCount) {
+        throw new ConflictException({
+          code: 'CUSTOMER_STATUS_IN_USE',
+          customerCount,
+          historyCount,
+        });
+      }
+      await tx.customerStatusDefinition.delete({ where: { code } });
+      await this.audit.write(tx, {
+        actor,
+        action: 'customer_status.deleted',
+        targetType: 'customer_status',
+        targetId: code,
+        beforeState: { name: definition.name, isActive: definition.isActive },
+        requestId: requestId(request),
+      });
+      return { code };
     });
   }
 
@@ -857,11 +1050,22 @@ export class CustomersService {
 
   async listLoanContracts(actor: ActorContext, query: ContractListQueryDto) {
     const pageSize = query.pageSize ?? 20;
+    const search = query.search?.trim();
+    const normalizedPhoneSearch = search ? normalizeVietnamesePhoneSearch(search) : '';
     const where: Prisma.LoanContractWhereInput = {
       ...(query.customerId ? { customerId: query.customerId } : {}),
       ...(query.branchId ? { branchId: query.branchId } : {}),
       ...(query.status ? { status: query.status } : {}),
-      ...(query.search ? { contractNumber: { contains: query.search.trim(), mode: 'insensitive' } } : {}),
+      ...(search ? {
+        OR: [
+          { contractNumber: { contains: search, mode: 'insensitive' } },
+          { customer: { is: { fullName: { contains: search, mode: 'insensitive' } } } },
+          { customer: { is: { cccd: { contains: search, mode: 'insensitive' } } } },
+          ...(normalizedPhoneSearch ? [
+            { customer: { is: { phoneNormalized: { contains: normalizedPhoneSearch } } } },
+          ] : []),
+        ],
+      } : {}),
     };
     const output = [];
     let scanCursor = query.cursor;
@@ -1632,13 +1836,13 @@ export class CustomersService {
           select: { id: true, branchId: true, status: true },
         });
         if (!customer) throw new NotFoundException({ code: 'CUSTOMER_NOT_FOUND' });
-        if (customer.status !== CustomerStatus.CONVERTED) {
-          await tx.customer.update({ where: { id: customer.id }, data: { status: CustomerStatus.CONVERTED } });
+        if (customer.status !== 'CONVERTED') {
+          await tx.customer.update({ where: { id: customer.id }, data: { status: 'CONVERTED' } });
           await tx.customerStatusHistory.create({
             data: {
               customerId: customer.id,
               fromStatus: customer.status,
-              toStatus: CustomerStatus.CONVERTED,
+              toStatus: 'CONVERTED',
               reason: 'Automatically converted after a loan contract was approved',
               changedById: actor.id,
             },
@@ -1651,7 +1855,7 @@ export class CustomersService {
             branchId: customer.branchId,
             reason: 'A loan contract was approved',
             beforeState: { status: customer.status },
-            afterState: { status: CustomerStatus.CONVERTED },
+            afterState: { status: 'CONVERTED' },
             requestId: requestId(request),
           });
         }
@@ -1827,6 +2031,32 @@ export class CustomersService {
 
   private assertStaff(actor: ActorContext) {
     if (actor.type !== 'STAFF') throw new ForbiddenException({ code: 'STAFF_PERMISSION_REQUIRED' });
+  }
+
+  private async assertCustomerStatusAdmin(actor: ActorContext) {
+    this.assertStaff(actor);
+    const adminGrant = await this.prisma.userRoleGrant.findFirst({
+      where: {
+        userId: actor.id,
+        branchId: null,
+        role: { key: { in: ['ADMIN', 'OPERATOR'] } },
+        user: { status: 'ACTIVE', deletedAt: null },
+      },
+      select: { id: true },
+    });
+    if (!adminGrant) throw new ForbiddenException({ code: 'CUSTOMER_STATUS_ADMIN_REQUIRED' });
+  }
+
+  private customerStatusCodeBase(name: string) {
+    return name
+      .replace(/Đ/g, 'D')
+      .replace(/đ/g, 'd')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .toUpperCase()
+      .replace(/[^A-Z0-9]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+      .slice(0, 64) || 'STATUS';
   }
 
   private async assertBranchManagePermission(actor: ActorContext, permission: string, branchId: string) {

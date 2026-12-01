@@ -10,9 +10,10 @@ import {
 } from '@/components/ui/select';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { History, X } from 'lucide-react';
+import { Download, History, X } from 'lucide-react';
 import { AccordionItem } from '@/components/ui/accordion';
 import { Toast } from '@/components/ui/toast';
+import { Button } from '@/components/ui/button';
 import {
   Dialog,
   DialogContent,
@@ -21,7 +22,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
-import { useRouter } from 'next/navigation';
+import { downloadFile } from '@/lib/crm-api';
+import { customerStatusColorClass } from '@/lib/customer-status-styles';
 
 type Request = <T>(path: string, options?: RequestInit, accessToken?: string) => Promise<T>;
 
@@ -46,6 +48,17 @@ type Customer = {
   primaryAssignedAt?: string | null;
   createdAt: string;
   updatedAt: string;
+};
+type CustomerStatusDefinition = {
+  code: string;
+  name: string;
+  color: string;
+  sortOrder: number;
+  isActive: boolean;
+  isSystem: boolean;
+  customerCount: number;
+  historyCount: number;
+  usageCount: number;
 };
 type CustomerStatusHistoryItem = {
   id: string;
@@ -96,6 +109,23 @@ type Contract = {
   status: string;
   approvedAt: string | null;
   completedAt: string | null;
+  createdAt: string;
+};
+type ContractDocument = {
+  id: string;
+  fileName: string;
+  mimeType: string;
+  sizeBytes: number;
+  createdAt: string;
+  uploadedBy: { displayName: string; username: string } | null;
+  downloadPath: string;
+};
+type ContractHistoryItem = {
+  id: string;
+  action: string;
+  beforeState: { status?: string; fileName?: string } | null;
+  afterState: { status?: string; reason?: string; fileName?: string } | null;
+  changedBy: { displayName: string; username: string | null } | null;
   createdAt: string;
 };
 type LoanProductOption = { id: string; code: string; name: string; status: string; minAmount: string | null; maxAmount: string | null; minTermMonths: number; maxTermMonths: number };
@@ -149,7 +179,6 @@ type Props = {
   contractCompletionOtp?: CapabilityNotice;
 };
 
-const customerStatuses = ['NEW', 'CONTACTED', 'QUALIFIED', 'IN_PROGRESS', 'CONVERTED', 'CLOSED'];
 const CUSTOMER_PAGE_SIZES = [5, 10, 20, 50, 100];
 const MAX_BULK_ASSIGNMENT_CUSTOMERS = 100;
 const statusLabels: Record<string, string> = {
@@ -169,17 +198,8 @@ const statusLabels: Record<string, string> = {
   CONFIRMED_DUPLICATE: 'Đã xác nhận trùng',
   NOT_DUPLICATE: 'Không trùng',
 };
-const customerStatusBadgeClasses: Record<string, string> = {
-  NEW: 'border-sky-200 bg-sky-50 text-sky-800',
-  CONTACTED: 'border-cyan-200 bg-cyan-50 text-cyan-800',
-  QUALIFIED: 'border-emerald-200 bg-emerald-50 text-emerald-800',
-  IN_PROGRESS: 'border-amber-200 bg-amber-50 text-amber-900',
-  CONVERTED: 'border-violet-200 bg-violet-50 text-violet-800',
-  CLOSED: 'border-slate-300 bg-slate-100 text-slate-700',
-};
-
-function customerStatusBadgeClass(status: string) {
-  return customerStatusBadgeClasses[status] ?? 'border-slate-300 bg-slate-100 text-slate-700';
+function customerStatusBadgeClass(status: string, definitions: CustomerStatusDefinition[]) {
+  return customerStatusColorClass(definitions.find((definition) => definition.code === status)?.color ?? 'gray');
 }
 const matchReasonLabels: Record<string, string> = {
   PHONE: 'Trùng số điện thoại',
@@ -189,6 +209,10 @@ const matchReasonLabels: Record<string, string> = {
 
 function label(value: string) {
   return statusLabels[value] ?? value;
+}
+
+function customerStatusName(value: string, definitions: CustomerStatusDefinition[]) {
+  return definitions.find((definition) => definition.code === value)?.name ?? label(value);
 }
 
 function formatMoney(value: string) {
@@ -276,6 +300,208 @@ function errorMessage(error: unknown, fallback: string) {
   return error instanceof Error ? error.message : fallback;
 }
 
+function formatContractFileSize(bytes: number) {
+  if (bytes < 1024 * 1024) return `${new Intl.NumberFormat('vi-VN').format(Math.max(1, Math.round(bytes / 1024)))} KB`;
+  return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
+}
+
+function contractHistorySummary(item: ContractHistoryItem) {
+  if (item.action === 'STATUS_CHANGED') {
+    const from = item.beforeState?.status ? label(item.beforeState.status) : 'Tạo mới';
+    const to = item.afterState?.status ? label(item.afterState.status) : '—';
+    return `Trạng thái: ${from} → ${to}${item.afterState?.reason ? ` · ${item.afterState.reason}` : ''}`;
+  }
+  if (item.action === 'DOCUMENT_UPLOADED') return `Đã thêm tài liệu: ${item.afterState?.fileName ?? 'Tài liệu'}`;
+  if (item.action === 'DOCUMENT_REPLACED') return `Đã cập nhật tài liệu: ${item.beforeState?.fileName ?? 'Tài liệu'} → ${item.afterState?.fileName ?? 'Tài liệu mới'}`;
+  if (item.action === 'DOCUMENT_SOFT_DELETED') return `Đã xóa tài liệu: ${item.beforeState?.fileName ?? 'Tài liệu'}`;
+  return 'Đã cập nhật thông tin hợp đồng.';
+}
+
+function ContractDetailsDialog({
+  contract,
+  customer,
+  accessToken,
+  request,
+  onClose,
+}: {
+  contract: Contract | null;
+  customer: Customer | null;
+  accessToken: string;
+  request: Request;
+  onClose: () => void;
+}) {
+  const [documents, setDocuments] = useState<ContractDocument[]>([]);
+  const [documentsLoading, setDocumentsLoading] = useState(false);
+  const [documentsError, setDocumentsError] = useState('');
+  const [history, setHistory] = useState<ContractHistoryItem[]>([]);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [historyError, setHistoryError] = useState('');
+  const [downloadingDocumentId, setDownloadingDocumentId] = useState('');
+
+  useEffect(() => {
+    if (!contract) return;
+    let active = true;
+    setDocuments([]);
+    setDocumentsLoading(true);
+    setDocumentsError('');
+    setHistory([]);
+    setHistoryLoading(true);
+    setHistoryError('');
+
+    void request<ContractDocument[]>(`/loan-contracts/${contract.id}/documents`, {}, accessToken)
+      .then((result) => {
+        if (active) setDocuments(result);
+      })
+      .catch((error: unknown) => {
+        if (active) setDocumentsError(errorMessage(error, 'Không thể tải tài liệu hợp đồng.'));
+      })
+      .finally(() => {
+        if (active) setDocumentsLoading(false);
+      });
+
+    void request<{ items: ContractHistoryItem[] }>(`/loan-contracts/${contract.id}/history`, {}, accessToken)
+      .then((result) => {
+        if (active) setHistory(result.items);
+      })
+      .catch((error: unknown) => {
+        if (active) setHistoryError(errorMessage(error, 'Không thể tải lịch sử hợp đồng.'));
+      })
+      .finally(() => {
+        if (active) setHistoryLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [accessToken, contract, request]);
+
+  async function downloadContractDocument(document: ContractDocument) {
+    setDownloadingDocumentId(document.id);
+    setDocumentsError('');
+    try {
+      const file = await downloadFile(document.downloadPath, accessToken);
+      const url = URL.createObjectURL(file);
+      const link = window.document.createElement('a');
+      link.href = url;
+      link.download = document.fileName;
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setDocumentsError(errorMessage(error, 'Không thể tải tài liệu xuống.'));
+    } finally {
+      setDownloadingDocumentId('');
+    }
+  }
+
+  return (
+    <Dialog
+      open={Boolean(contract)}
+      disablePointerDismissal
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-3xl" closeLabel="Đóng">
+        <DialogHeader className="shrink-0 pr-10">
+          <DialogTitle>Chi tiết hợp đồng {contract?.contractNumber}</DialogTitle>
+          <DialogDescription>Hồ sơ, tài liệu liên quan và lịch sử thay đổi hợp đồng.</DialogDescription>
+        </DialogHeader>
+        {contract && (
+          <div className="min-h-0 space-y-5 overflow-y-auto pr-2">
+            <section aria-labelledby="contract-details-heading">
+              <h3 id="contract-details-heading" className="font-semibold text-slate-900">Thông tin hồ sơ</h3>
+              <dl className="mt-2 grid gap-x-6 sm:grid-cols-2">
+                {[
+                  ['Khách hàng', customer?.fullName ?? '—'],
+                  ['Số điện thoại', customer?.phone ?? '—'],
+                  ['CCCD', customer?.cccd ?? '—'],
+                  ['Trạng thái', label(contract.status)],
+                  ['Sản phẩm vay', contract.loanProduct?.name ?? contract.packageName],
+                  ['Mã gói vay', contract.loanProduct?.code ?? contract.packageCode ?? '—'],
+                  ['Loại khoản vay', contract.loanProduct?.loanType ?? contract.loanType ?? '—'],
+                  ['Số tiền vay', contract.loanAmount ? `${formatMoney(contract.loanAmount)} ₫` : '—'],
+                  ['Kỳ hạn', contract.termMonths ? `${contract.termMonths} tháng` : '—'],
+                  ['Lãi suất năm', contract.annualInterestRate
+                    ? `${Number(contract.annualInterestRate).toLocaleString('vi-VN')}%`
+                    : contract.loanProduct?.annualInterestRate
+                      ? `${Number(contract.loanProduct.annualInterestRate).toLocaleString('vi-VN')}%`
+                      : '—'],
+                  ['Tiền lãi dự kiến', contract.interestAmount ? `${formatMoney(contract.interestAmount)} ₫` : '—'],
+                  ['Thanh toán hàng tháng', contract.monthlyPayment ? `${formatMoney(contract.monthlyPayment)} ₫` : '—'],
+                  ['Ngày tạo hồ sơ', dateTime(contract.createdAt)],
+                  ['Ngày duyệt', contract.approvedAt ? dateTime(contract.approvedAt) : '—'],
+                  ['Ngày hoàn tất', contract.completedAt ? dateTime(contract.completedAt) : '—'],
+                ].map(([field, value]) => (
+                  <div key={field} className="border-b border-slate-100 py-2.5">
+                    <dt className="text-xs text-slate-500">{field}</dt>
+                    <dd className="mt-1 break-words text-sm font-medium text-slate-900">{value}</dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+
+            <section aria-labelledby="contract-documents-heading">
+              <h3 id="contract-documents-heading" className="font-semibold text-slate-900">Tài liệu liên quan</h3>
+              {documentsError && <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{documentsError}</p>}
+              {documentsLoading && documents.length === 0
+                ? <p className="py-3 text-sm text-slate-600">Đang tải tài liệu…</p>
+                : documents.length === 0
+                  ? <p className="py-3 text-sm text-slate-600">Chưa có tài liệu liên quan.</p>
+                  : <ul className="mt-2 divide-y divide-slate-200">
+                    {documents.map((document) => (
+                      <li key={document.id} className="flex min-w-0 items-center gap-3 py-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="break-all text-sm font-medium text-slate-900">{document.fileName}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            {formatContractFileSize(document.sizeBytes)} · {dateTime(document.createdAt)}
+                            {document.uploadedBy ? ` · ${document.uploadedBy.displayName}` : ''}
+                          </p>
+                        </div>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={`Tải xuống ${document.fileName}`}
+                          title={`Tải xuống ${document.fileName}`}
+                          disabled={Boolean(downloadingDocumentId)}
+                          onClick={() => void downloadContractDocument(document)}
+                        >
+                          <Download aria-hidden="true" />
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>}
+            </section>
+
+            <section>
+              <AccordionItem title="Lịch sử thay đổi" headingLevel={3}>
+              {historyError && <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{historyError}</p>}
+              {historyLoading && history.length === 0
+                ? <p className="py-3 text-sm text-slate-600">Đang tải lịch sử…</p>
+                : history.length === 0
+                  ? <p className="py-3 text-sm text-slate-600">Chưa có lịch sử thay đổi.</p>
+                  : <ol className="mt-2 divide-y divide-slate-200">
+                    {history.map((item) => (
+                      <li key={item.id} className="py-3">
+                        <p className="text-sm text-slate-900">{contractHistorySummary(item)}</p>
+                        <p className="mt-1 text-xs text-slate-500">
+                          {dateTime(item.createdAt)}{item.changedBy ? ` · ${item.changedBy.displayName}` : ''}
+                        </p>
+                      </li>
+                    ))}
+                  </ol>}
+              </AccordionItem>
+            </section>
+          </div>
+        )}
+        <DialogFooter className="shrink-0">
+          <Button type="button" variant="outline" onClick={onClose}>Đóng</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
 export function CustomerWorkspace({
   accessToken,
   request,
@@ -291,11 +517,12 @@ export function CustomerWorkspace({
   canReadLoanProducts,
   contractCompletionOtp,
 }: Props) {
-  const router = useRouter();
   const [customers, setCustomers] = useState<Customer[]>([]);
+  const [customerStatusDefinitions, setCustomerStatusDefinitions] = useState<CustomerStatusDefinition[]>([]);
   const [selected, setSelected] = useState<Customer | null>(null);
   const [requests, setRequests] = useState<LoanRequest[]>([]);
   const [contracts, setContracts] = useState<Contract[]>([]);
+  const [viewingContract, setViewingContract] = useState<Contract | null>(null);
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [statusHistory, setStatusHistory] = useState<CustomerStatusHistoryItem[]>([]);
   const [statusHistoryCursor, setStatusHistoryCursor] = useState<string | null>(null);
@@ -369,6 +596,16 @@ export function CustomerWorkspace({
   const mobileDetailCloseRef = useRef<HTMLButtonElement>(null);
 
   const activeBranches = useMemo(() => branches.filter((branch) => branch.status === 'ACTIVE'), [branches]);
+  const activeCustomerStatuses = useMemo(
+    () => customerStatusDefinitions.filter((status) => status.isActive),
+    [customerStatusDefinitions],
+  );
+  const selectableCustomerStatuses = useMemo(() => {
+    const currentStatus = customerStatusDefinitions.find((status) => status.code === selected?.status);
+    return currentStatus && !currentStatus.isActive
+      ? [...activeCustomerStatuses, currentStatus]
+      : activeCustomerStatuses;
+  }, [activeCustomerStatuses, customerStatusDefinitions, selected?.status]);
   const activeLoanProducts = useMemo(() => loanProducts.filter((product) => product.status === 'ACTIVE'), [loanProducts]);
   const selectedRequestProduct = activeLoanProducts.find((product) => product.id === requestProductId) ?? null;
   const contractProduct = activeLoanProducts.find((product) => product.id === contractProductId) ?? null;
@@ -496,6 +733,7 @@ export function CustomerWorkspace({
 
   async function selectCustomer(customer: Customer) {
     const version = ++selectionVersion.current;
+    setViewingContract(null);
     setSelected(customer);
     if (window.matchMedia('(max-width: 1279px)').matches) setMobileDetailOpen(true);
     setRequests([]);
@@ -546,6 +784,7 @@ export function CustomerWorkspace({
   useEffect(() => {
     const loadOptions = async () => {
       const lookups: Promise<void>[] = [];
+      lookups.push(request<CustomerStatusDefinition[]>('/customer-statuses', {}, accessToken).then(setCustomerStatusDefinitions));
       if (canReadBranches) {
         lookups.push(request<BranchOption[]>('/access/branches', {}, accessToken).then(setBranches));
       }
@@ -558,7 +797,7 @@ export function CustomerWorkspace({
       try {
         await Promise.all(lookups);
       } catch (err) {
-        setError(errorMessage(err, 'Không thể tải danh sách chi nhánh hoặc tư vấn viên.'));
+        setError(errorMessage(err, 'Không thể tải danh mục trạng thái hoặc các lựa chọn khách hàng.'));
       }
     };
     void loadOptions();
@@ -1058,7 +1297,7 @@ export function CustomerWorkspace({
           <span id="customer-status-filter-label" className="text-sm font-medium text-slate-800">Trạng thái</span>
           <Select value={statusFilter} itemToStringLabel={(value) => value === 'ALL'
             ? 'Tất cả trạng thái'
-            : label(typeof value === 'string' ? value : '')} onValueChange={(value) => {
+            : customerStatusName(typeof value === 'string' ? value : '', customerStatusDefinitions)} onValueChange={(value) => {
             if (typeof value === 'string') {
               setStatusFilter(value);
               setCustomerPage(1);
@@ -1069,7 +1308,9 @@ export function CustomerWorkspace({
             </SelectTrigger>
             <SelectContent align="start">
               <SelectItem value="ALL" label="Tất cả trạng thái">Tất cả trạng thái</SelectItem>
-              {customerStatuses.map((status) => <SelectItem value={status} key={status} label={label(status)}>{label(status)}</SelectItem>)}
+              {customerStatusDefinitions.map((status) => (
+                <SelectItem value={status.code} key={status.code} label={status.name}>{status.name}</SelectItem>
+              ))}
             </SelectContent>
           </Select>
         </div>
@@ -1262,8 +1503,8 @@ export function CustomerWorkspace({
                           <td className="px-4 py-3 tabular-nums text-slate-700">{customer.phone}</td>
                           <td className="px-4 py-3 text-slate-700">{customer.branchName ?? branches.find((branch) => branch.id === customer.branchId)?.name ?? '—'}</td>
                           <td className="px-4 py-3">
-                            <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(customer.status)}`}>
-                              {label(customer.status)}
+                            <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(customer.status, customerStatusDefinitions)}`}>
+                              {customerStatusName(customer.status, customerStatusDefinitions)}
                             </span>
                           </td>
                           <td className="px-4 py-3 tabular-nums text-slate-700">{customer.contractCount}</td>
@@ -1320,8 +1561,8 @@ export function CustomerWorkspace({
                   <p className="mt-1 break-words text-sm text-slate-600">{selected.phone} · {selected.email ?? 'Chưa có email'}</p>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(selected.status)}`}>
-                    {label(selected.status)}
+                  <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(selected.status, customerStatusDefinitions)}`}>
+                    {customerStatusName(selected.status, customerStatusDefinitions)}
                   </span>
                   {canManageCustomers && !loadingDetail && selected.cccd !== undefined && !showEdit && <button type="button" onClick={() => setShowEdit(true)} className={secondaryButtonClass}>Sửa hồ sơ</button>}
                   <button ref={mobileDetailCloseRef} type="button" onClick={() => setMobileDetailOpen(false)} className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700 xl:hidden">‹ Danh sách</button>
@@ -1395,32 +1636,32 @@ export function CustomerWorkspace({
 
                   <section className="border-t border-slate-200 py-4" aria-labelledby="customer-workflow-heading">
                     {/* <h3 id="customer-workflow-heading" className="mb-3 font-semibold text-slate-950">Quy trình xử lý khách hàng</h3> */}
-                    <ol className="flex flex-wrap items-center gap-2" aria-label={`Quy trình khách hàng; trạng thái hiện tại: ${label(selected.status)}`}>
-                      {customerStatuses.slice(0, 5).map((status, index) => (
-                        <li key={status} className="flex items-center gap-2">
-                          <div aria-current={selected.status === status ? 'step' : undefined} className={`rounded-lg border px-3 py-2 text-xs font-medium ${selected.status === status ? 'border-teal-600 bg-teal-700 text-white ring-2 ring-teal-200' : 'border-slate-200 bg-white text-slate-700'}`}>
-                            {label(status)}
-                            {selected.status === status && <span className="ml-1.5 font-semibold"></span>}
+                    <ol className="flex flex-wrap items-center gap-2" aria-label={`Quy trình khách hàng; trạng thái hiện tại: ${customerStatusName(selected.status, customerStatusDefinitions)}`}>
+                      {activeCustomerStatuses.map((status, index) => (
+                        <li key={status.code} className="flex items-center gap-2">
+                          <div aria-current={selected.status === status.code ? 'step' : undefined} className={`rounded-lg border px-3 py-2 text-xs font-medium ${selected.status === status.code ? 'border-teal-600 bg-teal-700 text-white ring-2 ring-teal-200' : 'border-slate-200 bg-white text-slate-700'}`}>
+                            {status.name}
+                            {selected.status === status.code && <span className="ml-1.5 font-semibold">· Hiện tại</span>}
                           </div>
-                          {index < 4 && <span aria-hidden="true" className="text-slate-400">→</span>}
+                          {index < activeCustomerStatuses.length - 1 && <span aria-hidden="true" className="text-slate-400">→</span>}
                         </li>
                       ))}
+                      {!activeCustomerStatuses.some((status) => status.code === selected.status) && (
+                        <li>
+                          <div aria-current="step" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950">
+                            {customerStatusName(selected.status, customerStatusDefinitions)} · Ẩn khỏi quy trình
+                          </div>
+                        </li>
+                      )}
                     </ol>
-                    <div className="mt-2 flex items-center gap-2 pl-2">
-                      <span aria-hidden="true" className="text-slate-400">↘</span>
-                      <div aria-current={selected.status === 'CLOSED' ? 'step' : undefined} className={`rounded-lg border px-3 py-2 text-xs font-medium ${selected.status === 'CLOSED' ? 'border-teal-600 bg-teal-700 text-white ring-2 ring-teal-200' : 'border-slate-200 bg-white text-slate-700'}`}>
-                        {label('CLOSED')}
-                        {selected.status === 'CLOSED' && <span className="ml-1.5 font-semibold">· Hiện tại</span>}
-                      </div>
-                    </div>
                   </section>
 
                   <section className="border-t border-slate-200 py-4" aria-labelledby="customer-status-heading">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 id="customer-status-heading" className="font-semibold text-slate-950">Trạng thái khách hàng</h3>
-                        <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(selected.status)}`}>
-                          Hiện tại: {label(selected.status)}
+                        <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(selected.status, customerStatusDefinitions)}`}>
+                          Hiện tại: {customerStatusName(selected.status, customerStatusDefinitions)}
                         </span>
                       </div>
                       {canManageCustomers && (
@@ -1432,13 +1673,15 @@ export function CustomerWorkspace({
                     {canManageCustomers && showStatusForm && <form onSubmit={changeStatus} className="mt-3 grid gap-2">
                       <label className="grid gap-1 text-sm font-medium text-slate-800">Trạng thái mới
                         <select value={statusDraft} onChange={(event) => setStatusDraft(event.target.value)} className={inputClass}>
-                          {customerStatuses.map((status) => <option value={status} key={status}>{label(status)}</option>)}
+                          {selectableCustomerStatuses.map((status) => (
+                            <option value={status.code} key={status.code}>{status.name}</option>
+                          ))}
                         </select>
                       </label>
                       <div className="flex items-center gap-2 text-xs text-slate-600">
                         Màu trạng thái
-                        <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(statusDraft)}`}>
-                          {label(statusDraft)}
+                        <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(statusDraft, customerStatusDefinitions)}`}>
+                          {customerStatusName(statusDraft, customerStatusDefinitions)}
                         </span>
                       </div>
                       <label className="grid gap-1 text-sm font-medium text-slate-800">Lý do (tối thiểu 2 ký tự)
@@ -1472,12 +1715,12 @@ export function CustomerWorkspace({
                               <div className="min-w-0 flex-1 pt-1.5">
                                 <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                                   <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.fromStatus)}`}>
-                                      {label(entry.fromStatus)}
+                                    <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.fromStatus, customerStatusDefinitions)}`}>
+                                      {customerStatusName(entry.fromStatus, customerStatusDefinitions)}
                                     </span>
                                     <span className="text-slate-400" aria-hidden="true">→</span>
-                                    <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.toStatus)}`}>
-                                      {label(entry.toStatus)}
+                                    <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.toStatus, customerStatusDefinitions)}`}>
+                                      {customerStatusName(entry.toStatus, customerStatusDefinitions)}
                                     </span>
                                   </div>
                                   <time className="shrink-0 text-xs tabular-nums text-slate-500 sm:whitespace-nowrap" dateTime={entry.changedAt}>
@@ -1769,7 +2012,7 @@ export function CustomerWorkspace({
                             <button
                               type="button"
                               className={secondaryButtonClass}
-                              onClick={() => router.push(`/loan-contracts?contractId=${item.id}`)}
+                              onClick={() => setViewingContract(item)}
                             >
                               Xem hồ sơ, tài liệu & lịch sử
                             </button>
@@ -1786,6 +2029,13 @@ export function CustomerWorkspace({
             </div>}
         </section>
       </div>
+      <ContractDetailsDialog
+        contract={viewingContract}
+        customer={selected}
+        accessToken={accessToken}
+        request={request}
+        onClose={() => setViewingContract(null)}
+      />
     </main>
   );
 }

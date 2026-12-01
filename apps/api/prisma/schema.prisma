@@ -25,15 +25,6 @@ enum AccessScope {
   ALL
 }
 
-enum CustomerStatus {
-  NEW
-  CONTACTED
-  QUALIFIED
-  IN_PROGRESS
-  CONVERTED
-  CLOSED
-}
-
 enum CustomerVerificationStatus {
   UNVERIFIED
   VERIFIED
@@ -321,7 +312,7 @@ model Customer {
   provenance         String                     @db.VarChar(120)
   verificationStatus CustomerVerificationStatus @default(UNVERIFIED)
   phoneVerifiedAt   DateTime?                  @db.Timestamptz(3)
-  status             CustomerStatus             @default(NEW)
+  status             String                     @default("NEW") @db.VarChar(64)
   branchId           String                     @db.Uuid
   createdById        String?                    @db.Uuid
   branch             Branch                     @relation(fields: [branchId], references: [id], onDelete: Restrict)
@@ -367,8 +358,8 @@ model CustomerAssignment {
 model CustomerStatusHistory {
   id          String         @id @default(uuid()) @db.Uuid
   customerId  String         @db.Uuid
-  fromStatus  CustomerStatus
-  toStatus    CustomerStatus
+  fromStatus  String         @db.VarChar(64)
+  toStatus    String         @db.VarChar(64)
   reason      String         @db.VarChar(1000)
   changedById String?        @db.Uuid
   changedByCustomerId String? @db.Uuid
@@ -378,6 +369,19 @@ model CustomerStatusHistory {
   changedByCustomer Customer? @relation("CustomerStatusCustomerActor", fields: [changedByCustomerId], references: [id], onDelete: SetNull)
 
   @@index([customerId, createdAt])
+}
+
+model CustomerStatusDefinition {
+  code      String   @id @db.VarChar(64)
+  name      String   @db.VarChar(120)
+  color     String   @default("gray") @db.VarChar(16)
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  isSystem  Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([isActive, sortOrder])
 }
 
 model DuplicateCandidate {

@@ -8,7 +8,6 @@ import {
   PrismaClient,
   AccessScope,
   BranchStatus,
-  CustomerStatus,
   CustomerVerificationStatus,
   DuplicateReviewStatus,
   LoanContractStatus,
@@ -67,6 +66,8 @@ async function passwordHash(value) {
 const sampleDataEnabled = ['development', 'test'].includes(
   process.env.NODE_ENV ?? fileEnvironment.NODE_ENV ?? '',
 );
+const roleTestAccountsEnabled = ['development', 'test'].includes(configuredNodeEnv);
+const roleTestAccountPassword = 'Vietp2p@123';
 const samplePlanId = 'bca1f523-fd92-4a81-83ca-68a7a4be4004';
 const sampleCustomerIds = Array.from(
   { length: 100 },
@@ -116,6 +117,44 @@ async function ensureSampleUser(tx, username, displayName, role, branch, created
     });
   }
   return user;
+}
+
+async function seedUnassignedRoleAccounts(tx, systemRoles) {
+  if (!roleTestAccountsEnabled) return;
+
+  let createdCount = 0;
+  let updatedCount = 0;
+  for (const [roleKey, roleName] of systemRoles) {
+    const username = `seed.${roleKey.toLowerCase()}`;
+    const existing = await tx.user.findUnique({ where: { username } });
+    if (existing) {
+      if (existing.displayName === `${roleName} (seed)` && existing.mustChangePassword) {
+        await tx.user.update({
+          where: { id: existing.id },
+          data: {
+            passwordHash: await passwordHash(roleTestAccountPassword),
+            passwordChangedAt: new Date(),
+          },
+        });
+        updatedCount += 1;
+      }
+      continue;
+    }
+
+    await tx.user.create({
+      data: {
+        username,
+        displayName: `${roleName} (seed)`,
+        passwordHash: await passwordHash(roleTestAccountPassword),
+        mustChangePassword: true,
+      },
+    });
+    createdCount += 1;
+  }
+
+  process.stdout.write(
+    `Created ${createdCount} and updated ${updatedCount} unassigned role test account(s); passwords require changing at first login.\n`,
+  );
 }
 
 async function ensureSampleBranch(tx, roles, createdById) {
@@ -268,21 +307,21 @@ async function seedSampleCustomers(tx, branch, createdById) {
       normalizedName: 'nguyen thi phuong thao',
       phone: '0000000001',
       email: 'phuong.thao@example.com',
-      status: CustomerStatus.CONTACTED,
+      status: 'CONTACTED',
     },
     {
       fullName: 'Nguyễn Phương Thảo',
       normalizedName: 'nguyen phuong thao',
       phone: '0000000002',
       email: 'nguyen.phuong.thao@example.com',
-      status: CustomerStatus.QUALIFIED,
+      status: 'QUALIFIED',
     },
     {
       fullName: 'Lê Quang Huy',
       normalizedName: 'le quang huy',
       phone: '0000000003',
       email: 'quang.huy@example.com',
-      status: CustomerStatus.NEW,
+      status: 'NEW',
     },
   ];
   const sampleNames = [
@@ -298,10 +337,10 @@ async function seedSampleCustomers(tx, branch, createdById) {
     'Phan Minh Đức',
   ];
   const sampleStatuses = [
-    CustomerStatus.NEW,
-    CustomerStatus.CONTACTED,
-    CustomerStatus.QUALIFIED,
-    CustomerStatus.IN_PROGRESS,
+    'NEW',
+    'CONTACTED',
+    'QUALIFIED',
+    'IN_PROGRESS',
   ];
   const sampleCustomers = sampleCustomerIds.map((id, index) => {
     const sampleNumber = index + 1;
@@ -380,14 +419,14 @@ async function seedCustomerRelations(tx, customers, branch, adviser, createdById
       {
         id: '8a5b2c10-1d67-4f91-a005-000000000001',
         customerId: sampleCustomerIds[0],
-        fromStatus: CustomerStatus.NEW,
-        toStatus: CustomerStatus.CONTACTED,
+        fromStatus: 'NEW',
+        toStatus: 'CONTACTED',
       },
       {
         id: '8a5b2c10-1d67-4f91-a005-000000000002',
         customerId: sampleCustomerIds[1],
-        fromStatus: CustomerStatus.CONTACTED,
-        toStatus: CustomerStatus.QUALIFIED,
+        fromStatus: 'CONTACTED',
+        toStatus: 'QUALIFIED',
       },
     ].filter(({ customerId }) => customers.some((customer) => customer.id === customerId));
     if (history.length > 0) {
@@ -765,6 +804,8 @@ try {
         });
       }
     }
+
+    await seedUnassignedRoleAccounts(tx, systemRoles);
 
     let admin = await tx.user.findUnique({ where: { username } });
     let createdAdmin = false;

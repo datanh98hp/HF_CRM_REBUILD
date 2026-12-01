@@ -3,6 +3,7 @@ import {
   IsEnum,
   IsIn,
   IsArray,
+  IsBoolean,
   IsObject,
   IsInt,
   IsOptional,
@@ -20,7 +21,6 @@ import {
 } from 'class-validator';
 import { Type } from 'class-transformer';
 import {
-  CustomerStatus,
   CustomerVerificationStatus,
   DuplicateReviewStatus,
   LoanContractStatus,
@@ -29,6 +29,8 @@ import {
   LoanRequestStatus,
 } from '../generated/prisma/client.js';
 import { CUSTOMER_SEX_VALUES } from './customer-fields.js';
+
+export const CUSTOMER_STATUS_COLORS = ['blue', 'cyan', 'green', 'amber', 'violet', 'gray'] as const;
 
 export enum LoanProductType {
   SHORT_TERM_SUPPORT = 'Gói hỗ trợ ngắn hạn',
@@ -112,8 +114,8 @@ export class UpdateCustomerDto {
 }
 
 export class ChangeCustomerStatusDto {
-  @IsEnum(CustomerStatus)
-  status!: CustomerStatus;
+  @IsString() @Length(2, 64) @Matches(/^[A-Z0-9_]+$/)
+  status!: string;
 
   @IsString() @Length(2, 1000)
   reason!: string;
@@ -410,11 +412,38 @@ export class CustomerListQueryDto {
   @IsOptional() @IsUUID()
   branchId?: string;
 
-  @IsOptional() @IsEnum(CustomerStatus)
-  status?: CustomerStatus;
+  @IsOptional() @IsString() @Length(2, 64) @Matches(/^[A-Z0-9_]+$/)
+  status?: string;
 
   @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(101)
   take?: number = 50;
+}
+
+export class CreateCustomerStatusDto {
+  @IsString() @Length(2, 120)
+  name!: string;
+
+  @IsOptional() @IsIn(CUSTOMER_STATUS_COLORS)
+  color?: typeof CUSTOMER_STATUS_COLORS[number];
+
+  @IsOptional() @IsBoolean()
+  isActive?: boolean;
+}
+
+export class UpdateCustomerStatusDto {
+  @IsOptional() @IsString() @Length(2, 120)
+  name?: string;
+
+  @IsOptional() @IsIn(CUSTOMER_STATUS_COLORS)
+  color?: typeof CUSTOMER_STATUS_COLORS[number];
+
+  @IsOptional() @IsBoolean()
+  isActive?: boolean;
+}
+
+export class ReorderCustomerStatusesDto {
+  @IsArray() @ArrayMinSize(1) @ArrayUnique() @IsString({ each: true }) @Matches(/^[A-Z0-9_]{2,64}$/, { each: true })
+  codes!: string[];
 }
 
 export { LoanRequestSource };

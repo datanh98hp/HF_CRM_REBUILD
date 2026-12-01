@@ -30,6 +30,7 @@ import {
   ContractStatusReasonDto,
   ChangeCustomerStatusDto,
   CreateCustomerDto,
+  CreateCustomerStatusDto,
   CreateLoanContractDto,
   CreateLoanProductDto,
   CreateLoanRequestDto,
@@ -39,10 +40,12 @@ import {
   LoanProductFormulaHistoryQueryDto,
   LoanProductListQueryDto,
   ResolveDuplicateDto,
+  ReorderCustomerStatusesDto,
   SetLoanProductFormulaDto,
   SetLoanProductStatusDto,
   UpdateLoanProductDto,
   UpdateCustomerDto,
+  UpdateCustomerStatusDto,
   UpdateLoanRequestStatusDto,
 } from './customer.dto.js';
 
@@ -51,6 +54,53 @@ import {
 @ApiBearerAuth()
 export class CustomersController {
   constructor(private readonly customers: CustomersService) {}
+
+  @RequirePermission('customers.read')
+  @Get('customer-statuses')
+  listCustomerStatuses(@CurrentActor() actor: ActorContext) {
+    return this.customers.listCustomerStatuses(actor);
+  }
+
+  @RequirePermission('customer-statuses.manage')
+  @Post('customer-statuses')
+  createCustomerStatus(
+    @CurrentActor() actor: ActorContext,
+    @Body() dto: CreateCustomerStatusDto,
+    @Req() request: ActorRequest,
+  ) {
+    return this.customers.createCustomerStatus(actor, dto, request);
+  }
+
+  @RequirePermission('customer-statuses.manage')
+  @Put('customer-statuses/order')
+  reorderCustomerStatuses(
+    @CurrentActor() actor: ActorContext,
+    @Body() dto: ReorderCustomerStatusesDto,
+    @Req() request: ActorRequest,
+  ) {
+    return this.customers.reorderCustomerStatuses(actor, dto, request);
+  }
+
+  @RequirePermission('customer-statuses.manage')
+  @Patch('customer-statuses/:statusCode')
+  updateCustomerStatus(
+    @CurrentActor() actor: ActorContext,
+    @Param('statusCode') statusCode: string,
+    @Body() dto: UpdateCustomerStatusDto,
+    @Req() request: ActorRequest,
+  ) {
+    return this.customers.updateCustomerStatus(actor, statusCode, dto, request);
+  }
+
+  @RequirePermission('customer-statuses.manage')
+  @Delete('customer-statuses/:statusCode')
+  deleteCustomerStatus(
+    @CurrentActor() actor: ActorContext,
+    @Param('statusCode') statusCode: string,
+    @Req() request: ActorRequest,
+  ) {
+    return this.customers.deleteCustomerStatus(actor, statusCode, request);
+  }
 
   @RequirePermission('customers.read')
   @Get('customers')

@@ -785,7 +785,7 @@ try {
     const advisingPermissions = [
       'customers.read', 'customers.manage', 'loan-requests.read', 'loan-requests.manage', 'loan-contracts.read',
       'loan-contracts.manage', 'loan-products.read',
-      'plans.read', 'plans.manage', 'tasks.read', 'tasks.submit', 'kpi.read',
+      'plans.read', 'tasks.read', 'tasks.submit', 'kpi.read',
       'reports.read',
     ];
     const defaults = new Map([

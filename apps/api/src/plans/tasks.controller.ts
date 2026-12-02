@@ -26,6 +26,12 @@ export class TasksController {
     return this.tasks.list(actor, planId);
   }
 
+  @RequirePermission('tasks.read')
+  @Get('tasks/calendar')
+  calendar(@CurrentActor() actor: ActorContext) {
+    return this.tasks.calendar(actor);
+  }
+
   @RequirePermission('tasks.manage')
   @Post('plans/:planId/tasks')
   create(

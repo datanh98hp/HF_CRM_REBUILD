@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/select';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Download, History, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, History, X } from 'lucide-react';
 import { AccordionItem } from '@/components/ui/accordion';
 import { Toast } from '@/components/ui/toast';
 import { Button } from '@/components/ui/button';
@@ -594,6 +594,10 @@ export function CustomerWorkspace({
   const customerListRequestVersion = useRef(0);
   const mobileDetailTriggerRef = useRef<HTMLElement | null>(null);
   const mobileDetailCloseRef = useRef<HTMLButtonElement>(null);
+  const workflowScrollerRef = useRef<HTMLOListElement>(null);
+  const currentWorkflowStatusRef = useRef<HTMLLIElement>(null);
+  const [canScrollWorkflowLeft, setCanScrollWorkflowLeft] = useState(false);
+  const [canScrollWorkflowRight, setCanScrollWorkflowRight] = useState(false);
 
   const activeBranches = useMemo(() => branches.filter((branch) => branch.status === 'ACTIVE'), [branches]);
   const activeCustomerStatuses = useMemo(
@@ -882,6 +886,51 @@ export function CustomerWorkspace({
       mobileDetailTriggerRef.current = null;
     };
   }, [mobileDetailOpen]);
+
+  useEffect(() => {
+    const element = workflowScrollerRef.current;
+    if (!element) {
+      setCanScrollWorkflowLeft(false);
+      setCanScrollWorkflowRight(false);
+      return;
+    }
+
+    const updateScrollState = () => {
+      setCanScrollWorkflowLeft(element.scrollLeft > 1);
+      setCanScrollWorkflowRight(element.scrollLeft + element.clientWidth < element.scrollWidth - 1);
+    };
+    const currentStatus = currentWorkflowStatusRef.current;
+    if (currentStatus && element.clientWidth > 0) {
+      const currentStatusLeft = currentStatus.getBoundingClientRect().left
+        - element.getBoundingClientRect().left
+        + element.scrollLeft;
+      element.scrollTo({
+        left: Math.max(0, currentStatusLeft - (element.clientWidth - currentStatus.offsetWidth) / 2),
+        behavior: 'auto',
+      });
+    }
+    updateScrollState();
+    element.addEventListener('scroll', updateScrollState, { passive: true });
+    const observer = new ResizeObserver(updateScrollState);
+    observer.observe(element);
+    return () => {
+      element.removeEventListener('scroll', updateScrollState);
+      observer.disconnect();
+    };
+  }, [activeCustomerStatuses, loadingDetail, mobileDetailOpen, selected?.id, selected?.status]);
+
+  const workflowMaskImage = canScrollWorkflowLeft && canScrollWorkflowRight
+    ? 'linear-gradient(to right, transparent, black 32px, black calc(100% - 32px), transparent)'
+    : canScrollWorkflowLeft
+      ? 'linear-gradient(to right, transparent, black 32px)'
+      : canScrollWorkflowRight
+        ? 'linear-gradient(to left, transparent, black 32px)'
+        : undefined;
+
+  function scrollCustomerWorkflow(direction: -1 | 1) {
+    const element = workflowScrollerRef.current;
+    if (element) element.scrollBy({ left: direction * element.clientWidth * 0.8, behavior: 'smooth' });
+  }
 
   async function createCustomer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -1554,18 +1603,31 @@ export function CustomerWorkspace({
         >
           {selected
             ? <>
-              <div className="flex items-start justify-between gap-3 border-b border-slate-200 pb-4">
-                <div className="min-w-0">
+              <div className="relative grid min-w-0 gap-3 border-b border-slate-200 pb-4">
+                <div className="min-w-0 pr-12 xl:pr-0">
                   <p className="text-xs font-semibold tracking-[0.12em] text-teal-700">HỒ SƠ KHÁCH HÀNG</p>
                   <h2 id="customer-detail-heading" className="mt-1 break-words text-xl font-semibold text-slate-950">{selected.fullName}</h2>
-                  <p className="mt-1 break-words text-sm text-slate-600">{selected.phone} · {selected.email ?? 'Chưa có email'}</p>
+                  <p className="mt-1 grid min-w-0 gap-0.5 text-sm text-slate-600">
+                    <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]">{selected.phone}</span>
+                    <span className="min-w-0 [overflow-wrap:anywhere]">{selected.email ?? 'Chưa có email'}</span>
+                  </p>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(selected.status, customerStatusDefinitions)}`}>
+                <button
+                  ref={mobileDetailCloseRef}
+                  type="button"
+                  aria-label="Đóng chi tiết khách hàng"
+                  onClick={() => setMobileDetailOpen(false)}
+                  className="absolute right-0 top-0 inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-slate-300 text-slate-700 hover:bg-slate-100 xl:hidden"
+                >
+                  <X aria-hidden="true" className="size-4" />
+                </button>
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className={`inline-flex max-w-full rounded-full border px-2.5 py-1 text-xs font-semibold [overflow-wrap:anywhere] ${customerStatusBadgeClass(selected.status, customerStatusDefinitions)}`}>
                     {customerStatusName(selected.status, customerStatusDefinitions)}
                   </span>
-                  {canManageCustomers && !loadingDetail && selected.cccd !== undefined && !showEdit && <button type="button" onClick={() => setShowEdit(true)} className={secondaryButtonClass}>Sửa hồ sơ</button>}
-                  <button ref={mobileDetailCloseRef} type="button" onClick={() => setMobileDetailOpen(false)} className="rounded-md border border-slate-300 px-2.5 py-1.5 text-sm text-slate-700 xl:hidden">‹ Danh sách</button>
+                  <div className="flex shrink-0 items-center gap-2">
+                    {canManageCustomers && !loadingDetail && selected.cccd !== undefined && !showEdit && <button type="button" onClick={() => setShowEdit(true)} className={secondaryButtonClass}>Sửa hồ sơ</button>}
+                  </div>
                 </div>
               </div>
 
@@ -1634,26 +1696,60 @@ export function CustomerWorkspace({
                       </AccordionItem>
                     </div>}
 
-                  <section className="border-t border-slate-200 py-4" aria-labelledby="customer-workflow-heading">
-                    {/* <h3 id="customer-workflow-heading" className="mb-3 font-semibold text-slate-950">Quy trình xử lý khách hàng</h3> */}
-                    <ol className="flex flex-wrap items-center gap-2" aria-label={`Quy trình khách hàng; trạng thái hiện tại: ${customerStatusName(selected.status, customerStatusDefinitions)}`}>
-                      {activeCustomerStatuses.map((status, index) => (
-                        <li key={status.code} className="flex items-center gap-2">
-                          <div aria-current={selected.status === status.code ? 'step' : undefined} className={`rounded-lg border px-3 py-2 text-xs font-medium ${selected.status === status.code ? 'border-teal-600 bg-teal-700 text-white ring-2 ring-teal-200' : 'border-slate-200 bg-white text-slate-700'}`}>
-                            {status.name}
-                            {selected.status === status.code && <span className="ml-1.5 font-semibold">· Hiện tại</span>}
-                          </div>
-                          {index < activeCustomerStatuses.length - 1 && <span aria-hidden="true" className="text-slate-400">→</span>}
-                        </li>
-                      ))}
-                      {!activeCustomerStatuses.some((status) => status.code === selected.status) && (
-                        <li>
-                          <div aria-current="step" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950">
-                            {customerStatusName(selected.status, customerStatusDefinitions)} · Ẩn khỏi quy trình
-                          </div>
-                        </li>
+                  <section className="border-t border-slate-200 py-4" aria-label="Quy trình xử lý khách hàng">
+                    <div className="relative min-w-0">
+                      <ol
+                        ref={workflowScrollerRef}
+                        className="scrollbar-clean flex min-w-0 items-center gap-2 overflow-x-auto py-2"
+                        style={{ maskImage: workflowMaskImage, WebkitMaskImage: workflowMaskImage }}
+                        aria-label={`Quy trình khách hàng; trạng thái hiện tại: ${customerStatusName(selected.status, customerStatusDefinitions)}`}
+                      >
+                        {activeCustomerStatuses.map((status, index) => (
+                          <li key={status.code} ref={selected.status === status.code ? currentWorkflowStatusRef : undefined} className="flex shrink-0 items-center gap-2">
+                            <div aria-current={selected.status === status.code ? 'step' : undefined} className={`rounded-lg border px-3 py-2 text-xs font-medium ${selected.status === status.code ? 'border-teal-600 bg-teal-700 text-white ring-2 ring-teal-200' : 'border-slate-200 bg-white text-slate-700'}`}>
+                              {status.name}
+                              {selected.status === status.code && <span className="ml-1.5 font-semibold">· Hiện tại</span>}
+                            </div>
+                            {index < activeCustomerStatuses.length - 1 && <span aria-hidden="true" className="text-slate-400">→</span>}
+                          </li>
+                        ))}
+                        {!activeCustomerStatuses.some((status) => status.code === selected.status) && (
+                          <li ref={currentWorkflowStatusRef} className="shrink-0">
+                            <div aria-current="step" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950">
+                              {customerStatusName(selected.status, customerStatusDefinitions)} · Ẩn khỏi quy trình
+                            </div>
+                          </li>
+                        )}
+                      </ol>
+                      {canScrollWorkflowLeft && (
+                        <div className="pointer-events-none absolute inset-y-0 left-0 hidden items-center pl-1 [@media(any-pointer:fine)]:flex">
+                          <Button
+                            className="pointer-events-auto size-8 min-h-8 rounded-full border-slate-300 bg-white"
+                            variant="outline"
+                            size="icon-sm"
+                            type="button"
+                            aria-label="Cuộn quy trình khách hàng sang trái"
+                            onClick={() => scrollCustomerWorkflow(-1)}
+                          >
+                            <ChevronLeft aria-hidden="true" />
+                          </Button>
+                        </div>
                       )}
-                    </ol>
+                      {canScrollWorkflowRight && (
+                        <div className="pointer-events-none absolute inset-y-0 right-0 hidden items-center pr-1 [@media(any-pointer:fine)]:flex">
+                          <Button
+                            className="pointer-events-auto size-8 min-h-8 rounded-full border-slate-300 bg-white"
+                            variant="outline"
+                            size="icon-sm"
+                            type="button"
+                            aria-label="Cuộn quy trình khách hàng sang phải"
+                            onClick={() => scrollCustomerWorkflow(1)}
+                          >
+                            <ChevronRight aria-hidden="true" />
+                          </Button>
+                        </div>
+                      )}
+                    </div>
                   </section>
 
                   <section className="border-t border-slate-200 py-4" aria-labelledby="customer-status-heading">

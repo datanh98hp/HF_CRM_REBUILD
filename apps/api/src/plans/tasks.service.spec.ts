@@ -250,6 +250,43 @@ describe('TasksService', () => {
     ]);
   });
 
+  it('aggregates due tasks across plans and filters each assignment by task access', async () => {
+    prisma.task.findMany.mockResolvedValue([{
+      ...task(),
+      dueAt: new Date('2026-03-15T00:00:00.000Z'),
+      metric: { id: metricId, name: 'Calls', unit: 'calls' },
+      branch: { id: branchId, code: 'NORTH', name: 'North Branch' },
+      plan: { name: 'March plan' },
+      assignments: [
+        assignment({ status: TaskStatus.IN_PROGRESS }),
+        assignment({
+          id: 'other-assignment-id',
+          assigneeId: secondAssigneeId,
+          assignee: { id: secondAssigneeId, username: 'other', displayName: 'Other Staff' },
+        }),
+      ],
+    }]);
+    access.hasResourceAccess.mockImplementation(async (_id: string, _key: string, _scope: unknown, resource: any) =>
+      resource.assigneeId === actor.id,
+    );
+
+    await expect(service.calendar(actor)).resolves.toMatchObject([
+      {
+        id: assignmentId,
+        planId,
+        planName: 'March plan',
+        dueAt: '2026-03-15T00:00:00.000Z',
+        status: TaskStatus.IN_PROGRESS,
+        assignee: { displayName: 'Staff' },
+        branch: { name: 'North Branch' },
+      },
+    ]);
+    expect(prisma.task.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { dueAt: { not: null }, plan: { is: { deletedAt: null } } },
+    }));
+    expect(access.hasResourceAccess).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects mismatched result units and dates outside the plan period', async () => {
     await expect(service.submitResult(actor, taskId, {
       reportedValue: 3,

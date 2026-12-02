@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/app-shell';
 import { useCrmSession } from '@/components/crm-session';
 
-type Section = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
+type Section = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
 const sectionPaths: Record<Exclude<Section, null>, string> = {
   customers: '/customers',
   'customer-import': '/customers/import',
@@ -19,6 +19,7 @@ const sectionPaths: Record<Exclude<Section, null>, string> = {
   plans: '/plans',
   catalog: '/plans/catalog',
   tasks: '/tasks',
+  'task-calendar': '/tasks/calendar',
   'report-customers': '/reports/customers',
   'report-plans': '/reports/plans',
   'report-summary': '/reports/summary',

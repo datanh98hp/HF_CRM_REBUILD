@@ -218,6 +218,66 @@ export class TasksService {
     return visible;
   }
 
+  async calendar(actor: ActorContext) {
+    this.assertStaff(actor);
+    const tasks = await this.prisma.task.findMany({
+      where: {
+        dueAt: { not: null },
+        plan: { is: { deletedAt: null } },
+      },
+      orderBy: [{ dueAt: 'asc' }, { createdAt: 'desc' }, { id: 'desc' }],
+      select: {
+        id: true,
+        planId: true,
+        title: true,
+        dueAt: true,
+        branchId: true,
+        branch: { select: { name: true } },
+        plan: { select: { name: true } },
+        assignments: {
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: {
+            id: true,
+            assigneeId: true,
+            status: true,
+            assignee: { select: { displayName: true } },
+            results: {
+              orderBy: { revision: 'desc' },
+              take: 1,
+              select: {
+                verification: { select: { status: true } },
+              },
+            },
+          },
+        },
+      },
+    });
+    const visible = [];
+    for (const task of tasks) {
+      for (const assignment of task.assignments) {
+        if (!await this.access.hasResourceAccess(actor.id, 'tasks.read', undefined, {
+          assigneeId: assignment.assigneeId,
+          branchId: task.branchId,
+        })) continue;
+        visible.push({
+          id: assignment.id,
+          planId: task.planId,
+          planName: task.plan.name,
+          title: task.title,
+          status: assignment.status,
+          dueAt: task.dueAt?.toISOString() ?? null,
+          branch: task.branch,
+          assignee: assignment.assignee,
+          verificationStatus: assignment.results[0]?.verification?.status
+            ?? (assignment.status === TaskStatus.COMPLETED
+              ? TaskVerificationStatus.VERIFIED
+              : assignment.results.length ? TaskVerificationStatus.PENDING_VERIFICATION : 'NOT_SUBMITTED'),
+        });
+      }
+    }
+    return visible;
+  }
+
   async create(
     actor: ActorContext,
     planId: string,

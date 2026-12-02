@@ -387,7 +387,7 @@ export function CustomerImportPage() {
                       </DialogDescription>
                     </DialogHeader>
 
-                    <div className="space-y-5 text-sm">
+                    <div className="min-w-0 space-y-5 text-sm">
                       <section className="space-y-2" aria-labelledby="import-file-fields">
                         <h3 id="import-file-fields" className="font-semibold">Cột bắt buộc và tùy chọn</h3>
                         <dl className="divide-y divide-border rounded-xl border border-border">
@@ -436,7 +436,7 @@ export function CustomerImportPage() {
 
                       <section className="space-y-2" aria-labelledby="import-file-example">
                         <h3 id="import-file-example" className="font-semibold">Ví dụ CSV</h3>
-                        <pre className="overflow-x-auto rounded-lg bg-muted p-3 font-mono text-xs leading-5 text-foreground">
+                        <pre className="min-w-0 max-w-full overflow-x-auto rounded-lg bg-muted p-3 font-mono text-xs leading-5 text-foreground">
 {`Họ tên,Số điện thoại,Email,Ngày sinh,CCCD,Địa chỉ,Quê quán,Giới tính,Nơi cấp
 Nguyễn Thị Lan Anh,0912345678,lananh@example.com,14/03/1992,001234567890,"12 Nguyễn Trãi, Thanh Xuân, Hà Nội",Hà Nam,Nữ,Cục Cảnh sát QLHC về TTXH
 Trần Quốc Bảo,0987654321,,,,,,,`}

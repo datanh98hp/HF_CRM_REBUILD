@@ -161,6 +161,7 @@ export function PlansPage() {
   const accessToken = session?.accessToken;
   const [plans, setPlans] = useState<Plan[]>([]);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [mobilePlanDetailOpen, setMobilePlanDetailOpen] = useState(false);
   const [loadingPlans, setLoadingPlans] = useState(true);
   const [plansError, setPlansError] = useState("");
   const [plansRequestVersion, setPlansRequestVersion] = useState(0);
@@ -199,6 +200,8 @@ export function PlansPage() {
   const [editPeriodEnd, setEditPeriodEnd] = useState("");
   const [editBranchIds, setEditBranchIds] = useState<string[]>([]);
   const [branchToAdd, setBranchToAdd] = useState("");
+  const mobilePlanDetailTriggerRef = useRef<HTMLButtonElement | null>(null);
+  const mobilePlanDetailCloseRef = useRef<HTMLButtonElement | null>(null);
 
   const activeBranches = useMemo(
     () => branches.filter((branch) => branch.status === "ACTIVE"),
@@ -253,6 +256,63 @@ export function PlansPage() {
       active = false;
     };
   }, [accessToken, canReadPlans, plansRequestVersion]);
+
+  useEffect(() => {
+    if (!mobilePlanDetailOpen) return;
+
+    const previousBodyOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('[data-slot="dialog-content"]')) return;
+      if (event.key === "Escape") {
+        setMobilePlanDetailOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+
+      const dialog = document.querySelector<HTMLElement>(
+        "[data-plan-detail-dialog]",
+      );
+      const focusable = dialog?.querySelectorAll<HTMLElement>(
+        'a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex="-1"])',
+      );
+      if (!focusable?.length) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    const handleResize = () => {
+      if (window.matchMedia("(min-width: 1024px)").matches) {
+        setMobilePlanDetailOpen(false);
+      }
+    };
+
+    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("resize", handleResize);
+    mobilePlanDetailCloseRef.current?.focus();
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("resize", handleResize);
+      document.body.style.overflow = previousBodyOverflow;
+      mobilePlanDetailTriggerRef.current?.focus();
+      mobilePlanDetailTriggerRef.current = null;
+    };
+  }, [mobilePlanDetailOpen]);
+
+  useEffect(() => {
+    if (mobilePlanDetailOpen && !selectedPlan) {
+      setMobilePlanDetailOpen(false);
+    }
+  }, [mobilePlanDetailOpen, selectedPlan]);
 
   useEffect(() => {
     let active = true;
@@ -1340,7 +1400,13 @@ export function PlansPage() {
                     aria-current={
                       selectedPlanId === plan.id ? "true" : undefined
                     }
-                    onClick={() => setSelectedPlanId(plan.id)}
+                    onClick={(event) => {
+                      setSelectedPlanId(plan.id);
+                      if (window.matchMedia("(max-width: 1023px)").matches) {
+                        mobilePlanDetailTriggerRef.current = event.currentTarget;
+                        setMobilePlanDetailOpen(true);
+                      }
+                    }}
                   >
                     <strong
                       className="line-clamp-1 break-words text-sm font-medium md:line-clamp-2"
@@ -1379,7 +1445,25 @@ export function PlansPage() {
             )}
           </Card>
 
-          <Card className="min-w-0 gap-0 py-0">
+          {mobilePlanDetailOpen && (
+            <button
+              type="button"
+              aria-label="Đóng chi tiết kế hoạch"
+              onClick={() => setMobilePlanDetailOpen(false)}
+              className="fixed inset-0 z-40 bg-black/30 lg:hidden"
+            />
+          )}
+          <Card
+            className={
+              mobilePlanDetailOpen
+                ? "fixed inset-3 z-50 max-h-[calc(100dvh-1.5rem)] min-w-0 gap-0 overflow-y-auto rounded-xl border bg-card py-0 shadow-xl lg:static lg:z-auto lg:max-h-none lg:overflow-visible lg:shadow-none"
+                : "hidden min-w-0 gap-0 py-0 lg:flex"
+            }
+            role={mobilePlanDetailOpen ? "dialog" : undefined}
+            aria-modal={mobilePlanDetailOpen ? true : undefined}
+            aria-labelledby={selectedPlan ? "plan-detail-heading" : undefined}
+            data-plan-detail-dialog={mobilePlanDetailOpen ? "" : undefined}
+          >
             {showPlanSkeleton ? (
               <CardContent aria-busy="true" className="grid gap-5 p-5 sm:p-6">
                 <Skeleton className="h-6 w-3/4 bg-foreground/5 motion-reduce:animate-none" />
@@ -1403,9 +1487,25 @@ export function PlansPage() {
               </p>
             ) : selectedPlan ? (
               <CardContent className="grid gap-5 p-5 sm:p-6">
-                <h2 className="break-words text-lg font-semibold tracking-tight">
+                <div className="relative min-w-0">
+                  <h2
+                    id="plan-detail-heading"
+                    className="break-words pr-12 text-lg font-semibold tracking-tight lg:pr-0"
+                  >
                     {selectedPlan.name}
                   </h2>
+                  {mobilePlanDetailOpen && (
+                    <button
+                      ref={mobilePlanDetailCloseRef}
+                      type="button"
+                      aria-label="Đóng chi tiết kế hoạch"
+                      onClick={() => setMobilePlanDetailOpen(false)}
+                      className="absolute right-0 top-0 inline-flex size-10 shrink-0 items-center justify-center rounded-lg border border-border-strong bg-card text-foreground hover:bg-muted lg:hidden"
+                    >
+                      <X aria-hidden="true" className="size-4" />
+                    </button>
+                  )}
+                </div>
                 <div>
                   <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                     <div className="min-w-0 space-y-2">

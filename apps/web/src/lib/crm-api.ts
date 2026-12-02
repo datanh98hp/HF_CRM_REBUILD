@@ -1,4 +1,6 @@
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:3001';
+export const SESSION_EXPIRED_MESSAGE = 'Phiên đăng nhập hết hạn, vui lòng đăng nhập lại';
+export const SESSION_EXPIRED_EVENT = 'crm:session-expired';
 
 const API_ERROR_MESSAGES: Record<string, string> = {
   MANAGE_ASSIGNMENT_REQUIRES_BRANCH_MANAGER_ENDPOINT: 'Vai trò Quản lý phải được cấp bằng chức năng phân công quản lý tại Chi nhánh.',
@@ -99,6 +101,13 @@ function apiBaseUrl() {
   return configured.origin + configured.pathname.replace(/\/$/, '');
 }
 
+function sessionExpiredError() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event(SESSION_EXPIRED_EVENT));
+  }
+  return new Error(SESSION_EXPIRED_MESSAGE);
+}
+
 export async function request<T>(
   path: string,
   options: RequestInit = {},
@@ -124,8 +133,12 @@ export async function request<T>(
       const refreshed = await request<{ accessToken: string }>('/auth/refresh', { method: 'POST' });
       response = await send(refreshed.accessToken);
     } catch {
-      throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      throw sessionExpiredError();
     }
+  }
+
+  if (response.status === 401 && accessToken && path !== '/auth/logout') {
+    throw sessionExpiredError();
   }
 
   const payload = await response.json().catch(() => null) as { code?: string; message?: string | string[] } | null;
@@ -154,10 +167,13 @@ export async function downloadFile(path: string, accessToken?: string): Promise<
       const refreshed = await request<{ accessToken: string }>('/auth/refresh', { method: 'POST' });
       response = await send(refreshed.accessToken);
     } catch {
-      throw new Error('Phiên đăng nhập đã hết hạn. Vui lòng đăng nhập lại.');
+      throw sessionExpiredError();
     }
   }
   if (!response.ok) {
+    if (response.status === 401 && accessToken) {
+      throw sessionExpiredError();
+    }
     const payload = await response.json().catch(() => null) as { code?: string; message?: string | string[] } | null;
     const codeMessage = payload?.code ? API_ERROR_MESSAGES[payload.code] : undefined;
     const message = Array.isArray(payload?.message) ? payload.message.join('. ') : payload?.message;

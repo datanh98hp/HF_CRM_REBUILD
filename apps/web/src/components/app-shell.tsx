@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Building2,
+  CalendarDays,
   ChartNoAxesColumn,
   CheckSquare,
   ChevronDown,
@@ -26,7 +27,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 
-type AccessSection = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
+type AccessSection = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
 type CapabilityNotice = { status: string; ready: boolean; messageVi: string };
 type ShellProps = {
   children: ReactNode;
@@ -138,6 +139,7 @@ export function AppShell({
       label: 'Công việc & KPI',
       items: [
         ...(canReadTasks ? [{ key: 'tasks', label: 'Công việc', icon: CheckSquare, section: 'tasks' as const }] : []),
+        ...(canReadTasks ? [{ key: 'task-calendar', label: 'Lịch công việc', icon: CalendarDays, section: 'task-calendar' as const }] : []),
         ...(canAccessPlans ? [{ key: 'plans', label: 'Kế hoạch', icon: ChartNoAxesColumn, section: 'plans' as const }] : []),
         ...(canReadPlanCatalog ? [{ key: 'catalog', label: 'Danh mục KPI', icon: Tags, section: 'catalog' as const }] : []),
       ],
@@ -195,6 +197,8 @@ export function AppShell({
             ? 'Danh mục KPI'
           : activeSection === 'tasks'
             ? 'Công việc'
+            : activeSection === 'task-calendar'
+              ? 'Lịch công việc'
             : activeSection === 'report-customers'
               ? 'Báo cáo · Khách hàng'
               : activeSection === 'report-plans'

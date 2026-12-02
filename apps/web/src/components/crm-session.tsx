@@ -6,11 +6,12 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import { usePathname, useRouter } from 'next/navigation';
-import { request } from '@/lib/crm-api';
+import { request, SESSION_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE } from '@/lib/crm-api';
 
 export type Session = { accessToken: string; passwordChangeRequired: boolean };
 export type CapabilityNotice = { status: string; ready: boolean; messageVi: string };
@@ -60,6 +61,7 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [capabilities, setCapabilities] = useState<{ contractCompletionOtp: CapabilityNotice } | null>(null);
+  const sessionExpiredHandled = useRef(false);
 
   const loadStaff = useCallback(async (token: string) => {
     const profile = await request<Staff>('/auth/me', {}, token);
@@ -72,6 +74,7 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
     void request<Session>('/auth/refresh', { method: 'POST' })
       .then(async (nextSession) => {
         if (!active) return;
+        sessionExpiredHandled.current = false;
         setSession(nextSession);
         if (!nextSession.passwordChangeRequired) await loadStaff(nextSession.accessToken);
         else setLoading(false);
@@ -84,6 +87,22 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
       });
     return () => { active = false; };
   }, [loadStaff]);
+
+  useEffect(() => {
+    const handleSessionExpired = () => {
+      if (sessionExpiredHandled.current) return;
+      sessionExpiredHandled.current = true;
+      setSession(null);
+      setStaff(null);
+      setLoading(false);
+      setBusy(false);
+      setError(SESSION_EXPIRED_MESSAGE);
+      setNotice('');
+    };
+
+    window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -120,6 +139,7 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
       method: 'POST',
       body: JSON.stringify({ username, password }),
     });
+    sessionExpiredHandled.current = false;
     setSession(nextSession);
     setStaff(null);
     if (!nextSession.passwordChangeRequired) {

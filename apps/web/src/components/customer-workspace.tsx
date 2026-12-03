@@ -24,6 +24,8 @@ import {
 } from '@/components/ui/dialog';
 import { downloadFile } from '@/lib/crm-api';
 import { customerStatusColorClass } from '@/lib/customer-status-styles';
+import { LoanContractStatusBadge, loanContractStatusLabel } from '@/lib/loan-contract-status';
+import { formatVndAmount } from '@/lib/currency';
 
 type Request = <T>(path: string, options?: RequestInit, accessToken?: string) => Promise<T>;
 
@@ -208,7 +210,7 @@ const matchReasonLabels: Record<string, string> = {
 };
 
 function label(value: string) {
-  return statusLabels[value] ?? value;
+  return statusLabels[value] ?? loanContractStatusLabel(value);
 }
 
 function customerStatusName(value: string, definitions: CustomerStatusDefinition[]) {
@@ -216,10 +218,7 @@ function customerStatusName(value: string, definitions: CustomerStatusDefinition
 }
 
 function formatMoney(value: string) {
-  if (!/^\d+(?:\.\d+)?$/.test(value)) return value;
-  const [whole, fraction] = value.split('.');
-  const groupedWhole = BigInt(whole).toLocaleString('vi-VN');
-  return fraction ? `${groupedWhole},${fraction.padEnd(2, '0')}` : groupedWhole;
+  return formatVndAmount(value);
 }
 
 function formatLoanAmountBounds(minAmount: string | null, maxAmount: string | null) {
@@ -1690,7 +1689,7 @@ export function CustomerWorkspace({
                           <div><dt className="text-slate-500">Giới tính</dt><dd className="mt-1 font-medium text-slate-900">{selected.sex ?? '—'}</dd></div>
                           <div><dt className="text-slate-500">Quê quán</dt><dd className="mt-1 break-words font-medium text-slate-900">{selected.placeOfOrigin ?? '—'}</dd></div>
                           <div><dt className="text-slate-500">Nơi cấp</dt><dd className="mt-1 break-words font-medium text-slate-900">{selected.placeOfIssue ?? '—'}</dd></div>
-                          <div className="col-span-2"><dt className="text-slate-500">Địa chỉ</dt><dd className="mt-1 break-words font-medium text-slate-900">{selected.address ?? '—'}</dd></div>
+                          <div className="col-span-2"><dt className="text-slate-500">Địa chỉ</dt><dd className="mt-1 max-w-[30ch] break-words font-medium text-slate-900">{selected.address ?? '—'}</dd></div>
                           <div><dt className="text-slate-500">Tạo lúc</dt><dd className="mt-1 font-medium text-slate-900">{date(selected.createdAt)}</dd></div>
                         </dl>
                       </AccordionItem>
@@ -2086,7 +2085,7 @@ export function CustomerWorkspace({
                               </dl>}
                               {item.monthlyPayment && <p className="mt-1 tabular-nums text-slate-600">Dự kiến {formatMoney(item.monthlyPayment)} ₫/tháng</p>}
                             </div>
-                            <span className="h-fit rounded-full bg-white px-2 py-1 text-xs text-slate-700">{label(item.status)}</span>
+                            <LoanContractStatusBadge status={item.status} />
                           </div>
                           {canReviewContracts && item.status === 'PENDING_REVIEW' && (
                             <div className="mt-3 flex flex-wrap gap-2">

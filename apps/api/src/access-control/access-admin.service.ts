@@ -272,7 +272,28 @@ export class AccessAdminService {
   }
 
   async listUsers(actor: ActorContext) {
-    let branchIds = await this.accessibleBranchIds(actor.id, 'users.read');
+    let branchIds = await this.accessibleBranchIds(actor.id, 'users.read', true);
+    const userSelect = {
+      id: true,
+      username: true,
+      displayName: true,
+      status: true,
+      createdAt: true,
+      roleGrants: {
+        select: {
+          id: true,
+          role: { select: { key: true, name: true } },
+          branch: { select: { id: true, code: true, name: true } },
+        },
+      },
+    };
+    if (branchIds === undefined) {
+      return this.prisma.user.findMany({
+        where: { id: actor.id, deletedAt: null },
+        select: userSelect,
+      });
+    }
+
     if (branchIds !== null && !(await this.access.hasPermission(actor.id, 'users.read', AccessScope.ALL))) {
       const managedBranches = await this.prisma.branch.findMany({ where: { managerUserId: actor.id }, select: { id: true } });
       if (managedBranches.length) branchIds = managedBranches.map(({ id }) => id);
@@ -309,20 +330,7 @@ export class AccessAdminService {
           },
         ],
       },
-      select: {
-        id: true,
-        username: true,
-        displayName: true,
-        status: true,
-        createdAt: true,
-        roleGrants: {
-          select: {
-            id: true,
-            role: { select: { key: true, name: true } },
-            branch: { select: { id: true, code: true, name: true } },
-          },
-        },
-      },
+      select: userSelect,
       orderBy: [{ username: 'asc' }],
       take: 500,
     });
@@ -899,7 +907,17 @@ export class AccessAdminService {
     }
   }
 
-  private async accessibleBranchIds(actorId: string, permissionKey: string): Promise<string[] | null> {
+  private async accessibleBranchIds(actorId: string, permissionKey: string): Promise<string[] | null>;
+  private async accessibleBranchIds(
+    actorId: string,
+    permissionKey: string,
+    allowUnscoped: true,
+  ): Promise<string[] | null | undefined>;
+  private async accessibleBranchIds(
+    actorId: string,
+    permissionKey: string,
+    allowUnscoped = false,
+  ): Promise<string[] | null | undefined> {
     const grants = await this.prisma.userRoleGrant.findMany({
       where: { userId: actorId },
       include: { role: { include: { permissions: true } } },
@@ -912,7 +930,10 @@ export class AccessAdminService {
         if (permission.scope === AccessScope.BRANCH && grant.branchId) branchScopes.push(grant.branchId);
       }
     }
-    if (!branchScopes.length) throw new ForbiddenException({ code: 'PERMISSION_SCOPE_UNAVAILABLE' });
+    if (!branchScopes.length) {
+      if (allowUnscoped) return undefined;
+      throw new ForbiddenException({ code: 'PERMISSION_SCOPE_UNAVAILABLE' });
+    }
     const branches = await this.prisma.branch.findMany({ select: { id: true, parentId: true } });
     const allowed = new Set(branchScopes);
     let changed = true;

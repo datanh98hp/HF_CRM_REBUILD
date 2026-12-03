@@ -1,8 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Ban, Check, ChevronLeft, ChevronRight, CircleCheck, CircleEllipsis, CircleX, Download, Eye, File as FileIcon, FileImage, FileText, History, RefreshCw, Search, Trash2, Upload, UserRound, X } from 'lucide-react';
-import { Badge } from '@/components/ui/badge';
+import { Check, ChevronLeft, ChevronRight, Download, Eye, File as FileIcon, FileImage, FileText, History, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogOverlay, DialogPopup, DialogPortal, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
@@ -13,6 +12,12 @@ import { Toast } from '@/components/ui/toast';
 import { WorkspaceLayout } from '@/components/workspace-layout';
 import { useCrmSession } from '@/components/crm-session';
 import { downloadFile, request } from '@/lib/crm-api';
+import { formatVndAmount } from '@/lib/currency';
+import {
+  LoanContractStatusBadge,
+  loanContractStatusLabel,
+  loanContractStatusOptions,
+} from '@/lib/loan-contract-status';
 import { useSearchParams } from 'next/navigation';
 
 type Contract = {
@@ -69,24 +74,6 @@ type ContractHistoryItem = {
   createdAt: string;
 };
 
-const statusLabels: Record<string, string> = {
-  PENDING_REVIEW: 'Chờ duyệt',
-  APPROVED: 'Đã duyệt',
-  REJECTED: 'Từ chối',
-  AWAITING_CUSTOMER_CONFIRMATION: 'Chờ khách xác nhận',
-  COMPLETED: 'Hoàn tất',
-  CANCELLED: 'Đã hủy',
-};
-
-const statusOptions = [
-  ['ALL', 'Tất cả trạng thái'],
-  ['PENDING_REVIEW', 'Chờ duyệt'],
-  ['APPROVED', 'Đã duyệt'],
-  ['AWAITING_CUSTOMER_CONFIRMATION', 'Chờ khách xác nhận'],
-  ['COMPLETED', 'Hoàn tất'],
-  ['REJECTED', 'Từ chối'],
-  ['CANCELLED', 'Đã hủy'],
-] as const;
 const pageSizeOptions = [10, 20, 50, 100] as const;
 const contractDocumentAccept = '.docx,.pdf,.png,.jpg,.jpeg';
 
@@ -98,11 +85,7 @@ function formatDate(value: string) {
 }
 
 function formatMoney(value: string | null) {
-  if (!value) return '—';
-  const [whole, fraction] = value.split('.');
-  const grouped = whole.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
-  const normalizedFraction = fraction?.replace(/0+$/, '');
-  return `${grouped}${normalizedFraction ? `,${normalizedFraction}` : ''} ₫`;
+  return formatVndAmount(value, true);
 }
 
 function formatLoanAmountBounds(minAmount: string | null, maxAmount: string | null) {
@@ -121,25 +104,6 @@ function formatLoanTermBounds(minTermMonths: number | null, maxTermMonths: numbe
   return 'Chưa lưu trong hồ sơ này';
 }
 
-function badgeClass(status: string) {
-  if (status === 'PENDING_REVIEW') return 'border-amber-200 bg-amber-50 text-amber-900';
-  if (status === 'AWAITING_CUSTOMER_CONFIRMATION') return 'border-amber-200 bg-amber-50 text-amber-900';
-  if (status === 'REJECTED' || status === 'CANCELLED') return 'border-red-200 bg-red-50 text-red-800';
-  if (status === 'COMPLETED') return 'border-emerald-200 bg-emerald-50 text-emerald-900';
-  if (status === 'APPROVED') return 'border-slate-200 bg-slate-100 text-slate-700';
-  return 'border-slate-200 bg-slate-100 text-slate-800';
-}
-
-function statusIcon(status: string) {
-  const className = 'size-3.5';
-  if (status === 'PENDING_REVIEW') return <CircleEllipsis aria-hidden="true" className={className} />;
-  if (status === 'APPROVED' || status === 'COMPLETED') return <CircleCheck aria-hidden="true" className={className} />;
-  if (status === 'AWAITING_CUSTOMER_CONFIRMATION') return <UserRound aria-hidden="true" className={className} />;
-  if (status === 'REJECTED') return <CircleX aria-hidden="true" className={className} />;
-  if (status === 'CANCELLED') return <Ban aria-hidden="true" className={className} />;
-  return <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />;
-}
-
 function formatFileSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${new Intl.NumberFormat('vi-VN').format(Math.max(1, Math.round(bytes / 1024)))} KB`;
   return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
@@ -153,8 +117,8 @@ function documentIcon(mimeType: string) {
 
 function historySummary(item: ContractHistoryItem) {
   if (item.action === 'STATUS_CHANGED') {
-    const from = item.beforeState?.status ? statusLabels[item.beforeState.status] ?? item.beforeState.status : 'Tạo mới';
-    const to = item.afterState?.status ? statusLabels[item.afterState.status] ?? item.afterState.status : '—';
+    const from = item.beforeState?.status ? loanContractStatusLabel(item.beforeState.status) : 'Tạo mới';
+    const to = item.afterState?.status ? loanContractStatusLabel(item.afterState.status) : '—';
     return `Trạng thái: ${from} → ${to}${item.afterState?.reason ? ` · ${item.afterState.reason}` : ''}`;
   }
   if (item.action === 'DOCUMENT_UPLOADED') return `Đã thêm tài liệu: ${item.afterState?.fileName ?? 'Tài liệu'}`;
@@ -497,7 +461,7 @@ function ContractWorkspace({
           <Select value={statusFilter} onValueChange={(value) => { if (typeof value === 'string') changeStatusFilter(value); }}>
             <SelectTrigger id="contract-status-filter" className="h-10 w-full bg-white data-[size=default]:h-10"><SelectValue /></SelectTrigger>
             <SelectContent align="start">
-              {statusOptions.map(([value, label]) => <SelectItem key={value} value={value} label={label}>{label}</SelectItem>)}
+              {loanContractStatusOptions.map(([value, label]) => <SelectItem key={value} value={value} label={label}>{label}</SelectItem>)}
             </SelectContent>
           </Select>
         </div>
@@ -540,7 +504,7 @@ function ContractWorkspace({
                           <p className="text-slate-800">{contract.packageName}</p>
                           <p className="mt-0.5 text-xs tabular-nums text-slate-600">{formatMoney(contract.loanAmount)}</p>
                         </td>
-                        <td className="px-4 py-3"><Badge variant="outline" className={badgeClass(contract.status)}>{statusIcon(contract.status)}{statusLabels[contract.status] ?? contract.status}</Badge></td>
+                        <td className="px-4 py-3"><LoanContractStatusBadge status={contract.status} /></td>
                         <td className="whitespace-nowrap px-4 py-3 text-xs text-slate-600">{formatDate(contract.createdAt)}</td>
                       </tr>
                     ))}
@@ -612,7 +576,7 @@ function ContractWorkspace({
                 <div><dt className="text-xs text-slate-500">Kỳ hạn</dt><dd className="mt-1 font-medium text-slate-900">{selected.termMonths ? `${selected.termMonths} tháng` : '—'}</dd></div>
                 <div><dt className="text-xs text-slate-500">Ngày tạo</dt><dd className="mt-1 font-medium text-slate-900">{formatDate(selected.createdAt)}</dd></div>
                 <div><dt className="text-xs text-slate-500">Chi nhánh</dt><dd className="mt-1 break-words font-medium text-slate-900">{selected.branchName ?? '—'}</dd></div>
-                <div><dt className="text-xs text-slate-500">Trạng thái</dt><dd className="mt-1"><Badge variant="outline" className={badgeClass(selected.status)}>{statusIcon(selected.status)}{statusLabels[selected.status] ?? selected.status}</Badge></dd></div>
+                <div><dt className="text-xs text-slate-500">Trạng thái</dt><dd className="mt-1"><LoanContractStatusBadge status={selected.status} /></dd></div>
               </dl>
               <section className="border-t border-slate-200 py-4" aria-labelledby="contract-product-heading">
                 <AccordionItem title="Chi tiết gói vay" headingLevel={3}>

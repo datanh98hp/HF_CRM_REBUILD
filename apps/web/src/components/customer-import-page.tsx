@@ -141,6 +141,9 @@ export function CustomerImportPage() {
   const [readinessError, setReadinessError] = useState('');
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [branchId, setBranchId] = useState('');
+  const [branchesLoading, setBranchesLoading] = useState(false);
+  const [branchesLoaded, setBranchesLoaded] = useState(false);
+  const [branchesError, setBranchesError] = useState('');
   const [batches, setBatches] = useState<ImportBatch[]>([]);
   const [pageError, setPageError] = useState('');
   const [uploadError, setUploadError] = useState('');
@@ -156,8 +159,20 @@ export function CustomerImportPage() {
   const [activePanel, setActivePanel] = useState<MobilePanel>('prepare');
 
   useEffect(() => {
-    if (!session) return;
+    if (!session) {
+      setBranches([]);
+      setBranchId('');
+      setBranchesLoading(false);
+      setBranchesLoaded(false);
+      setBranchesError('');
+      return;
+    }
     let active = true;
+    setBranchesLoading(true);
+    setBranchesLoaded(false);
+    setBranchesError('');
+    setBranches([]);
+    setBranchId('');
     void Promise.allSettled([
       request<ImportReadiness>('/customers/import-batches/readiness', {}, session.accessToken),
       request<BranchOption[]>('/access/branches', {}, session.accessToken),
@@ -169,10 +184,18 @@ export function CustomerImportPage() {
       if (branchesResult.status === 'fulfilled') {
         const activeBranches = branchesResult.value.filter((branch) => branch.status === 'ACTIVE');
         setBranches(activeBranches);
-        setBranchId((current) => current || activeBranches[0]?.id || '');
+        setBranchId((current) =>
+          activeBranches.some((branch) => branch.id === current)
+            ? current
+            : activeBranches[0]?.id ?? '',
+        );
       } else {
-        setPageError(messageFor(branchesResult.reason, 'Không thể tải danh sách chi nhánh.'));
+        setBranches([]);
+        setBranchId('');
+        setBranchesError(messageFor(branchesResult.reason, 'Không thể tải danh sách chi nhánh.'));
       }
+      setBranchesLoading(false);
+      setBranchesLoaded(true);
       if (batchesResult.status === 'fulfilled') setBatches(batchesResult.value);
       else setPageError(messageFor(batchesResult.reason, 'Không thể tải lịch sử nhập.'));
     });
@@ -477,9 +500,10 @@ Trần Quốc Bảo,0987654321,,,,,,,`}
             </CardHeader>
             <CardContent className="space-y-4 px-4 sm:px-5">
               <div className="space-y-1.5">
-                <label htmlFor="customer-import-branch" className="w-fit text-sm font-medium">Chi nhánh</label>
+                <label htmlFor="customer-import-branch" className="w-fit text-sm font-medium">Chi nhánh được phụ trách</label>
                 <Select
                   value={branchId}
+                  disabled={branchesLoading || branches.length === 0}
                   items={branches.map((branch) => ({
                     value: branch.id,
                     label: `${branch.code} · ${branch.name}`,
@@ -491,7 +515,13 @@ Trần Quốc Bảo,0987654321,,,,,,,`}
                   }}
                 >
                   <SelectTrigger id="customer-import-branch" className="h-11 w-full rounded-xl md:h-10">
-                    <SelectValue placeholder="Chọn chi nhánh" />
+                    <SelectValue
+                      placeholder={
+                        branchesLoading
+                          ? 'Đang tải danh sách chi nhánh…'
+                          : 'Chọn chi nhánh'
+                      }
+                    />
                   </SelectTrigger>
                   <SelectContent>
                     {branches.map((branch) => (
@@ -501,6 +531,15 @@ Trần Quốc Bảo,0987654321,,,,,,,`}
                     ))}
                   </SelectContent>
                 </Select>
+                {branchesError ? (
+                  <p className="text-sm text-destructive" role="alert">
+                    {branchesError}
+                  </p>
+                ) : branchesLoaded && branches.length === 0 ? (
+                  <p className="text-sm text-muted-foreground" role="status">
+                    Tài khoản chưa được phụ trách chi nhánh đang hoạt động nào.
+                  </p>
+                ) : null}
               </div>
 
               <label

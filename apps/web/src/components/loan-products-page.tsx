@@ -23,6 +23,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { request } from '@/lib/crm-api';
+import { formatVndAmount } from '@/lib/currency';
 
 type ApiRequest = <T>(path: string, options?: RequestInit, accessToken?: string) => Promise<T>;
 type Branch = { id: string; code: string; name: string; status: string };
@@ -100,8 +101,7 @@ const emptyProductForm: ProductForm = {
 };
 
 function formatCurrency(value: string) {
-  const amount = Number(value);
-  return Number.isFinite(amount) ? new Intl.NumberFormat('vi-VN').format(amount) : value;
+  return formatVndAmount(value);
 }
 
 function formatInterestRate(value: string) {

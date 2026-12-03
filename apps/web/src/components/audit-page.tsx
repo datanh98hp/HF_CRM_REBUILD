@@ -29,7 +29,7 @@ function queryString(values: Record<string, string | number | undefined>) {
 }
 
 export function AuditPage() {
-  const { session } = useCrmSession();
+  const { session, staff, can } = useCrmSession();
   const [tab, setTab] = useState<Tab>('audit');
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [appliedFilters, setAppliedFilters] = useState<Filters>(emptyFilters);
@@ -41,6 +41,8 @@ export function AuditPage() {
   const [selectedAudit, setSelectedAudit] = useState<AuditEvent | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [usersLoading, setUsersLoading] = useState(false);
+  const [usersError, setUsersError] = useState('');
 
   const loadAudit = useCallback(async (nextPage: number, activeFilters: Filters, rowsPerPage = pageSize) => {
     if (!session) return;
@@ -69,13 +71,65 @@ export function AuditPage() {
   }, [session, pageSize]);
 
   useEffect(() => {
-    if (!session) return;
+    if (!session || !staff) {
+      setUsers([]);
+      setUsersLoading(false);
+      setUsersError('');
+      return;
+    }
+
+    const currentUser = {
+      id: staff.id,
+      displayName: staff.displayName,
+      username: staff.username,
+    };
+    const useCurrentUserOnly = () => {
+      setUsers([currentUser]);
+      setFilters((current) => ({
+        ...current,
+        actorId: currentUser.id,
+        adviserId: currentUser.id,
+      }));
+      setAppliedFilters((current) => ({
+        ...current,
+        actorId: currentUser.id,
+        adviserId: currentUser.id,
+      }));
+    };
+
+    setUsersError('');
+    if (!can('users.read')) {
+      useCurrentUserOnly();
+      setUsersLoading(false);
+      return;
+    }
+
     let active = true;
+    setUsersLoading(true);
     void request<Array<{ id: string; username: string; displayName: string }>>('/access/users', {}, session.accessToken)
-      .then((rows) => { if (active) setUsers(rows); })
-      .catch(() => { if (active) setUsers([]); });
+      .then((rows) => {
+        if (!active) return;
+        if (rows.length === 0 || rows.every((user) => user.id === currentUser.id)) {
+          useCurrentUserOnly();
+        } else {
+          setUsers(rows);
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) {
+          setUsers([]);
+          setUsersError(
+            cause instanceof Error
+              ? cause.message
+              : 'Không thể tải danh sách người dùng trong phạm vi được phụ trách.',
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setUsersLoading(false);
+      });
     return () => { active = false; };
-  }, [session]);
+  }, [session, staff, can]);
 
   useEffect(() => {
     if (tab === 'audit') void loadAudit(1, appliedFilters);
@@ -136,16 +190,16 @@ export function AuditPage() {
       <label className="text-sm">Đến ngày<Input type="date" value={filters.to} onChange={(e) => updateFilter('to', e.target.value)} /></label>
       {tab === 'audit' ? <>
         <label className="text-sm">Loại hành động<Input placeholder="Ví dụ: customer.updated" value={filters.action} onChange={(e) => updateFilter('action', e.target.value)} /></label>
-        <label className="text-sm">Người dùng<select className="mt-1 h-10 w-full rounded-md border px-3 text-sm" value={filters.actorId} onChange={(e) => updateFilter('actorId', e.target.value)}><option value="">Tất cả người dùng</option>{users.map((user) => <option key={user.id} value={user.id}>{user.displayName} ({user.username})</option>)}</select></label>
+        <label className="text-sm">Người dùng<select className="mt-1 h-10 w-full rounded-md border px-3 text-sm" value={filters.actorId} disabled={usersLoading || Boolean(usersError)} onChange={(e) => updateFilter('actorId', e.target.value)}>{!(users.length === 1 && users[0].id === staff?.id) && <option value="">Tất cả người dùng</option>}{users.map((user) => <option key={user.id} value={user.id}>{user.displayName} ({user.username})</option>)}</select></label>
         <label className="text-sm sm:col-span-2">Data (JSON string)<Input placeholder="Tìm trong dữ liệu trước/sau hoặc ghi chú" value={filters.data} onChange={(e) => updateFilter('data', e.target.value)} /></label>
       </> : <>
-        <label className="text-sm">Người chăm sóc<select className="mt-1 h-10 w-full rounded-md border px-3 text-sm" value={filters.adviserId} onChange={(e) => updateFilter('adviserId', e.target.value)}><option value="">Tất cả nhân viên</option>{users.map((user) => <option key={user.id} value={user.id}>{user.displayName} ({user.username})</option>)}</select></label>
+        <label className="text-sm">Người chăm sóc<select className="mt-1 h-10 w-full rounded-md border px-3 text-sm" value={filters.adviserId} disabled={usersLoading || Boolean(usersError)} onChange={(e) => updateFilter('adviserId', e.target.value)}>{!(users.length === 1 && users[0].id === staff?.id) && <option value="">Tất cả nhân viên</option>}{users.map((user) => <option key={user.id} value={user.id}>{user.displayName} ({user.username})</option>)}</select></label>
         <label className="text-sm">Kết quả<select className="mt-1 h-10 w-full rounded-md border px-3 text-sm" value={filters.result} onChange={(e) => updateFilter('result', e.target.value)}><option value="">Tất cả kết quả</option>{resultOptions.map((option) => <option key={option}>{option}</option>)}</select></label>
         <label className="text-sm">Khách hàng<Input placeholder="Tên, số điện thoại, địa chỉ" value={filters.search} onChange={(e) => updateFilter('search', e.target.value)} /></label>
       </>}
       <div className="flex items-end gap-2"><Button disabled={busy} onClick={applyFilters}><Search className="mr-2 size-4" />Lọc</Button><Button variant="outline" disabled={busy} onClick={() => tab === 'audit' ? void loadAudit(page, appliedFilters) : void loadCare(page, appliedFilters)}><RefreshCw className="mr-2 size-4" />Tải lại</Button>{tab === 'care' && <Button variant="outline" disabled={busy} onClick={() => void exportCare()}><Download className="mr-2 size-4" />Xuất Excel</Button>}</div>
     </section>
-    {error && <Toast message={error} variant="error" />}
+    {(error || usersError) && <Toast message={error || usersError} variant="error" />}
     {tab === 'audit' ? <>
       <p className="text-sm text-slate-600">{audit?.total ?? 0} bản ghi</p>
       <div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-slate-50"><tr>{['Thời gian', 'Người dùng', 'Hành động', 'Đối tượng', 'Ghi chú / Data'].map((label) => <th className="px-4 py-3 font-medium" key={label}>{label}</th>)}</tr></thead><tbody>
@@ -156,7 +210,7 @@ export function AuditPage() {
     </> : <>
       <p className="text-sm text-slate-600">{care?.total ?? 0} bản ghi · trang {care?.page ?? 1} / {care?.totalPages ?? 1}</p>
       <div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-slate-50"><tr>{['Thời gian', 'Khách hàng', 'Điện thoại', 'Địa chỉ', 'Người chăm sóc', 'Kết quả', 'Ghi chú'].map((label) => <th className="px-4 py-3 font-medium" key={label}>{label}</th>)}</tr></thead><tbody>
-        {care?.items.map((item) => <tr className="border-t align-top" key={item.id}><td className="whitespace-nowrap px-4 py-3">{localDate(item.occurredAt)}</td><td className="px-4 py-3">{item.customer.fullName}</td><td className="px-4 py-3">{item.customer.phone}</td><td className="px-4 py-3">{item.customer.address ?? '—'}</td><td className="px-4 py-3">{item.adviser ?? '—'}</td><td className="px-4 py-3">{item.result}</td><td className="max-w-sm whitespace-pre-wrap px-4 py-3">{item.notes}</td></tr>)}
+        {care?.items.map((item) => <tr className="border-t align-top" key={item.id}><td className="whitespace-nowrap px-4 py-3">{localDate(item.occurredAt)}</td><td className="px-4 py-3">{item.customer.fullName}</td><td className="px-4 py-3">{item.customer.phone}</td><td className="px-4 py-3"><div className="max-w-[30ch] break-words">{item.customer.address ?? '—'}</div></td><td className="px-4 py-3">{item.adviser ?? '—'}</td><td className="px-4 py-3">{item.result}</td><td className="max-w-sm whitespace-pre-wrap px-4 py-3">{item.notes}</td></tr>)}
         {(!care || care.items.length === 0) && <tr><td colSpan={7} className="p-8 text-center text-slate-500">{busy ? 'Đang tải…' : 'Không có dữ liệu phù hợp.'}</td></tr>}
       </tbody></table></div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-1 py-3"><p className="text-xs tabular-nums text-slate-600">Hiển thị {care?.total ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, care?.total ?? 0)} lịch sử · Trang {care?.page ?? page}</p><div className="flex items-center gap-3"><label id="care-page-size-label" className="text-xs text-slate-600">Mỗi trang</label><Select value={String(pageSize)} onValueChange={changePageSize}><SelectTrigger aria-labelledby="care-page-size-label" className="w-[4.5rem] bg-white"><SelectValue /></SelectTrigger><SelectContent align="end">{[10, 20, 50, 100].map((size) => <SelectItem key={size} value={String(size)}>{size}</SelectItem>)}</SelectContent></Select><nav aria-label="Phân trang lịch sử chăm sóc" className="flex items-center gap-1"><button type="button" aria-label="Trang trước" disabled={page <= 1 || busy} onClick={() => changePage(page - 1)} className="inline-flex size-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-50">‹</button><span aria-current="page" className="min-w-12 text-center text-sm tabular-nums text-slate-700">Trang {care?.page ?? page} / {Math.max(1, care?.totalPages ?? 0)}</span><button type="button" aria-label="Trang sau" disabled={busy || page >= (care?.totalPages ?? 0)} onClick={() => changePage(page + 1)} className="inline-flex size-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-50">›</button></nav></div></div>

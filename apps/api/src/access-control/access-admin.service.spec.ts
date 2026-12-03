@@ -363,6 +363,45 @@ describe('AccessAdminService manager account disabling', () => {
         },
       }));
     });
+
+    it('returns only the current user for own or assigned users.read scopes', async () => {
+      const actor = { id: 'current-user', type: 'STAFF' as const };
+      const currentUser = {
+        id: actor.id,
+        username: 'current-user',
+        displayName: 'Current User',
+        status: 'ACTIVE',
+        createdAt: new Date('2026-01-01T00:00:00.000Z'),
+        roleGrants: [],
+      };
+      const prisma = {
+        userRoleGrant: {
+          findMany: jest.fn(async () => [{
+            branchId: 'managed-branch',
+            role: {
+              permissions: [
+                { permissionKey: 'users.read', scope: AccessScope.OWN },
+                { permissionKey: 'users.read', scope: AccessScope.ASSIGNED },
+              ],
+            },
+          }]),
+        },
+        branch: { findMany: jest.fn(async () => []) },
+        user: { findMany: jest.fn(async (_query: any) => [currentUser]) },
+      };
+      const service = new AccessAdminService(
+        prisma as any,
+        { hasPermission: jest.fn(async () => false) } as any,
+        { write: jest.fn() } as any,
+        { hash: async () => 'encoded-password', verify: async () => true },
+      );
+
+      await expect(service.listUsers(actor)).resolves.toEqual([currentUser]);
+      expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: actor.id, deletedAt: null },
+      }));
+      expect(prisma.branch.findMany).not.toHaveBeenCalled();
+    });
   });
 
   it('unassigns the manager and inactivates an active branch when disabling the account', async () => {

@@ -11,6 +11,7 @@ import { WorkspaceLayout } from '@/components/workspace-layout';
 import { Toast } from '@/components/ui/toast';
 import { useCrmSession } from '@/components/crm-session';
 import { request } from '@/lib/crm-api';
+import { formatVndAmount } from '@/lib/currency';
 
 type ReportType = 'customers' | 'plans' | 'summary' | 'loans';
 type ReportPeriod = 'day' | 'week' | 'month' | 'quarter' | 'year';
@@ -127,8 +128,7 @@ function formatCompactCurrency(value: number) {
 }
 
 function formatFullCurrency(value: number | string) {
-  const amount = Number(value);
-  return `${formatNumber(amount, 2)} đ`;
+  return `${formatVndAmount(value)} đ`;
 }
 
 function metricValue(metric: Metric) {

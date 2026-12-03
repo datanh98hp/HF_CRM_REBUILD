@@ -14,7 +14,6 @@ import { usePathname, useRouter } from 'next/navigation';
 import { request, SESSION_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE } from '@/lib/crm-api';
 
 export type Session = { accessToken: string; passwordChangeRequired: boolean };
-export type CapabilityNotice = { status: string; ready: boolean; messageVi: string };
 export type Staff = {
   id: string;
   username: string;
@@ -37,7 +36,6 @@ type CrmSessionContextValue = {
   busy: boolean;
   error: string;
   notice: string;
-  capabilities: { contractCompletionOtp: CapabilityNotice } | null;
   mustChangePassword: boolean;
   can: (permission: string) => boolean;
   setBusy: (busy: boolean) => void;
@@ -60,7 +58,6 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
-  const [capabilities, setCapabilities] = useState<{ contractCompletionOtp: CapabilityNotice } | null>(null);
   const sessionExpiredHandled = useRef(false);
 
   const loadStaff = useCallback(async (token: string) => {
@@ -102,14 +99,6 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
 
     window.addEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
     return () => window.removeEventListener(SESSION_EXPIRED_EVENT, handleSessionExpired);
-  }, []);
-
-  useEffect(() => {
-    let active = true;
-    void request<{ contractCompletionOtp: CapabilityNotice }>('/capabilities')
-      .then((value) => { if (active) setCapabilities(value); })
-      .catch(() => { if (active) setCapabilities(null); });
-    return () => { active = false; };
   }, []);
 
   const mustChangePassword = Boolean(session?.passwordChangeRequired || staff?.mustChangePassword);
@@ -192,7 +181,6 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
     busy,
     error,
     notice,
-    capabilities,
     mustChangePassword,
     can,
     setBusy,
@@ -209,7 +197,6 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
     busy,
     error,
     notice,
-    capabilities,
     mustChangePassword,
     can,
     loadStaff,

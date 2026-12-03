@@ -846,6 +846,72 @@
   .crm-topbar-actions {
     @apply flex items-center [gap:18px] ml-[auto];
   }
+  .notification-center {
+    @apply relative;
+  }
+  .notification-button {
+    @apply relative grid size-9 place-items-center rounded-lg text-slate-600 hover:bg-slate-100;
+  }
+  .notification-button svg {
+    @apply size-[18px];
+  }
+  .notification-badge {
+    @apply absolute -right-1 -top-1 grid min-w-4 h-4 place-items-center rounded-full bg-red-600 px-1 text-[9px] font-bold leading-none text-white;
+  }
+  .notification-panel {
+    @apply absolute right-0 top-[44px] z-[30] w-[min(380px,calc(100vw-24px))] overflow-hidden rounded-xl border border-slate-200 bg-white shadow-lg;
+  }
+  .notification-panel header {
+    @apply flex items-center justify-between border-b border-slate-200 px-4 py-3;
+  }
+  .notification-panel header strong {
+    @apply text-sm text-slate-950;
+  }
+  .notification-mark-all {
+    @apply inline-flex h-8 items-center gap-1 text-xs font-semibold text-teal-700 disabled:text-slate-400;
+  }
+  .notification-mark-all svg {
+    @apply size-4;
+  }
+  .notification-setting {
+    @apply flex items-center justify-between border-b border-slate-200 px-4 py-2 text-xs text-slate-700;
+  }
+  .notification-setting span {
+    @apply inline-flex items-center gap-2;
+  }
+  .notification-setting svg {
+    @apply size-4;
+  }
+  .notification-setting input,.notification-profile-toggle input {
+    @apply h-5 w-9 cursor-pointer accent-teal-700;
+  }
+  .notification-error {
+    @apply border-b border-amber-200 bg-amber-50 px-4 py-2 text-xs text-amber-800;
+  }
+  .notification-list {
+    @apply max-h-[420px] overflow-y-auto p-2;
+  }
+  .notification-list article {
+    @apply rounded-lg px-3 py-2.5;
+  }
+  .notification-list article.unread {
+    @apply bg-teal-50;
+  }
+  .notification-list article strong {
+    @apply block text-sm text-slate-900;
+  }
+  .notification-list article p {
+    @apply mt-1 text-xs leading-5 text-slate-600;
+  }
+  .notification-list article time {
+    @apply mt-1 block text-[10px] text-slate-500;
+  }
+  .notification-empty {
+    @apply px-3 py-8 text-center text-sm text-slate-500;
+  }
+  .notification-profile-toggle {
+    @apply flex shrink-0 items-center gap-2 text-xs text-slate-600;
+  }
   .crm-topbar-user {
     @apply flex items-center [gap:9px] text-[#52666b] text-[12px];
   }

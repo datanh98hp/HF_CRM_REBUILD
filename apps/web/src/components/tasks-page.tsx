@@ -6,10 +6,17 @@ import {
   Check,
   ChevronLeft,
   ChevronRight,
+  Download,
+  Eye,
   FileCheck2,
+  FileText,
+  Image as ImageIcon,
   ListFilter,
   Plus,
   RotateCw,
+  Trash2,
+  Upload,
+  X,
 } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -31,7 +38,7 @@ import { Textarea } from '@/components/ui/textarea';
 import { WorkspaceLayout } from '@/components/workspace-layout';
 import { useCrmSession } from '@/components/crm-session';
 import type { ManagedUser } from '@/lib/crm-access';
-import { request } from '@/lib/crm-api';
+import { downloadFile, request } from '@/lib/crm-api';
 
 type PlanMetric = {
   id: string;
@@ -116,16 +123,11 @@ type TaskRecord = {
 
 type TaskView = 'OPEN' | 'ALL';
 type ReviewDecision = 'NEEDS_INFO' | 'REJECTED';
-type KpiPeriodType = 'PLAN' | 'MONTH' | 'QUARTER' | 'YEAR';
 
 const ALL_BRANCHES = '__all__';
-
-const kpiPeriodLabels: Record<KpiPeriodType, string> = {
-  PLAN: 'Toàn kỳ kế hoạch',
-  MONTH: 'Theo tháng',
-  QUARTER: 'Theo quý',
-  YEAR: 'Theo năm',
-};
+const TASK_EVIDENCE_MAX_FILES = 5;
+const TASK_EVIDENCE_MAX_FILE_SIZE = 10 * 1024 * 1024;
+const TASK_EVIDENCE_MAX_TOTAL_SIZE = 25 * 1024 * 1024;
 
 const verificationLabels: Record<string, string> = {
   NOT_SUBMITTED: 'Chưa nộp',
@@ -146,12 +148,41 @@ function formatFileSize(sizeBytes: number) {
   return `${Math.max(1, Math.round(sizeBytes / 1024))} KB`;
 }
 
+function evidenceFileIcon(fileName: string) {
+  return /\.(jpe?g|png)$/i.test(fileName) ? ImageIcon : FileText;
+}
+
+function evidenceIsPreviewableImage(file: TaskEvidenceFile) {
+  return file.mimeType === 'image/jpeg' || file.mimeType === 'image/png';
+}
+
+function evidenceNameParts(fileName: string) {
+  if (fileName.length <= 40) return { prefix: fileName, suffix: '', truncated: false };
+  const extensionIndex = fileName.lastIndexOf('.');
+  const suffixStart = extensionIndex > fileName.length - 12 ? extensionIndex - 8 : fileName.length - 8;
+  const suffix = fileName.slice(Math.max(0, suffixStart));
+  const prefix = fileName.slice(0, Math.max(12, 40 - suffix.length));
+  return { prefix, suffix, truncated: true };
+}
+
 function evidenceStatusLabel(file: TaskEvidenceFile) {
-  if (file.deletedAt || file.scanStatus === 'DELETED') return 'Đã xóa';
+  if (file.deletedAt) return 'Đã xóa';
+  if (file.scanStatus === 'DELETED') return 'Đang xóa';
   if (file.scanStatus === 'QUARANTINED') return 'Đang cách ly để kiểm tra';
   if (file.scanStatus === 'REJECTED') return 'Không đạt kiểm tra bảo mật';
   if (file.expiresAt && Date.parse(file.expiresAt) <= Date.now() && !file.legalHold) return 'Hết hạn lưu trữ';
   return 'Đã quét';
+}
+
+function evidenceCanDownload(file: TaskEvidenceFile) {
+  return file.scanStatus === 'AVAILABLE'
+    && !file.deletedAt
+    && (!file.expiresAt || Date.parse(file.expiresAt) > Date.now() || file.legalHold);
+}
+
+function evidenceCanBeAdminDeleted(file: TaskEvidenceFile) {
+  return !file.deletedAt
+    && (file.scanStatus === 'AVAILABLE' || file.scanStatus === 'DELETED');
 }
 
 function formatDate(value: string) {
@@ -176,18 +207,20 @@ function dateKey(value: Date) {
   return Date.UTC(year, month - 1, day);
 }
 
-function currentVnMonth() {
-  const date = new Date(dateKey(new Date()));
-  return `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
-}
-
-function dueLabel(dueAt: string | null) {
-  if (!dueAt) return 'Chưa đặt hạn';
-  const dueDay = dateKey(new Date(dueAt));
+function dueLabel(task: TaskRecord) {
+  if (taskVerificationStatus(task) === 'VERIFIED') return 'Hoàn thành';
+  if (!task.dueAt) return 'Chưa đặt hạn';
+  const dueDay = dateKey(new Date(task.dueAt));
   const today = dateKey(new Date());
   if (today > dueDay) return `Quá hạn ${Math.floor((today - dueDay) / 86_400_000)} ngày`;
   if (today === dueDay) return 'Hôm nay';
-  return formatDate(dueAt);
+  return formatDate(task.dueAt);
+}
+
+function dueTone(label: string) {
+  if (label === 'Hoàn thành') return 'text-emerald-700 dark:text-emerald-400';
+  if (label.startsWith('Quá hạn')) return 'text-amber-700 dark:text-orange-400';
+  return '';
 }
 
 function taskVerificationStatus(task: TaskRecord) {
@@ -308,8 +341,7 @@ function TaskQueue({
 
   function renderTaskButton(task: TaskRecord, horizontal = false) {
     const latest = task.results[0];
-    const due = dueLabel(task.dueAt);
-    const overdue = due.startsWith('Quá hạn');
+    const due = dueLabel(task);
     const selected = task.id === selectedTaskId;
 
     return (
@@ -337,7 +369,7 @@ function TaskQueue({
         </span>
         <span className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="min-w-0 truncate" title={task.assignee.displayName}>{task.assignee.displayName}</span>
-          <span className={overdue ? 'shrink-0 font-medium text-amber-700 dark:text-orange-400' : 'shrink-0'}>
+          <span className={`shrink-0 font-medium ${dueTone(due)}`}>
             {due}
           </span>
         </span>
@@ -447,6 +479,9 @@ export function TasksPage() {
   const canSelfVerifyTasks = Boolean(staff?.roles.some(
     ({ key, scope }) => ['ADMIN', 'OPERATOR'].includes(key) && scope.global,
   ));
+  const canDeleteEvidence = Boolean(staff?.roles.some(
+    ({ key, scope }) => key === 'ADMIN' && scope.global,
+  ));
   const canReadKpi = can('kpi.read');
   const canReadUsers = can('users.read');
   const kpiScopes = staff?.permissions.find(({ key }) => key === 'kpi.read')?.scopes ?? [];
@@ -465,8 +500,6 @@ export function TasksPage() {
   const [kpis, setKpis] = useState<Kpi[]>([]);
   const [loadingKpis, setLoadingKpis] = useState(false);
   const [kpiError, setKpiError] = useState('');
-  const [kpiPeriodType, setKpiPeriodType] = useState<KpiPeriodType>('MONTH');
-  const [kpiMonth, setKpiMonth] = useState(currentVnMonth);
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [taskView, setTaskView] = useState<TaskView>('OPEN');
   const [branchFilter, setBranchFilter] = useState(ALL_BRANCHES);
@@ -499,6 +532,23 @@ export function TasksPage() {
   const [resultSubmitting, setResultSubmitting] = useState(false);
   const [resultFormError, setResultFormError] = useState('');
   const [resultDraft, setResultDraft] = useState({ value: '', narrative: '', occurredAt: '' });
+  const [selectedEvidenceFiles, setSelectedEvidenceFiles] = useState<File[]>([]);
+  const [isDraggingEvidence, setIsDraggingEvidence] = useState(false);
+  const [downloadingEvidenceId, setDownloadingEvidenceId] = useState<string | null>(null);
+  const [evidenceDownloadError, setEvidenceDownloadError] = useState('');
+  const [evidenceDeletionTarget, setEvidenceDeletionTarget] = useState<{
+    resultId: string;
+    file: TaskEvidenceFile;
+  } | null>(null);
+  const [deletingEvidenceId, setDeletingEvidenceId] = useState<string | null>(null);
+  const [evidenceDeleteError, setEvidenceDeleteError] = useState('');
+  const [previewEvidence, setPreviewEvidence] = useState<{
+    resultId: string;
+    file: TaskEvidenceFile;
+  } | null>(null);
+  const [evidencePreviewUrl, setEvidencePreviewUrl] = useState<string | null>(null);
+  const [evidencePreviewLoading, setEvidencePreviewLoading] = useState(false);
+  const [evidencePreviewError, setEvidencePreviewError] = useState('');
   const [reviewDecision, setReviewDecision] = useState<ReviewDecision | null>(null);
   const [reviewReason, setReviewReason] = useState('');
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
@@ -589,14 +639,9 @@ export function TasksPage() {
         if (active) setLoadingTasks(false);
       });
 
-    if (canReadKpi && kpiPeriodType !== 'PLAN' && !/^\d{4}-(0[1-9]|1[0-2])$/.test(kpiMonth)) {
-      setKpiError('Chọn tháng tham chiếu hợp lệ để xem KPI.');
-      setLoadingKpis(false);
-    } else if (canReadKpi) {
+    if (canReadKpi) {
       setLoadingKpis(true);
-      const query = new URLSearchParams({ periodType: kpiPeriodType });
-      if (kpiPeriodType !== 'PLAN') query.set('date', `${kpiMonth}-01`);
-      void request<Kpi[]>(`/plans/${selectedPlanId}/kpi?${query.toString()}`, {}, accessToken)
+      void request<Kpi[]>(`/plans/${selectedPlanId}/kpi?periodType=PLAN`, {}, accessToken)
         .then((nextKpis) => { if (active) setKpis(nextKpis); })
         .catch((cause: unknown) => {
           if (active) setKpiError(errorMessage(cause, 'Không thể tải KPI đã xác minh.'));
@@ -609,13 +654,51 @@ export function TasksPage() {
     }
 
     return () => { active = false; };
-  }, [accessToken, canReadKpi, kpiMonth, kpiPeriodType, refreshVersion, selectedPlanId]);
+  }, [accessToken, canReadKpi, refreshVersion, selectedPlanId]);
 
   useEffect(() => {
     setTaskView('OPEN');
     setBranchFilter(ALL_BRANCHES);
     setNotice('');
   }, [selectedPlanId]);
+
+  useEffect(() => {
+    if (!previewEvidence || !accessToken) {
+      setEvidencePreviewUrl(null);
+      setEvidencePreviewLoading(false);
+      return;
+    }
+
+    let active = true;
+    let objectUrl: string | null = null;
+    setEvidencePreviewUrl(null);
+    setEvidencePreviewError('');
+    setEvidencePreviewLoading(true);
+    void downloadFile(
+      `/task-results/${previewEvidence.resultId}/evidence/${previewEvidence.file.id}`,
+      accessToken,
+    )
+      .then((blob) => {
+        const url = URL.createObjectURL(blob);
+        if (active) {
+          objectUrl = url;
+          setEvidencePreviewUrl(url);
+        } else {
+          URL.revokeObjectURL(url);
+        }
+      })
+      .catch((cause: unknown) => {
+        if (active) setEvidencePreviewError(errorMessage(cause, 'Không thể xem trước tệp minh chứng.'));
+      })
+      .finally(() => {
+        if (active) setEvidencePreviewLoading(false);
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [accessToken, previewEvidence]);
 
   useEffect(() => {
     let active = true;
@@ -748,8 +831,37 @@ export function TasksPage() {
 
   function openResultDialog() {
     setResultDraft({ value: '', narrative: '', occurredAt: '' });
+    setSelectedEvidenceFiles([]);
     setResultFormError('');
     setResultDialogOpen(true);
+  }
+
+  function addEvidenceFiles(fileList: FileList | File[]) {
+    const newFiles = Array.from(fileList);
+    if (newFiles.length === 0) return;
+    if (selectedEvidenceFiles.length + newFiles.length > TASK_EVIDENCE_MAX_FILES) {
+      setResultFormError(`Chỉ được nộp tối đa ${TASK_EVIDENCE_MAX_FILES} tệp minh chứng.`);
+      return;
+    }
+    if (newFiles.some((file) => file.size === 0 || file.size > TASK_EVIDENCE_MAX_FILE_SIZE)) {
+      setResultFormError('Mỗi tệp minh chứng phải lớn hơn 0 và không vượt quá 10 MB.');
+      return;
+    }
+    if (newFiles.some((file) => !/\.(pdf|jpe?g|png)$/i.test(file.name))) {
+      setResultFormError('Chỉ chấp nhận tệp PDF, JPG/JPEG hoặc PNG.');
+      return;
+    }
+    const nextFiles = [...selectedEvidenceFiles, ...newFiles];
+    if (nextFiles.reduce((total, file) => total + file.size, 0) > TASK_EVIDENCE_MAX_TOTAL_SIZE) {
+      setResultFormError('Tổng dung lượng tệp minh chứng không được vượt quá 25 MB.');
+      return;
+    }
+    setSelectedEvidenceFiles(nextFiles);
+    setResultFormError('');
+  }
+
+  function removeEvidenceFile(index: number) {
+    setSelectedEvidenceFiles((files) => files.filter((_, fileIndex) => fileIndex !== index));
   }
 
   async function submitResult(event: FormEvent<HTMLFormElement>) {
@@ -776,15 +888,19 @@ export function TasksPage() {
     setResultSubmitting(true);
     setResultFormError('');
     try {
+      const formData = new FormData();
+      formData.set('reportedValue', String(reportedValue));
+      formData.set('reportedUnit', selectedTask.metric.unit);
+      formData.set('narrative', resultDraft.narrative.trim());
+      formData.set('occurredAt', new Date(`${resultDraft.occurredAt}T00:00:00.000Z`).toISOString());
+      for (const file of selectedEvidenceFiles) {
+        formData.append('evidenceFiles', file, file.name);
+      }
       await request<TaskResult>(`/tasks/${selectedTask.id}/results`, {
         method: 'POST',
-        body: JSON.stringify({
-          reportedValue,
-          reportedUnit: selectedTask.metric.unit,
-          narrative: resultDraft.narrative.trim(),
-          occurredAt: new Date(`${resultDraft.occurredAt}T00:00:00.000Z`).toISOString(),
-        }),
+        body: formData,
       }, accessToken);
+      setSelectedEvidenceFiles([]);
       setResultDialogOpen(false);
       setNotice('Đã nộp kết quả mới. Kết quả đang chờ xác minh.');
       setRefreshVersion((current) => current + 1);
@@ -819,6 +935,58 @@ export function TasksPage() {
       setActionError(errorMessage(cause, 'Không thể cập nhật trạng thái xác minh.'));
     } finally {
       setReviewSubmitting(false);
+    }
+  }
+
+  async function downloadEvidence(resultId: string, file: TaskEvidenceFile) {
+    if (!accessToken || !evidenceCanDownload(file)) return;
+    setDownloadingEvidenceId(file.id);
+    setEvidenceDownloadError('');
+    try {
+      const blob = await downloadFile(
+        `/task-results/${resultId}/evidence/${file.id}`,
+        accessToken,
+      );
+      const url = URL.createObjectURL(blob);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = file.originalName;
+      document.body.append(anchor);
+      anchor.click();
+      anchor.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (cause) {
+      setEvidenceDownloadError(errorMessage(cause, 'Không thể tải tệp minh chứng.'));
+    } finally {
+      setDownloadingEvidenceId(null);
+    }
+  }
+
+  async function deleteEvidence() {
+    const target = evidenceDeletionTarget;
+    if (!accessToken || !target || !canDeleteEvidence) return;
+
+    setDeletingEvidenceId(target.file.id);
+    setEvidenceDeleteError('');
+    try {
+      await request<{ deleted: boolean }>(
+        `/task-results/${target.resultId}/evidence/${target.file.id}`,
+        { method: 'DELETE' },
+        accessToken,
+      );
+      setTasks((current) => current.map((task) => ({
+        ...task,
+        results: task.results.map((result) => ({
+          ...result,
+          evidenceFiles: result.evidenceFiles.filter(({ file }) => file.id !== target.file.id),
+        })),
+      })));
+      setEvidenceDeletionTarget(null);
+      setNotice('Đã xóa tệp minh chứng khỏi các kết quả đính kèm.');
+    } catch (cause) {
+      setEvidenceDeleteError(errorMessage(cause, 'Không thể xóa tệp minh chứng.'));
+    } finally {
+      setDeletingEvidenceId(null);
     }
   }
 
@@ -962,60 +1130,15 @@ export function TasksPage() {
                   className="border-b border-border p-4 sm:p-5"
                   aria-label={personalKpiOnly ? 'KPI cá nhân' : 'KPI đã xác minh'}
                 >
-                  <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-                    <div className="space-y-1">
-                      <h3 className="text-base font-semibold">
-                        {personalKpiOnly ? 'KPI cá nhân' : 'KPI đã xác minh'}
-                      </h3>
-                      <p className="text-sm text-muted-foreground">
-                        {personalKpiOnly
-                          ? 'Chỉ hiển thị kết quả và mục tiêu được giao cho bạn.'
-                          : 'Chỉ tính kết quả đã được xác minh trong kỳ đã chọn.'}
-                      </p>
-                    </div>
-                    <div className="flex flex-wrap items-end gap-3">
-                      <div className="grid gap-1.5">
-                        <Label htmlFor="kpi-period-type">Kỳ tổng hợp</Label>
-                        <Select
-                          value={kpiPeriodType}
-                          itemToStringLabel={(value) => kpiPeriodLabels[
-                            typeof value === 'string' && value in kpiPeriodLabels
-                              ? value as KpiPeriodType
-                              : 'MONTH'
-                          ]}
-                          onValueChange={(value) => {
-                            if (value === 'PLAN' || value === 'MONTH' || value === 'QUARTER' || value === 'YEAR') {
-                              setKpiPeriodType(value);
-                            }
-                          }}
-                        >
-                          <SelectTrigger id="kpi-period-type" className="w-40 data-[size=default]:h-11 md:data-[size=default]:h-10 bg-card">
-                            <SelectValue />
-                          </SelectTrigger>
-                          <SelectContent>
-                            <SelectItem value="PLAN" label={kpiPeriodLabels.PLAN}>{kpiPeriodLabels.PLAN}</SelectItem>
-                            <SelectItem value="MONTH" label={kpiPeriodLabels.MONTH}>{kpiPeriodLabels.MONTH}</SelectItem>
-                            <SelectItem value="QUARTER" label={kpiPeriodLabels.QUARTER}>{kpiPeriodLabels.QUARTER}</SelectItem>
-                            <SelectItem value="YEAR" label={kpiPeriodLabels.YEAR}>{kpiPeriodLabels.YEAR}</SelectItem>
-                          </SelectContent>
-                        </Select>
-                      </div>
-                      {kpiPeriodType !== 'PLAN' && (
-                        <div className="grid gap-1.5">
-                          <Label htmlFor="kpi-reference-month">
-                            {kpiPeriodType === 'MONTH' ? 'Tháng' : 'Tháng tham chiếu'}
-                          </Label>
-                          <Input
-                            id="kpi-reference-month"
-                            type="month"
-                            className="w-40 bg-card"
-                            value={kpiMonth}
-                            onChange={(event) => setKpiMonth(event.target.value)}
-                            required
-                          />
-                        </div>
-                      )}
-                    </div>
+                  <div className="mb-4 space-y-1">
+                    <h3 className="text-base font-semibold">
+                      {personalKpiOnly ? 'KPI cá nhân' : 'KPI đã xác minh'}
+                    </h3>
+                    <p className="text-sm text-muted-foreground">
+                      {personalKpiOnly
+                        ? 'Chỉ hiển thị kết quả và mục tiêu được giao cho bạn trong kỳ kế hoạch.'
+                        : 'Chỉ tính kết quả đã được xác minh trong toàn kỳ kế hoạch.'}
+                    </p>
                   </div>
                   {loadingKpis ? (
                     <div className="grid grid-cols-2 gap-3 xl:grid-cols-3" aria-busy="true">
@@ -1176,8 +1299,8 @@ export function TasksPage() {
                         </div>
                         <div className="min-w-0 rounded-lg border border-border p-3">
                           <dt className="text-xs text-muted-foreground">Hạn chót</dt>
-                          <dd className={`mt-1 text-sm font-medium ${dueLabel(selectedTask.dueAt).startsWith('Quá hạn') ? 'text-amber-700 dark:text-orange-400' : ''}`}>
-                            {dueLabel(selectedTask.dueAt)}
+                          <dd className={`mt-1 text-sm font-medium ${dueTone(dueLabel(selectedTask))}`}>
+                            {dueLabel(selectedTask)}
                           </dd>
                         </div>
                         <div className="min-w-0 rounded-lg border border-border p-3">
@@ -1281,13 +1404,29 @@ export function TasksPage() {
 
                       <section>
                         <h4 className="mb-3 text-sm font-semibold">Lịch sử kết quả</h4>
+                        {canVerifyTasks && selectedTask.results.some(
+                          (result) => result.evidenceFiles.some(({ file }) => file.expiresAt !== null),
+                        ) && (
+                          <p className="mb-3 text-xs text-muted-foreground">
+                            Lưu ý xác minh: tệp minh chứng tự động xóa sau 31 ngày kể từ ngày kết thúc kỳ kế hoạch.
+                          </p>
+                        )}
+                        {evidenceDownloadError && (
+                          <p className="mb-3 text-sm text-red-700 dark:text-red-300" role="alert">
+                            {evidenceDownloadError}
+                          </p>
+                        )}
                         {selectedTask.results.length === 0 ? (
                           <p className="text-sm text-muted-foreground">Lịch sử sẽ xuất hiện sau lần nộp kết quả đầu tiên.</p>
                         ) : (
                           <ol className="flex flex-col gap-3">
-                            {selectedTask.results.map((result) => (
-                              <li className="flex min-w-0 gap-3 border-l-2 border-border pl-3" key={result.id}>
-                                <div className="min-w-0 flex-1">
+                            {selectedTask.results.map((result) => {
+                              const visibleEvidenceFiles = result.evidenceFiles.filter(({ file }) =>
+                                !file.deletedAt && (file.scanStatus !== 'DELETED' || canDeleteEvidence),
+                              );
+                              return (
+                                <li className="flex min-w-0 gap-3 border-l-2 border-border pl-3" key={result.id}>
+                                  <div className="min-w-0 flex-1">
                                   <div className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-baseline sm:justify-between sm:gap-3">
                                     <p className="text-sm font-medium">
                                       Revision {result.revision} · {verificationLabels[result.verification?.status ?? result.verificationStatus] ?? 'Chưa xác minh'}
@@ -1299,15 +1438,62 @@ export function TasksPage() {
                                   <p className="mt-1 text-sm text-pretty text-muted-foreground">
                                     {formatNumber(result.reportedValue)} {result.reportedUnit} · nộp bởi {result.submittedBy.displayName}
                                   </p>
-                                  {result.evidenceFiles.length > 0 && (
+                                  {visibleEvidenceFiles.length > 0 && (
                                     <ul className="mt-2 grid gap-2" aria-label={`Minh chứng revision ${result.revision}`}>
-                                      {result.evidenceFiles.map(({ id, file }) => (
-                                        <li className="grid min-w-0 grid-cols-[16px_minmax(0,1fr)] gap-x-2 gap-y-1 text-xs sm:grid-cols-[16px_minmax(0,1fr)_auto] sm:items-start" key={id}>
+                                      {visibleEvidenceFiles.map(({ id, file }) => (
+                                        <li className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 text-xs" key={id}>
                                           <FileCheck2 className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                                          <span className="min-w-0 break-words font-medium">{file.originalName}</span>
-                                          <span className="col-start-2 text-muted-foreground sm:col-auto sm:shrink-0">
+                                          <span className="min-w-0 flex-1 break-words font-medium">{file.originalName}</span>
+                                          <span className="text-muted-foreground">
                                             {evidenceStatusLabel(file)} · {formatFileSize(file.sizeBytes)}
                                           </span>
+                                          {evidenceCanDownload(file) && evidenceIsPreviewableImage(file) && (
+                                            <Button
+                                              className="size-8"
+                                              variant="outline"
+                                              size="icon"
+                                              type="button"
+                                              aria-label={`Xem trước ${file.originalName}`}
+                                              title="Xem trước"
+                                              disabled={evidencePreviewLoading}
+                                              onClick={() => setPreviewEvidence({ resultId: result.id, file })}
+                                            >
+                                              <Eye aria-hidden="true" />
+                                            </Button>
+                                          )}
+                                          {evidenceCanDownload(file) && (
+                                            <Button
+                                              className="size-8"
+                                              variant="outline"
+                                              size="icon"
+                                              type="button"
+                                              aria-label={`Tải xuống ${file.originalName}`}
+                                              title="Tải xuống"
+                                              disabled={downloadingEvidenceId !== null}
+                                              onClick={() => { void downloadEvidence(result.id, file); }}
+                                            >
+                                              {downloadingEvidenceId === file.id
+                                                ? <RotateCw className="animate-spin motion-reduce:animate-none" aria-hidden="true" />
+                                                : <Download aria-hidden="true" />}
+                                            </Button>
+                                          )}
+                                          {canDeleteEvidence && evidenceCanBeAdminDeleted(file) && (
+                                            <Button
+                                              className="size-8"
+                                              variant="outline"
+                                              size="icon"
+                                              type="button"
+                                              aria-label={`Xóa ${file.originalName}`}
+                                              title="Xóa tệp minh chứng"
+                                              disabled={deletingEvidenceId !== null}
+                                              onClick={() => {
+                                                setEvidenceDeleteError('');
+                                                setEvidenceDeletionTarget({ resultId: result.id, file });
+                                              }}
+                                            >
+                                              <Trash2 aria-hidden="true" />
+                                            </Button>
+                                          )}
                                         </li>
                                       ))}
                                     </ul>
@@ -1315,9 +1501,10 @@ export function TasksPage() {
                                   {result.verification?.reason && (
                                     <p className="mt-1 text-sm text-pretty text-muted-foreground">{result.verification.reason}</p>
                                   )}
-                                </div>
-                              </li>
-                            ))}
+                                  </div>
+                                </li>
+                              );
+                            })}
                           </ol>
                         )}
                       </section>
@@ -1606,11 +1793,92 @@ export function TasksPage() {
                 required
               />
             </div>
-            <div className="space-y-1.5">
+            <div className="space-y-2">
               <Label>Minh chứng</Label>
-              <p className="rounded-lg border border-border bg-muted/40 p-3 text-sm text-muted-foreground" role="status">
-                Tải tệp minh chứng (PDF, JPG/JPEG, PNG; tối đa 10 MB) đang bị khóa cho đến khi cấu hình scanner, retention, quyền xóa và legal hold.
-              </p>
+              <label
+                className={`flex cursor-pointer flex-col items-center rounded-xl border border-dashed px-4 py-5 text-center transition-colors sm:px-6 ${
+                  isDraggingEvidence
+                    ? 'border-foreground/40 bg-background'
+                    : 'border-border-strong bg-background/60 hover:bg-background'
+                }`}
+                onDragOver={(event) => {
+                  event.preventDefault();
+                  setIsDraggingEvidence(true);
+                }}
+                onDragLeave={(event) => {
+                  const nextTarget = event.relatedTarget;
+                  if (!(nextTarget instanceof Node) || !event.currentTarget.contains(nextTarget)) {
+                    setIsDraggingEvidence(false);
+                  }
+                }}
+                onDrop={(event) => {
+                  event.preventDefault();
+                  setIsDraggingEvidence(false);
+                  addEvidenceFiles(event.dataTransfer.files);
+                }}
+              >
+                <input
+                  id="result-evidence-files"
+                  className="peer sr-only"
+                  type="file"
+                  accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
+                  multiple
+                  onChange={(event) => {
+                    addEvidenceFiles(event.target.files ?? []);
+                    event.target.value = '';
+                  }}
+                />
+                <span className="flex flex-col items-center rounded-lg peer-focus-visible:ring-2 peer-focus-visible:ring-ring peer-focus-visible:ring-offset-2">
+                  <Upload className="size-5 text-muted-foreground" aria-hidden="true" />
+                  <span className="mt-2 hidden text-sm font-medium text-foreground [@media(hover:none)]:inline">
+                    {isDraggingEvidence ? 'Thả tệp để nộp cùng kết quả' : 'Chọn tệp minh chứng'}
+                  </span>
+                  <span className="mt-2 hidden text-sm font-medium text-foreground [@media(hover:hover)]:inline">
+                    {isDraggingEvidence ? 'Thả tệp để nộp cùng kết quả' : 'Kéo thả tài liệu vào đây'}
+                  </span>
+                  <span className="mt-1 text-pretty text-sm text-muted-foreground">
+                    PDF, JPG/JPEG, PNG · tối đa 10 MB mỗi tệp, 5 tệp và 25 MB mỗi lần nộp
+                  </span>
+                  <span className="mt-3 inline-flex h-9 items-center gap-2 rounded-lg border border-border-strong bg-card px-3 text-sm font-medium">
+                    Chọn tệp
+                  </span>
+                </span>
+              </label>
+              {selectedEvidenceFiles.length > 0 && (
+                <ul className="divide-y divide-border" aria-label="Tệp minh chứng đã chọn">
+                  {selectedEvidenceFiles.map((file, index) => {
+                    const FileIcon = evidenceFileIcon(file.name);
+                    const name = evidenceNameParts(file.name);
+                    return (
+                      <li className="grid min-w-0 grid-cols-[20px_minmax(0,1fr)_32px] items-center gap-3 py-3" key={`${file.name}-${file.lastModified}-${index}`}>
+                        <FileIcon className="size-5 shrink-0 text-muted-foreground" aria-hidden="true" />
+                        <div className="min-w-0">
+                          <div className="flex min-w-0 items-baseline gap-2">
+                            <p className="flex min-w-0 flex-1 text-sm font-medium" title={name.truncated ? file.name : undefined}>
+                              <span className="truncate">{name.prefix}</span>
+                              <span className="shrink-0">{name.suffix}</span>
+                            </p>
+                            <span className="shrink-0 text-xs tabular-nums text-muted-foreground">
+                              {formatFileSize(file.size)}
+                            </span>
+                          </div>
+                          <p className="mt-1 min-h-5 text-xs text-muted-foreground">Đang chờ nộp</p>
+                        </div>
+                        <Button
+                          className="size-8"
+                          variant="ghost"
+                          size="icon"
+                          type="button"
+                          aria-label={`Bỏ tệp ${file.name}`}
+                          onClick={() => removeEvidenceFile(index)}
+                        >
+                          <X aria-hidden="true" />
+                        </Button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
             <div className="min-h-5">
               {resultFormError && <p className="text-sm text-red-700 dark:text-red-300" role="alert">{resultFormError}</p>}
@@ -1625,6 +1893,75 @@ export function TasksPage() {
               </Button>
             </DialogFooter>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={previewEvidence !== null}
+        onOpenChange={(open) => { if (!open) setPreviewEvidence(null); }}
+      >
+        <DialogContent className="sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>Xem trước hình ảnh minh chứng</DialogTitle>
+            <DialogDescription>{previewEvidence?.file.originalName}</DialogDescription>
+          </DialogHeader>
+          <div className="flex min-h-48 items-center justify-center" aria-busy={evidencePreviewLoading}>
+            {evidencePreviewLoading ? (
+              <p className="text-sm text-muted-foreground" role="status">Đang tải hình ảnh…</p>
+            ) : evidencePreviewError ? (
+              <p className="text-sm text-red-700 dark:text-red-300" role="alert">{evidencePreviewError}</p>
+            ) : evidencePreviewUrl && previewEvidence ? (
+              <img
+                src={evidencePreviewUrl}
+                alt={`Bản xem trước: ${previewEvidence.file.originalName}`}
+                className="max-h-[70dvh] max-w-full object-contain"
+              />
+            ) : (
+              <p className="text-sm text-muted-foreground" role="status">Không có hình ảnh để xem trước.</p>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog
+        open={evidenceDeletionTarget !== null}
+        onOpenChange={(open) => {
+          if (!open && deletingEvidenceId === null) {
+            setEvidenceDeletionTarget(null);
+            setEvidenceDeleteError('');
+          }
+        }}
+      >
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Xóa tệp minh chứng?</DialogTitle>
+            <DialogDescription>
+              Tệp “{evidenceDeletionTarget?.file.originalName}” sẽ bị xóa khỏi bộ lưu trữ và không thể xem hoặc tải xuống
+              ở bất kỳ kết quả nào đang đính kèm tệp này. Thông tin kiểm toán vẫn được giữ lại.
+            </DialogDescription>
+          </DialogHeader>
+          {evidenceDeleteError && (
+            <p className="text-sm text-red-700 dark:text-red-300" role="alert">{evidenceDeleteError}</p>
+          )}
+          <DialogFooter>
+            <Button
+              variant="outline"
+              type="button"
+              disabled={deletingEvidenceId !== null}
+              onClick={() => setEvidenceDeletionTarget(null)}
+            >
+              Hủy
+            </Button>
+            <Button
+              variant="destructive"
+              type="button"
+              disabled={deletingEvidenceId !== null}
+              onClick={() => { void deleteEvidence(); }}
+            >
+              {deletingEvidenceId !== null && <RotateCw className="animate-spin motion-reduce:animate-none" aria-hidden="true" />}
+              Xóa vĩnh viễn
+            </Button>
+          </DialogFooter>
         </DialogContent>
       </Dialog>
 

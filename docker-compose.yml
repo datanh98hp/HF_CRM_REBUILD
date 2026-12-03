@@ -91,6 +91,7 @@ services:
       MINIO_BUCKET: ${MINIO_BUCKET:-}
       MINIO_REGION: ${MINIO_REGION:-us-east-1}
       MINIO_PREFIX: ${MINIO_PREFIX:-contracts}
+      TASK_EVIDENCE_DIRECTORY: ${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
       CUSTOMER_IMPORT_TEMP_DIR: /app/apps/api/import-customer-files
       CUSTOMER_IMPORT_SCANNER_HOST: clamav
       CUSTOMER_IMPORT_SCANNER_PORT: "3310"
@@ -100,6 +101,7 @@ services:
       - import_scanner
     volumes:
       - ${CONTRACT_DOCUMENT_HOST:-./apps/api/src/Assets/contracts}:/app/contracts
+      - task_evidence_data:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
       - customer_import_files:/app/apps/api/import-customer-files
     depends_on:
       postgres:
@@ -137,10 +139,18 @@ services:
       CUSTOMER_IMPORT_SCANNER_HOST: clamav
       CUSTOMER_IMPORT_SCANNER_PORT: "3310"
       CUSTOMER_IMPORT_SCANNER_TIMEOUT_MS: ${CUSTOMER_IMPORT_SCANNER_TIMEOUT_MS:-120000}
+      MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
+      MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
+      MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
+      MINIO_BUCKET: ${MINIO_BUCKET:-}
+      MINIO_REGION: ${MINIO_REGION:-us-east-1}
+      MINIO_PREFIX: ${MINIO_PREFIX:-contracts}
+      TASK_EVIDENCE_DIRECTORY: ${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
     networks:
       - default
       - import_scanner
     volumes:
+      - task_evidence_data:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
       - customer_import_files:/app/apps/api/import-customer-files
     depends_on:
       postgres:
@@ -193,6 +203,7 @@ volumes:
   redis_data:
   clamav_database:
   customer_import_files:
+  task_evidence_data:
   toolbox_node_modules:
 
 networks:

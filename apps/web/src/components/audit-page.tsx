@@ -97,8 +97,12 @@ export function AuditPage() {
       }));
     };
 
+    const canManageBranchUsers = staff.permissions.some((permission) =>
+      permission.key === 'roles.manage' &&
+      permission.scopes.some((scope) => scope === 'BRANCH' || scope === 'ALL'),
+    );
     setUsersError('');
-    if (!can('users.read')) {
+    if (!canManageBranchUsers || !can('users.read')) {
       useCurrentUserOnly();
       setUsersLoading(false);
       return;
@@ -109,11 +113,9 @@ export function AuditPage() {
     void request<Array<{ id: string; username: string; displayName: string }>>('/access/users', {}, session.accessToken)
       .then((rows) => {
         if (!active) return;
-        if (rows.length === 0 || rows.every((user) => user.id === currentUser.id)) {
-          useCurrentUserOnly();
-        } else {
-          setUsers(rows);
-        }
+        const usersById = new Map(rows.map((user) => [user.id, user]));
+        usersById.set(currentUser.id, currentUser);
+        setUsers([...usersById.values()].sort((left, right) => left.username.localeCompare(right.username)));
       })
       .catch((cause: unknown) => {
         if (active) {

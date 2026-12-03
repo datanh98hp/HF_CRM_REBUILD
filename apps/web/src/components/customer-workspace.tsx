@@ -163,11 +163,10 @@ type AdviserOption = {
   status: string;
   roleGrants: { role: { key: string }; branch: { id: string } | null }[];
 };
-type CapabilityNotice = { status: string; ready: boolean; messageVi: string };
-
 type Props = {
   accessToken: string;
   request: Request;
+  targetCustomerId?: string | null;
   canManageCustomers: boolean;
   canChangeCustomerBranch: boolean;
   canAssignCustomers: boolean;
@@ -178,7 +177,6 @@ type Props = {
   canManageContracts: boolean;
   canReviewContracts: boolean;
   canReadLoanProducts: boolean;
-  contractCompletionOtp?: CapabilityNotice;
 };
 
 const CUSTOMER_PAGE_SIZES = [5, 10, 20, 50, 100];
@@ -193,7 +191,7 @@ const statusLabels: Record<string, string> = {
   OPEN: 'Đang mở',
   PENDING_REVIEW: 'Chờ duyệt',
   APPROVED: 'Đã duyệt',
-  AWAITING_CUSTOMER_CONFIRMATION: 'Chờ khách hàng xác nhận OTP',
+  AWAITING_CUSTOMER_CONFIRMATION: 'Chờ hoàn tất',
   COMPLETED: 'Hoàn tất',
   REJECTED: 'Từ chối',
   CANCELLED: 'Đã hủy',
@@ -504,6 +502,7 @@ function ContractDetailsDialog({
 export function CustomerWorkspace({
   accessToken,
   request,
+  targetCustomerId,
   canManageCustomers,
   canChangeCustomerBranch,
   canAssignCustomers,
@@ -514,7 +513,6 @@ export function CustomerWorkspace({
   canManageContracts,
   canReviewContracts,
   canReadLoanProducts,
-  contractCompletionOtp,
 }: Props) {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerStatusDefinitions, setCustomerStatusDefinitions] = useState<CustomerStatusDefinition[]>([]);
@@ -589,6 +587,7 @@ export function CustomerWorkspace({
   const [rejectingContractId, setRejectingContractId] = useState('');
   const [contractRejectionReason, setContractRejectionReason] = useState('');
   const selectionVersion = useRef(0);
+  const initialTargetCustomerId = useRef('');
   const customerPageCursors = useRef<Array<string | undefined>>([undefined]);
   const customerListRequestVersion = useRef(0);
   const mobileDetailTriggerRef = useRef<HTMLElement | null>(null);
@@ -842,6 +841,24 @@ export function CustomerWorkspace({
       if (customerListRequestVersion.current === version) customerListRequestVersion.current += 1;
     };
   }, [accessToken, branchFilter, customerPageSize, request, search, statusFilter]);
+
+  useEffect(() => {
+    if (!targetCustomerId || loading || initialTargetCustomerId.current === targetCustomerId) return;
+    initialTargetCustomerId.current = targetCustomerId;
+    let active = true;
+    void request<Customer>(`/customers/${encodeURIComponent(targetCustomerId)}`, {}, accessToken)
+      .then((customer) => {
+        if (!active) return;
+        setCustomers((current) => current.some((item) => item.id === customer.id)
+          ? current
+          : [customer, ...current]);
+        void selectCustomer(customer);
+      })
+      .catch((cause: unknown) => {
+        if (active) setError(errorMessage(cause, 'Không thể mở hồ sơ khách hàng từ thông báo.'));
+      });
+    return () => { active = false; };
+  }, [accessToken, loading, request, targetCustomerId]);
 
   useEffect(() => {
     if (!mobileDetailOpen) return;
@@ -1214,7 +1231,7 @@ export function CustomerWorkspace({
         ? { ...customer, status: 'CONVERTED' }
         : customer));
       setStatusDraft('CONVERTED');
-      setNotice('Đã duyệt hợp đồng và chuyển trạng thái khách hàng sang “Đã có khoản vay chuyển đổi”. Việc hoàn tất vẫn cần khách hàng xác nhận OTP.');
+      setNotice('Đã duyệt hợp đồng và chuyển trạng thái khách hàng sang “Đã có khoản vay chuyển đổi”. Quản lý chi nhánh có thể xác nhận hoàn tất tại màn Quản lý hợp đồng.');
     } catch (err) {
       setError(errorMessage(err, 'Không thể duyệt hợp đồng.'));
     } finally {
@@ -1321,12 +1338,6 @@ export function CustomerWorkspace({
         </div>
       </header>
 
-      {contractCompletionOtp?.ready
-        ? <div role="status" className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-900">Khách hàng cần xác nhận hoàn tất hợp đồng bằng OTP; nhân viên không thể xác nhận thay.</div>
-        : <div role="status" className="mb-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-950">
-          <strong>OTP hoàn tất hợp đồng đang chờ cấu hình.</strong>{' '}
-          {contractCompletionOtp?.messageVi ?? 'Chưa thể xác nhận hoàn tất từ giao diện staff.'}
-        </div>}
       {error && <Toast message={error} variant="error" onDismiss={() => setError('')} />}
       {notice && <Toast message={notice} onDismiss={() => setNotice('')} />}
 
@@ -2115,7 +2126,7 @@ export function CustomerWorkspace({
                         </li>)}
                       </ul>
                       : <p className="mt-2 text-sm text-slate-600">Chưa có hợp đồng trong hồ sơ này.</p>}
-                    <p className="mt-3 text-xs text-slate-500">Khi có ít nhất một hợp đồng được duyệt, khách hàng chuyển sang “Đã có khoản vay chuyển đổi”. Việc hoàn tất hợp đồng vẫn cần khách hàng xác nhận OTP.</p>
+                    <p className="mt-3 text-xs text-slate-500">Khi có ít nhất một hợp đồng được duyệt, khách hàng chuyển sang “Đã có khoản vay chuyển đổi”. Quản lý chi nhánh có thể hoàn tất hợp đồng tại màn Quản lý hợp đồng.</p>
                   </section>
                 </>}
             </>

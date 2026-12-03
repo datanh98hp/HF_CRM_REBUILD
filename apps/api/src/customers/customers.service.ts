@@ -5,9 +5,8 @@ import {
   InternalServerErrorException,
   Injectable,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
-import { createHash, createHmac, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { basename, dirname, extname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
@@ -141,7 +140,7 @@ export class CustomersService {
       : [];
     const branchNameById = new Map(branchNames.map((branch) => [branch.id, branch.name]));
     return result.map((customer) => ({
-      ...this.serializeCustomer(customer, false, false, branchNameById.get(customer.branchId)),
+      ...this.serializeCustomer(customer, false, branchNameById.get(customer.branchId)),
       contractCount: customer._count.contracts,
     }));
   }
@@ -174,21 +173,18 @@ export class CustomersService {
         actor, action: 'customer.created', targetType: 'customer', targetId: customer.id, branchId: customer.branchId,
         afterState: { status: customer.status, provenance: customer.provenance }, requestId: requestId(request),
       });
-      return this.serializeCustomer(customer, false, true);
+      return this.serializeCustomer(customer, true);
     });
   }
 
   async detail(actor: ActorContext, customerId: string) {
     const customer = await this.customerOrThrow(customerId);
     await this.assertCustomerRead(actor, customer);
-    if (actor.type === 'CUSTOMER') {
-      return this.serializeCustomer(customer, true, false);
-    }
     const branch = await this.prisma.branch.findUnique({
       where: { id: customer.branchId },
       select: { name: true },
     });
-    return this.serializeCustomer(customer, false, true, branch?.name);
+    return this.serializeCustomer(customer, true, branch?.name);
   }
 
   async customerStatusHistory(actor: ActorContext, customerId: string, cursor?: string) {
@@ -259,7 +255,7 @@ export class CustomersService {
         beforeState: { ...this.customerAuditState(customer), branchId: customer.branchId },
         afterState: { ...this.customerAuditState(updated), branchId: updated.branchId }, requestId: requestId(request),
       });
-      return this.serializeCustomer(updated, false, true);
+      return this.serializeCustomer(updated, true);
     });
   }
 
@@ -614,21 +610,21 @@ export class CustomersService {
   }
 
   async listLoanRequests(actor: ActorContext, customerId?: string) {
+    this.assertStaff(actor);
     const rows = await this.prisma.loanRequest.findMany({
       where: customerId ? { customerId } : undefined, orderBy: { createdAt: 'desc' }, take: 100,
       include: { customer: { include: { assignments: { where: { endedAt: null } } } } },
     });
     const output = [];
     for (const row of rows) {
-      if (await this.canReadLoanRequest(actor, row.customer)) output.push(this.serializeLoanRequest(row, actor.type === 'CUSTOMER'));
+      if (await this.canReadLoanRequest(actor, row.customer)) output.push(this.serializeLoanRequest(row));
     }
     return output;
   }
 
   async listLoanProducts(actor: ActorContext, query: LoanProductListQueryDto) {
-    const customer = actor.type === 'CUSTOMER' ? await this.customerOrThrow(actor.id) : null;
-    if (actor.type === 'STAFF') this.assertStaff(actor);
-    if (query.branchId && actor.type === 'STAFF') {
+    this.assertStaff(actor);
+    if (query.branchId) {
       await this.access.assertPermission(actor.id, 'loan-products.read', undefined, query.branchId);
     }
     const products = await this.prisma.loanProduct.findMany({
@@ -642,25 +638,16 @@ export class CustomersService {
     });
     const visible = [];
     for (const product of products) {
-      const allowed = customer
-        ? product.status === LoanProductStatus.ACTIVE && (!product.branchId || product.branchId === customer.branchId)
-        : await this.canReadLoanProduct(actor, product);
-      if (allowed) visible.push(customer ? this.serializeCustomerLoanProduct(product) : this.serializeLoanProduct(product));
+      if (await this.canReadLoanProduct(actor, product)) visible.push(this.serializeLoanProduct(product));
     }
     return visible;
   }
 
   async loanProductDetail(actor: ActorContext, productId: string) {
+    this.assertStaff(actor);
     const product = await this.loanProductOrThrow(productId);
-    if (actor.type === 'CUSTOMER') {
-      const customer = await this.customerOrThrow(actor.id);
-      if (product.status !== LoanProductStatus.ACTIVE || (product.branchId && product.branchId !== customer.branchId)) {
-        throw new NotFoundException({ code: 'LOAN_PRODUCT_NOT_FOUND' });
-      }
-    } else {
-      await this.assertLoanProductAccess(actor, 'loan-products.read', product);
-    }
-    return actor.type === 'CUSTOMER' ? this.serializeCustomerLoanProduct(product) : this.serializeLoanProduct(product);
+    await this.assertLoanProductAccess(actor, 'loan-products.read', product);
+    return this.serializeLoanProduct(product);
   }
 
   async createLoanProduct(actor: ActorContext, dto: CreateLoanProductDto, request?: ActorRequest) {
@@ -938,18 +925,11 @@ export class CustomersService {
   }
 
   async calculateLoanProduct(actor: ActorContext, productId: string, dto: CalculateLoanProductDto) {
+    this.assertStaff(actor);
     const product = await this.loanProductOrThrow(productId);
     if (product.status !== LoanProductStatus.ACTIVE) throw new ConflictException({ code: 'LOAN_PRODUCT_NOT_ACTIVE' });
-    if (actor.type === 'CUSTOMER') {
-      const customer = await this.customerOrThrow(actor.id);
-      if (product.branchId && product.branchId !== customer.branchId) {
-        throw new NotFoundException({ code: 'LOAN_PRODUCT_NOT_FOUND' });
-      }
-    } else {
-      this.assertStaff(actor);
-      await this.access.assertPermission(actor.id, 'loan-contracts.manage', undefined, product.branchId ?? undefined);
-      await this.assertLoanProductAccess(actor, 'loan-products.read', product);
-    }
+    await this.access.assertPermission(actor.id, 'loan-contracts.manage', undefined, product.branchId ?? undefined);
+    await this.assertLoanProductAccess(actor, 'loan-products.read', product);
     const principal = new Prisma.Decimal(dto.principal);
     if (
       (product.minAmount !== null && principal.lessThan(product.minAmount))
@@ -989,15 +969,12 @@ export class CustomersService {
   }
 
   async createLoanRequest(actor: ActorContext, dto: CreateLoanRequestDto, request?: ActorRequest) {
+    this.assertStaff(actor);
     const customer = await this.customerOrThrow(dto.customerId);
-    if (actor.type === 'CUSTOMER') {
-      if (actor.id !== customer.id) throw new ForbiddenException({ code: 'CUSTOMER_OWN_DATA_ONLY' });
-    } else {
-      await this.assertCustomerAccess(actor, 'loan-requests.manage', customer);
-    }
+    await this.assertCustomerAccess(actor, 'loan-requests.manage', customer);
     const product = dto.productId ? await this.loanProductOrThrow(dto.productId) : null;
     if (product) {
-      if (actor.type === 'STAFF') await this.assertLoanProductAccess(actor, 'loan-products.read', product);
+      await this.assertLoanProductAccess(actor, 'loan-products.read', product);
       if (product.status !== LoanProductStatus.ACTIVE) throw new ConflictException({ code: 'LOAN_PRODUCT_NOT_ACTIVE' });
       if (product.branchId && product.branchId !== customer.branchId) throw new NotFoundException({ code: 'LOAN_PRODUCT_NOT_FOUND' });
       if (dto.requestedAmount === undefined || dto.requestedTermMonths === undefined) {
@@ -1020,16 +997,16 @@ export class CustomersService {
           productId: product?.id,
           requestedAmount: dto.requestedAmount === undefined ? undefined : new Prisma.Decimal(dto.requestedAmount),
           requestedTermMonths: dto.requestedTermMonths,
-          source: actor.type === 'CUSTOMER' ? LoanRequestSource.CUSTOMER : LoanRequestSource.ADVISING,
+          source: LoanRequestSource.ADVISING,
           topic: dto.topic?.trim() || product?.name || '',
-          notes: dto.notes?.trim(), recordedById: actor.type === 'STAFF' ? actor.id : null,
+          notes: dto.notes?.trim(), recordedById: actor.id,
         },
       });
       await this.audit.write(tx, {
         actor, action: 'loan_request.created', targetType: 'loan_request', targetId: loanRequest.id, branchId: customer.branchId,
         afterState: { source: loanRequest.source, customerId: customer.id }, requestId: requestId(request),
       });
-      return this.serializeLoanRequest(loanRequest, actor.type === 'CUSTOMER');
+      return this.serializeLoanRequest(loanRequest);
     });
   }
 
@@ -1053,6 +1030,7 @@ export class CustomersService {
     const search = query.search?.trim();
     const normalizedPhoneSearch = search ? normalizeVietnamesePhoneSearch(search) : '';
     const where: Prisma.LoanContractWhereInput = {
+      ...(query.contractId ? { id: query.contractId } : {}),
       ...(query.customerId ? { customerId: query.customerId } : {}),
       ...(query.branchId ? { branchId: query.branchId } : {}),
       ...(query.status ? { status: query.status } : {}),
@@ -1070,8 +1048,8 @@ export class CustomersService {
     const output = [];
     let scanCursor = query.cursor;
     let hasMore = false;
-    const hasGlobalReview = actor.type === 'STAFF'
-      && await this.access.hasPermission(actor.id, 'loan-contracts.review', AccessScope.ALL);
+    const hasGlobalReview = await this.access.hasPermission(actor.id, 'loan-contracts.review', AccessScope.ALL);
+    const hasGlobalStatusManage = await this.access.hasPermission(actor.id, 'loan-contracts.status.manage', AccessScope.ALL);
 
     while (output.length < pageSize) {
       const rows = await this.prisma.loanContract.findMany({
@@ -1094,17 +1072,18 @@ export class CustomersService {
         const row = rows[index];
         scanCursor = row.id;
         if (await this.canReadContract(actor, row.customer)) {
-          const contract = this.serializeContract(row, actor.type === 'CUSTOMER');
-          output.push(actor.type === 'CUSTOMER'
-            ? contract
-            : {
-              ...contract,
-              customerName: row.customer.fullName,
-              branchName: row.branch.name,
-              canReview: row.status === LoanContractStatus.PENDING_REVIEW
-                && (hasGlobalReview
-                  || (row.createdById !== actor.id && await this.access.isBranchManager(actor.id, row.branchId))),
-            });
+          output.push({
+            ...this.serializeContract(row),
+            customerName: row.customer.fullName,
+            branchName: row.branch.name,
+            canReview: row.status === LoanContractStatus.PENDING_REVIEW
+              && (hasGlobalReview
+                || (row.createdById !== actor.id && await this.access.isBranchManager(actor.id, row.branchId))),
+            canComplete: (row.status === LoanContractStatus.APPROVED || row.status === LoanContractStatus.AWAITING_CUSTOMER_CONFIRMATION)
+              && (hasGlobalStatusManage
+                || (await this.access.isBranchManager(actor.id, row.branchId)
+                  && await this.access.hasPermission(actor.id, 'loan-contracts.status.manage', AccessScope.BRANCH, row.branchId))),
+          });
         }
         if (output.length === pageSize) {
           hasMore = index < rows.length - 1;
@@ -1157,7 +1136,6 @@ export class CustomersService {
     const contract = await this.contractForAction(actor, contractId);
     await this.assertCustomerAccess(actor, 'loan-contracts.manage', contract.customer);
     const fileData = this.validateContractDocument(file);
-    this.documentStorage.assertUploadsAvailable();
     const storageKey = `${randomUUID()}${fileData.extension}`;
     await this.documentStorage.put(storageKey, fileData.buffer, fileData.mimeType);
 
@@ -1221,7 +1199,6 @@ export class CustomersService {
     if (!existing) throw new NotFoundException({ code: 'LOAN_CONTRACT_DOCUMENT_NOT_FOUND' });
 
     const fileData = this.validateContractDocument(file);
-    this.documentStorage.assertUploadsAvailable();
     const storageKey = `${randomUUID()}${fileData.extension}`;
     await this.documentStorage.put(storageKey, fileData.buffer, fileData.mimeType);
 
@@ -1599,81 +1576,56 @@ export class CustomersService {
     return this.changeContractStatus(actor, contract, 'REJECTED', reason.trim(), request);
   }
 
-  async requestCompletionOtp(actor: ActorContext, contractId: string, request?: ActorRequest) {
+  async completeContract(actor: ActorContext, contractId: string, reason: string, request?: ActorRequest) {
     this.assertStaff(actor);
     const contract = await this.contractForAction(actor, contractId);
+    const hasGlobalStatusPermission = await this.access.hasPermission(
+      actor.id,
+      'loan-contracts.status.manage',
+      AccessScope.ALL,
+    );
     await this.assertBranchManagePermission(actor, 'loan-contracts.status.manage', contract.branchId);
-    if (!await this.access.isBranchManager(actor.id, contract.branchId)) throw new ForbiddenException({ code: 'DIRECT_BRANCH_MANAGER_REQUIRED' });
-    if (contract.status !== 'APPROVED') throw new ConflictException({ code: 'CONTRACT_NOT_APPROVED' });
-    if (!this.isCustomerOtpTestMode()) throw new ServiceUnavailableException({
-      code: 'CUSTOMER_OTP_DEFERRED',
-      status: 'DEFERRED',
-      message: 'Xác nhận hợp đồng bằng OTP đang chờ cấu hình đăng nhập khách hàng trên mobile và cổng SMS.',
-    });
-    const customer = await this.prisma.customer.findUniqueOrThrow({ where: { id: contract.customerId }, select: { phone: true } });
-    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
-    const secret = process.env.AUTH_ACCESS_TOKEN_SECRET;
-    if (!secret) throw new ConflictException({ code: 'OTP_HASH_SECRET_NOT_CONFIGURED' });
-    const codeHash = createHmac('sha256', secret).update(`${contract.id}:${contract.version}:${code}`).digest('hex');
-    const contentHash = this.contractContentHash(contract);
-    const now = new Date();
-    const recent = await this.prisma.contractOtpChallenge.findMany({ where: { contractId, createdAt: { gte: new Date(now.getTime() - 60 * 60_000) } }, orderBy: { createdAt: 'desc' }, take: 3 });
-    if (recent.length >= 3 || (recent[0] && now.getTime() - recent[0].lastSentAt.getTime() < 60_000)) throw new ConflictException({ code: 'OTP_RATE_LIMITED' });
-    const challenge = await this.prisma.$transaction(async (tx) => {
-      await tx.contractOtpChallenge.updateMany({ where: { contractId, status: 'PENDING' }, data: { status: 'INVALIDATED' } });
-      const created = await tx.contractOtpChallenge.create({ data: { contractId, customerId: contract.customerId, codeHash, contractVersion: contract.version, contentHash, expiresAt: new Date(now.getTime() + 5 * 60_000) } });
-      await tx.loanContract.update({ where: { id: contractId }, data: { status: 'AWAITING_CUSTOMER_CONFIRMATION' } });
-      await tx.loanContractStatusHistory.create({ data: { contractId, fromStatus: 'APPROVED', toStatus: 'AWAITING_CUSTOMER_CONFIRMATION', reason: 'OTP confirmation requested', changedById: actor.id } });
-      await this.audit.write(tx, { actor, action: 'loan_contract.otp.requested', targetType: 'loan_contract', targetId: contractId, branchId: contract.branchId, afterState: { challengeId: created.id, expiresAt: created.expiresAt }, requestId: requestId(request) });
-      return created;
-    });
-    return { status: 'AWAITING_CUSTOMER_CONFIRMATION', expiresAt: challenge.expiresAt, debugOtp: code };
-  }
-
-  async confirmCompletion(actor: ActorContext, contractId: string, code: string, request?: ActorRequest) {
-    if (!this.isCustomerOtpTestMode()) throw new ServiceUnavailableException({
-      code: 'CUSTOMER_OTP_DEFERRED',
-      status: 'DEFERRED',
-      message: 'Xác nhận hợp đồng bằng OTP đang chờ cấu hình đăng nhập khách hàng trên mobile và cổng SMS.',
-    });
-    if (actor.type !== 'CUSTOMER') throw new ForbiddenException({ code: 'CUSTOMER_AUTHENTICATION_REQUIRED' });
-    const contract = await this.prisma.loanContract.findUnique({ where: { id: contractId } });
-    if (!contract) throw new NotFoundException({ code: 'LOAN_CONTRACT_NOT_FOUND' });
-    if (contract.customerId !== actor.id) throw new ForbiddenException({ code: 'CUSTOMER_OWN_DATA_ONLY' });
-    if (contract.status !== 'AWAITING_CUSTOMER_CONFIRMATION') throw new ConflictException({ code: 'CONTRACT_NOT_AWAITING_CONFIRMATION' });
-    const challenge = await this.prisma.contractOtpChallenge.findFirst({ where: { contractId, customerId: actor.id, status: 'PENDING' }, orderBy: { createdAt: 'desc' } });
-    if (!challenge || challenge.expiresAt <= new Date() || challenge.contractVersion !== contract.version || challenge.contentHash !== this.contractContentHash(contract)) throw new ConflictException({ code: 'OTP_EXPIRED_OR_INVALIDATED' });
-    const secret = process.env.AUTH_ACCESS_TOKEN_SECRET;
-    if (!secret) throw new ConflictException({ code: 'OTP_HASH_SECRET_NOT_CONFIGURED' });
-    const codeHash = createHmac('sha256', secret).update(`${contract.id}:${contract.version}:${code}`).digest('hex');
-    const suppliedHash = Buffer.from(codeHash);
-    const expectedHash = Buffer.from(challenge.codeHash);
-    if (suppliedHash.length !== expectedHash.length || !timingSafeEqual(suppliedHash, expectedHash)) {
-      await this.prisma.contractOtpChallenge.updateMany({ where: { id: challenge.id, status: 'PENDING', attempts: { lt: 5 } }, data: { attempts: { increment: 1 } } });
-      const attempted = await this.prisma.contractOtpChallenge.findUniqueOrThrow({ where: { id: challenge.id }, select: { attempts: true } });
-      if (attempted.attempts >= 5) await this.prisma.contractOtpChallenge.update({ where: { id: challenge.id }, data: { status: 'LOCKED' } });
-      throw new BadRequestException({ code: 'OTP_INVALID' });
+    if (!hasGlobalStatusPermission && !await this.access.isBranchManager(actor.id, contract.branchId)) {
+      throw new ForbiddenException({ code: 'DIRECT_BRANCH_MANAGER_REQUIRED' });
     }
+    if (contract.status !== LoanContractStatus.APPROVED && contract.status !== LoanContractStatus.AWAITING_CUSTOMER_CONFIRMATION) {
+      throw new ConflictException({ code: 'CONTRACT_NOT_READY_FOR_COMPLETION' });
+    }
+
     return this.prisma.$transaction(async (tx) => {
-      const claimed = await tx.contractOtpChallenge.updateMany({ where: { id: challenge.id, status: 'PENDING', attempts: { lt: 5 }, expiresAt: { gt: new Date() } }, data: { status: 'VERIFIED', verifiedAt: new Date() } });
-      if (claimed.count !== 1) throw new ConflictException({ code: 'OTP_ALREADY_USED' });
-      const updated = await tx.loanContract.update({ where: { id: contractId, status: 'AWAITING_CUSTOMER_CONFIRMATION' }, data: { status: 'COMPLETED', completedAt: new Date() } });
-      await tx.loanContractStatusHistory.create({ data: { contractId, fromStatus: 'AWAITING_CUSTOMER_CONFIRMATION', toStatus: 'COMPLETED', reason: 'Customer completed confirmation with OTP', changedByCustomerId: actor.id } });
-      const customer = await tx.customer.findUniqueOrThrow({ where: { id: actor.id }, select: { status: true, phoneVerifiedAt: true } });
-      if (!customer.phoneVerifiedAt) {
-        const phoneVerifiedAt = new Date();
-        await tx.customer.update({ where: { id: actor.id }, data: { phoneVerifiedAt } });
-        await this.audit.write(tx, {
-          actor, action: 'customer.phone.verified', targetType: 'customer', targetId: actor.id, branchId: contract.branchId,
-          afterState: { phoneVerifiedAt, source: 'loan_contract_otp' }, requestId: requestId(request)
-        });
-      }
-      if (customer.status !== 'CLOSED' && customer.status !== 'CONVERTED') {
-        await tx.customer.update({ where: { id: actor.id }, data: { status: 'CONVERTED' } });
-        await tx.customerStatusHistory.create({ data: { customerId: actor.id, fromStatus: customer.status, toStatus: 'CONVERTED', reason: 'Loan contract completed after customer OTP confirmation', changedByCustomerId: actor.id } });
-      }
-      await this.audit.write(tx, { actor, action: 'loan_contract.completed', targetType: 'loan_contract', targetId: contractId, branchId: contract.branchId, requestId: requestId(request) });
-      return this.serializeContract(updated, true);
+      const completedAt = new Date();
+      const updatedCount = await tx.loanContract.updateMany({
+        where: { id: contract.id, status: contract.status },
+        data: { status: LoanContractStatus.COMPLETED, completedAt },
+      });
+      if (updatedCount.count !== 1) throw new ConflictException({ code: 'CONTRACT_NOT_READY_FOR_COMPLETION' });
+
+      const completionReason = reason.trim();
+      await tx.loanContractStatusHistory.create({
+        data: {
+          contractId: contract.id,
+          fromStatus: contract.status,
+          toStatus: LoanContractStatus.COMPLETED,
+          reason: completionReason,
+          changedById: actor.id,
+        },
+      });
+      await this.audit.write(tx, {
+        actor,
+        action: 'loan_contract.completed',
+        targetType: 'loan_contract',
+        targetId: contract.id,
+        branchId: contract.branchId,
+        reason: completionReason,
+        beforeState: { status: contract.status },
+        afterState: { status: LoanContractStatus.COMPLETED, completedAt },
+        requestId: requestId(request),
+      });
+      return this.serializeContract({
+        ...contract,
+        status: LoanContractStatus.COMPLETED,
+        completedAt,
+      });
     });
   }
 
@@ -1810,10 +1762,6 @@ export class CustomersService {
       disbursedAt: row.disbursedAt,
       createdAt: row.createdAt,
     };
-  }
-
-  private isCustomerOtpTestMode(): boolean {
-    return process.env.NODE_ENV === 'test' && process.env.CUSTOMER_OTP_TEST_MODE === 'mock';
   }
 
   private async contractForAction(actor: ActorContext, id: string) {
@@ -1962,26 +1910,6 @@ export class CustomersService {
     };
   }
 
-  private serializeCustomerLoanProduct(product: {
-    id: string;
-    name: string;
-    source: string;
-    description: string | null;
-    minTermMonths: number;
-    maxTermMonths: number;
-    annualInterestRate: Prisma.Decimal;
-  }) {
-    return {
-      id: product.id,
-      name: product.name,
-      annualInterestRate: product.annualInterestRate.toFixed(4),
-      minTermMonths: product.minTermMonths,
-      maxTermMonths: product.maxTermMonths,
-      source: product.source,
-      description: product.description,
-    };
-  }
-
   private async removeDocumentAfterFailedWrite(storageKey: string, originalError: unknown): Promise<void> {
     try {
       await this.documentStorage.remove(storageKey);
@@ -1994,15 +1922,10 @@ export class CustomersService {
   }
 
   private async assertCustomerRead(actor: ActorContext, customer: CustomerRecord) {
-    if (actor.type === 'CUSTOMER') {
-      if (actor.id !== customer.id) throw new ForbiddenException({ code: 'CUSTOMER_OWN_DATA_ONLY' });
-      return;
-    }
     await this.assertCustomerAccess(actor, 'customers.read', customer);
   }
 
   private async canAccessCustomer(actor: ActorContext, permission: string, customer: CustomerRecord): Promise<boolean> {
-    if (actor.type === 'CUSTOMER') return actor.id === customer.id;
     return this.access.hasResourceAccess(actor.id, permission, undefined, this.customerResource(customer));
   }
 
@@ -2016,12 +1939,10 @@ export class CustomersService {
   }
 
   private async canReadLoanRequest(actor: ActorContext, customer: CustomerRecord): Promise<boolean> {
-    if (actor.type === 'CUSTOMER') return actor.id === customer.id;
     return this.canAccessCustomer(actor, 'loan-requests.read', customer);
   }
 
   private async canReadContract(actor: ActorContext, customer: CustomerRecord): Promise<boolean> {
-    if (actor.type === 'CUSTOMER') return actor.id === customer.id;
     return this.canAccessCustomer(actor, 'loan-contracts.read', customer);
   }
 
@@ -2125,13 +2046,7 @@ export class CustomersService {
     }
   }
 
-  private serializeCustomer(customer: CustomerRecord, customerView = false, includeProfileFields = false, branchName?: string) {
-    if (customerView) {
-      return {
-        id: customer.id, fullName: customer.fullName, dateOfBirth: customer.dateOfBirth,
-        phone: customer.phone, email: customer.email,
-      };
-    }
+  private serializeCustomer(customer: CustomerRecord, includeProfileFields = false, branchName?: string) {
     return {
       id: customer.id, fullName: customer.fullName, dateOfBirth: customer.dateOfBirth, phone: customer.phone, email: customer.email,
       provenance: customer.provenance, verificationStatus: customer.verificationStatus, status: customer.status, branchId: customer.branchId,
@@ -2149,24 +2064,24 @@ export class CustomersService {
     };
   }
 
-  private serializeLoanRequest(row: { id: string; customerId: string; branchId: string; productId: string | null; requestedAmount: Prisma.Decimal | null; requestedTermMonths: number | null; source: LoanRequestSource; topic: string; notes: string | null; status: string; createdAt: Date; updatedAt: Date }, customerView = false) {
-    const allowed = {
+  private serializeLoanRequest(row: { id: string; customerId: string; branchId: string; productId: string | null; requestedAmount: Prisma.Decimal | null; requestedTermMonths: number | null; source: LoanRequestSource; topic: string; notes: string | null; status: string; createdAt: Date; updatedAt: Date }) {
+    return {
       id: row.id,
       customerId: row.customerId,
+      branchId: row.branchId,
       productId: row.productId,
       requestedAmount: row.requestedAmount?.toFixed(2) ?? null,
       requestedTermMonths: row.requestedTermMonths,
+      source: row.source,
       topic: row.topic,
       notes: row.notes,
       status: row.status,
       createdAt: row.createdAt,
       updatedAt: row.updatedAt,
     };
-    if (customerView) return allowed;
-    return { ...allowed, branchId: row.branchId, source: row.source };
   }
 
-  private serializeContract(row: { id: string; customerId: string; branchId: string; contractNumber: string; packageCode: string | null; packageName: string; packageVersion: string | null; loanType: string | null; termMonths: number | null; loanAmount?: Prisma.Decimal | null; annualInterestRate?: Prisma.Decimal | null; interestAmount?: Prisma.Decimal | null; monthlyPayment?: Prisma.Decimal | null; formulaSnapshot?: Prisma.JsonValue | null; status: string; approvedAt?: Date | null; completedAt?: Date | null; createdAt: Date }, customerView = false) {
+  private serializeContract(row: { id: string; customerId: string; branchId: string; contractNumber: string; packageCode: string | null; packageName: string; packageVersion: string | null; loanType: string | null; termMonths: number | null; loanAmount?: Prisma.Decimal | null; annualInterestRate?: Prisma.Decimal | null; interestAmount?: Prisma.Decimal | null; monthlyPayment?: Prisma.Decimal | null; formulaSnapshot?: Prisma.JsonValue | null; status: string; approvedAt?: Date | null; completedAt?: Date | null; createdAt: Date }) {
     const allowed = {
       id: row.id,
       customerId: row.customerId,
@@ -2185,23 +2100,6 @@ export class CustomersService {
       completedAt: row.completedAt ?? null,
       createdAt: row.createdAt,
     };
-    if (customerView) {
-      const loanProduct = this.serializeContractProduct(row.formulaSnapshot);
-      const customerLoanProduct = loanProduct
-        ? {
-          name: loanProduct.name,
-          annualInterestRate: loanProduct.annualInterestRate,
-          minTermMonths: loanProduct.minTermMonths,
-          maxTermMonths: loanProduct.maxTermMonths,
-          ...(row.approvedAt ? { source: loanProduct.source, description: loanProduct.description } : {}),
-        }
-        : {
-          name: row.packageName,
-          annualInterestRate: row.annualInterestRate?.toFixed(4) ?? null,
-          termMonths: row.termMonths,
-        };
-      return { ...allowed, loanProduct: customerLoanProduct };
-    }
     return { ...allowed, branchId: row.branchId, loanProduct: this.serializeContractProduct(row.formulaSnapshot) };
   }
 

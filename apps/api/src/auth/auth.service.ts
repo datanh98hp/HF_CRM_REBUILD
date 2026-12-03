@@ -250,9 +250,6 @@ export class AuthService {
   }
 
   async me(actor: ActorContext) {
-    if (actor.type === 'CUSTOMER') {
-      return { id: actor.id, type: actor.type, roles: ['CUSTOMER'], permissions: [], isMock: actor.isMock ?? false };
-    }
     const user = await this.prisma.user.findUnique({
       where: { id: actor.id, status: 'ACTIVE', deletedAt: null },
       select: { id: true, username: true, displayName: true, status: true, mustChangePassword: true },
@@ -260,15 +257,6 @@ export class AuthService {
     if (!user) throw new UnauthorizedException();
     const access = await this.accessControl.effectivePermissions(user.id);
     return { ...user, type: actor.type, ...access };
-  }
-
-  mockCustomerToken(customerId: string) {
-    if (this.config.value.nodeEnv === 'production') throw new UnauthorizedException();
-    return {
-      accessToken: this.tokens.sign({ sub: customerId, actorType: 'CUSTOMER', mockCustomer: true }),
-      tokenType: 'Bearer' as const,
-      expiresIn: this.config.value.authAccessTokenTtlSeconds,
-    };
   }
 
   private tokenPair(userId: string, sessionId: string, refreshToken: string) {

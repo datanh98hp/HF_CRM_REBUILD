@@ -1,7 +1,7 @@
 # Finance CRM — Kế hoạch triển khai P0
 
-**Trạng thái (cập nhật 2026-11-23, đối chiếu code và DB test):** P0-0/P0-1 có nền code và đã chạy trong Compose dev/test. Backend P0-2 đã triển khai trên dev; phần mở rộng hồ sơ thêm CCCD, địa chỉ, quê quán, giới tính, nơi cấp (nullable) và định dạng DOB `dd/MM/yyyy` đã qua migration DB test và integration. P0-3 có API kế hoạch/task/kết quả/xác minh/KPI, UI `/plans`, `/plans/catalog`, `/tasks`; responsive đã probe 375px/1440px. P0-4 có pipeline import hoàn chỉnh và partial-row đã nghiệm thu trên stack test cô lập. P0-5 đã bị bỏ khỏi kế hoạch. P0-6 mới có 13 route staff. Trạng thái chi tiết: [implementation-status.md](implementation-status.md).
-**Cập nhật:** 2026-11-23
+**Trạng thái (cập nhật 2026-12-03, đối chiếu code và worktree):** P0-0/P0-1 có nền code và đã chạy trong Compose dev/test. Backend P0-2 đã triển khai trên dev; phần mở rộng hồ sơ thêm CCCD, địa chỉ, quê quán, giới tính, nơi cấp (nullable) và định dạng DOB `dd/MM/yyyy` đã qua migration DB test và integration. P0-3 có API kế hoạch/task/kết quả/xác minh/KPI và UI kế hoạch/task/lịch. P0-4 có pipeline import hoàn chỉnh và partial-row đã nghiệm thu trên stack test cô lập. P0-5 đã bị bỏ khỏi kế hoạch. P0-6 có 21 route staff, gồm nhật ký, báo cáo, danh mục trạng thái khách hàng, dialog mobile và đồng bộ màu tiền tệ/trạng thái. Trạng thái chi tiết: [implementation-status.md](implementation-status.md).
+**Cập nhật:** 2026-12-03
 **Phạm vi căn cứ:** `AGENT.md`, `mvp-scope.md`, `decision-log.md` và scaffold hiện tại.
 
 **Kế hoạch theo từng file:** [Mục lục các giai đoạn P0](p0/README.md).
@@ -10,7 +10,7 @@
 
 Phạm vi nghiệp vụ chính đã đủ rõ để bắt đầu P0 theo từng lát cắt: tổ chức chi nhánh cha-con và RBAC; vòng đời khách hàng/yêu cầu vay/hợp đồng; kế hoạch-task-KPI; import Excel nền theo batch atomic. P0 phải giữ các quyết định đã chốt và không mở rộng sang tính eligibility, phê duyệt khoản vay, tích hợp CRM ngoài hoặc app native.
 
-Backend đã có nền PostgreSQL/Redis, auth/RBAC/audit và P0-2 customer/loan. Phần mở rộng P0-2 hiện có bulk assignment, catalog/formula sản phẩm, product-backed request/contract, snapshot bất biến, quyền duyệt toàn cục cho ADMIN/OPERATOR (kể cả hợp đồng do mình tạo) và maker-checker MANAGE theo branch; Prisma generate, typecheck/build, unit tests và PostgreSQL integration đạt trên DB test riêng. Migration đã chạy ở dev/test, không production. P0-2 chưa đóng: còn xác nhận grants thật theo chi nhánh, duyệt policy tài chính/allowlist, scanner/retention và diễn tập restore. CUSTOMER PWA và OTP provider thật vẫn deferred.
+Backend đã có nền PostgreSQL/Redis, auth/RBAC/audit và P0-2 customer/loan. Phần mở rộng P0-2 hiện có bulk assignment, catalog/formula sản phẩm, product-backed request/contract, snapshot bất biến, quyền duyệt toàn cục cho ADMIN/OPERATOR (kể cả hợp đồng do mình tạo) và maker-checker MANAGE theo branch; Prisma generate, typecheck/build, unit tests và PostgreSQL integration đạt trên DB test riêng. Migration đã chạy ở dev/test, không production. P0-2 chưa đóng: còn xác nhận grants thật theo chi nhánh, duyệt policy tài chính/allowlist, xác minh cấu hình ClamAV production, retention và diễn tập restore. CUSTOMER PWA và OTP provider thật vẫn deferred.
 
 P0-3 có API nền cho kế hoạch, task, phiên bản kết quả, xác minh, KPI và quan hệ metadata evidence; migration task/result/KPI cùng evidence đã áp dụng trên PostgreSQL test riêng. Kiểm thử API/PostgreSQL P0-3 đạt 19 assertion: plan mới ở DRAFT, chỉ chuyển chờ duyệt sau khi gửi; Admin được duyệt thủ công plan do mình tạo, còn MANAGE không thể tự duyệt và Admin khác có thể duyệt. Luồng tiếp tục tới task, kết quả và KPI sau xác minh. API typecheck và unit tests của hai suite plans/tasks đạt. UI `/plans`, `/plans/catalog` và `/tasks` đã dựng; responsive đã probe ở 375px/1440px. Migration evidence cùng các FK/CHECK constraints đã xác nhận. Còn mở: kiểm thử UI end-to-end và upload/download binary cho evidence (không có endpoint nào tạo `FileAsset` trong code). Theo yêu cầu hiện tại, CI pipeline nằm ngoài phạm vi tiếp tục triển khai.
 
@@ -32,7 +32,7 @@ P0-4 đã có code đầy đủ cho import nền: schema batch/row, RBAC `custom
 
 - Tính eligibility, lịch trả nợ chính thức, tự động approve/reject.
 - Tích hợp CRM ngoài, báo cáo tùy biến/data warehouse và app native. CUSTOMER bắt đầu với mobile web/PWA.
-- P0-4 import không dùng S3: file chỉ nằm tạm trong `apps/api/import-customer-files`, được quét bằng ClamAV nội bộ và xóa sau khi xử lý. Audit chỉ giữ số lượng tổng hợp đã được duyệt. Upload mở khi readiness trả `READY` (dev/test đã chạy); production vẫn fail-closed cho tới khi có scanner/quarantine, retention/legal hold và volume dùng chung được cấu hình.
+- P0-4 import không dùng S3: file chỉ nằm tạm trong `apps/api/import-customer-files`, được quét bằng ClamAV nội bộ và xóa sau khi xử lý. Audit chỉ giữ số lượng tổng hợp đã được duyệt. Upload mở khi readiness trả `READY` (dev/test đã chạy); production vẫn fail-closed nếu scanner/worker/queue không sẵn sàng hoặc staging dùng chung chưa được cấu hình. File nhiễm bị loại bỏ, không lưu quarantine để duyệt/phát hành lại; retention/legal hold còn là điều kiện vận hành.
 - Dashboard KPI đầy đủ trước khi chủ nghiệp vụ cung cấp danh mục hạng mục, đơn vị đo và các chỉ tiêu/kỳ cụ thể.
 
 ## 3. Thứ tự triển khai và tiêu chí nghiệm thu

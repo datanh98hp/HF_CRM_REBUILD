@@ -761,7 +761,6 @@ try {
       ['ADMIN', 'Administrator'],
       ['MANAGE', 'Branch manager'],
       ['ADVISING', 'Adviser'],
-      ['CUSTOMER', 'Customer'],
     ];
     const roles = new Map();
     for (const [key, name] of systemRoles) {
@@ -793,7 +792,6 @@ try {
       ['ADMIN', permissionCatalog.map(({ key }) => [key, AccessScope.ALL])],
       ['MANAGE', branchManagerPermissions.map((key) => [key, AccessScope.BRANCH])],
       ['ADVISING', advisingPermissions.map((key) => [key, AccessScope.ASSIGNED])],
-      ['CUSTOMER', []],
     ]);
     for (const [roleKey, permissions] of defaults) {
       const role = roles.get(roleKey);

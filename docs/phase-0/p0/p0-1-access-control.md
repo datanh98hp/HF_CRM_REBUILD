@@ -14,7 +14,7 @@ Tạo identity và quyền backend trước khi mở bất kỳ API nghiệp v�
 - Quyền `permissions.delegate` tách riêng tập quyền được ủy quyền: global delegate có thể cấu hình catalog; branch delegate chỉ cấp scope tối đa trong node/descendants được giao, không cấp `ALL`.
 - Đăng nhập/session nhân viên theo baseline auth trong `AGENT.md`.
 - Actor context, API `/api/v1/auth/me`, backend policy guards, permission delegation và audit.
-- CUSTOMER mock chỉ dev/test; production mặc định tắt/fail-closed.
+- Role và luồng đăng nhập/mock token `CUSTOMER` đã bị loại bỏ khỏi hệ thống; API access token chỉ chấp nhận actor `STAFF`.
 - Login nhân viên bằng username/password; password hash scrypt, lockout sau 5 lần sai, access token ngắn hạn, refresh token opaque được hash/lưu DB, xoay vòng và phát hiện reuse; refresh token chỉ gửi qua HttpOnly cookie.
 - Provisioning operator lần đầu qua seed command; catalogue quyền cố định trong repository, không nhận định nghĩa quyền từ client.
 - API quản trị có scope cho branch, user, role/grant và audit; mọi mutation ghi audit event cùng transaction.
@@ -36,7 +36,7 @@ Nạp cây chi nhánh thật, role grants và danh sách permission có thể �
 ## API code đã thêm
 
 - `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/logout`, `POST /api/v1/auth/password`, `GET /api/v1/auth/me`.
-- `POST /api/v1/auth/dev/customer-token` chỉ phát token giả lập trong `development`/`test`; mock actor chỉ được truy cập các route đánh dấu authenticated-only, không cấp permission nghiệp vụ.
+- Role `CUSTOMER` không còn là role nhân viên và không có luồng đăng nhập/mock token. Token truy cập chỉ chấp nhận actor `STAFF`; migration loại role/grant `CUSTOMER` khỏi dữ liệu.
 - `/api/v1/access/permissions`, `/roles`, `/branches`, `/users`, `/role-grants`, `/audit-events` và các thao tác ghi tương ứng. Route không có permission metadata bị từ chối mặc định.
 - Gán `MANAGE` chỉ qua `PUT /api/v1/access/branches/:branchId/manager`; API cấp grant thông thường từ chối `MANAGE`. Thao tác phân công yêu cầu `branches.manage` phạm vi `ALL`, tài khoản quản lý đang hoạt động và đủ điều kiện; chi nhánh cha phải hoạt động. Phân công tạo grant gắn đúng chi nhánh và kích hoạt chi nhánh.
 - Chi nhánh có thể tồn tại chưa có quản lý nhưng phải ở trạng thái `INACTIVE`. Chuyển sang `ACTIVE` yêu cầu người quản lý đang hoạt động và chi nhánh cha (nếu có) đang hoạt động. Một chi nhánh đang hoạt động không thể bị ngừng hoạt động thủ công khi còn chi nhánh con hoạt động.

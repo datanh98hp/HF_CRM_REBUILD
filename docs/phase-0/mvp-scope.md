@@ -1,8 +1,10 @@
 # Finance CRM — Phạm vi MVP (Giai đoạn 0)
 
-**Trạng thái:** Các phương án mặc định được cập nhật theo phản hồi ngày 2026-11-05; còn cấu hình nghiệp vụ/vận hành cụ thể và phê duyệt tuân thủ
+**Trạng thái:** Cập nhật theo quyết định 2026-12-03; các phương án/luồng CUSTOMER bên dưới là baseline lịch sử, không còn là phạm vi hiện hành.
 **Căn cứ:** `AGENT.md`, Finance CRM baseline v1.4.0
-**Ngày lập:** 2026-11-04
+**Ngày lập:** 2026-11-04; cập nhật 2026-12-03
+
+> **Quyết định hiện hành:** CRM chỉ có tài khoản đăng nhập cho nhân viên; hồ sơ khách hàng vẫn do nhân viên quản lý, không có CUSTOMER login, self-service API hoặc PWA. Hợp đồng đã duyệt được hoàn tất bởi quản lý chi nhánh/người có quyền toàn hệ thống với lý do bắt buộc được lưu vào lịch sử/audit.
 
 ## 1. Mục tiêu
 
@@ -18,7 +20,7 @@ MVP chưa tự động quyết định khả năng phê duyệt khoản vay. N�
 | ADMIN | Quản lý cấu hình nghiệp vụ và người dùng trong phạm vi được cấp | Phạm vi được cấu hình; không mặc định toàn hệ thống |
 | MANAGE | Theo dõi khách hàng, phân công và hiệu quả đội trong các chi nhánh được gán theo cây chi nhánh tổng → chi nhánh con | BRANCH |
 | ADVISING | Quản lý khách hàng được giao, ghi nhận chăm sóc, xử lý follow-up | ASSIGNED; OWN cho tác vụ cá nhân nếu phù hợp |
-| CUSTOMER | Mobile web/PWA trước, app native sau; API giả lập chỉ dev/test; đọc hợp đồng thuộc mình và thông tin gói vay; không sửa dữ liệu nghiệp vụ | OTP provider và allowlist chi tiết trường hợp đồng/gói vay cần cấu hình |
+| CUSTOMER | Không có tài khoản đăng nhập; chỉ là hồ sơ CRM do nhân viên quản lý | Không áp dụng CUSTOMER login/API/PWA |
 
 > Các phạm vi trên là định hướng từ AGENT.md; ma trận quyền chính thức cần chủ sở hữu nghiệp vụ và bảo mật xác nhận trước khi phát hành.
 

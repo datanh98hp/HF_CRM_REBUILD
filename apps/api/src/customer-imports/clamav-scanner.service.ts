@@ -144,6 +144,28 @@ export class ClamAvScannerService {
       await writeSocket(socket, Buffer.alloc(4));
     }, this.options.timeoutMs);
 
+    return this.scanResult(reply);
+  }
+
+  async scanBuffer(buffer: Buffer): Promise<'CLEAN' | 'INFECTED'> {
+    const reply = await this.request(async (socket) => {
+      await writeSocket(socket, STREAM_COMMAND);
+
+      for (let offset = 0; offset < buffer.length; offset += READ_CHUNK_BYTES) {
+        const data = buffer.subarray(offset, Math.min(offset + READ_CHUNK_BYTES, buffer.length));
+        const size = Buffer.allocUnsafe(4);
+        size.writeUInt32BE(data.length);
+        await writeSocket(socket, size);
+        await writeSocket(socket, data);
+      }
+
+      await writeSocket(socket, Buffer.alloc(4));
+    }, this.options.timeoutMs);
+
+    return this.scanResult(reply);
+  }
+
+  private scanResult(reply: string): 'CLEAN' | 'INFECTED' {
     if (reply.endsWith(' OK')) return 'CLEAN';
     if (reply.endsWith(' FOUND')) return 'INFECTED';
     throw new ClamAvProtocolError('ClamAV did not return a clean scan result');

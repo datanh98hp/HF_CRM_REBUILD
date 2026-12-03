@@ -4,7 +4,7 @@
 
 Finance CRM là monorepo quản lý khách hàng, tư vấn tài chính, yêu cầu vay, hợp đồng, kế hoạch công việc và KPI cho hệ thống HFinance/VietP2P. Tên mã nguồn và sản phẩm là `finance-crm`, tập trung vào quy trình nội bộ dành cho nhân viên, quản lý chi nhánh và quản trị viên; khách hàng là persona tương lai/đang được mở dần với mobile web/PWA và API mock có giới hạn môi trường.
 
-> **Trạng thái tài liệu:** nội dung mô tả kiến trúc/luồng đã đối chiếu với mã nguồn và PostgreSQL test ngày 2026-11-23. Trạng thái triển khai theo giai đoạn, bằng chứng kiểm thử và các cổng còn chặn nằm ở [implementation-status.md](docs/phase-0/implementation-status.md) — tài liệu đó là nguồn sự thật khi có khác biệt.
+> **Trạng thái tài liệu:** nội dung mô tả kiến trúc/luồng đã đối chiếu với mã nguồn và worktree ngày 2026-12-03. Trạng thái triển khai theo giai đoạn, bằng chứng kiểm thử và các cổng còn chặn nằm ở [implementation-status.md](docs/phase-0/implementation-status.md) — tài liệu đó là nguồn sự thật khi có khác biệt.
 
 Dự án được xây theo kiến trúc modular monolith, không chia thành các dịch vụ backend độc lập trong MVP:
 
@@ -65,11 +65,12 @@ API sử dụng DTO validation toàn cục, whitelist fields và từ chối fie
 
 ### 3.2. PostgreSQL và Prisma
 
-PostgreSQL là nguồn dữ liệu nghiệp vụ duy nhất. Prisma schema (33 model) quản lý:
+PostgreSQL là nguồn dữ liệu nghiệp vụ duy nhất. Prisma schema (37 model) quản lý:
 
 - tổ chức chi nhánh cha/con, người dùng, session, role, permission và grant;
 - khách hàng, phân công, lịch sử trạng thái và candidate trùng lặp;
-- yêu cầu vay, gói vay, phiên bản công thức immutable, hợp đồng vay, lịch sử trạng thái hợp đồng, tài liệu hợp đồng, lịch sử thay đổi hợp đồng và OTP xác nhận;
+- yêu cầu vay, gói vay, phiên bản công thức immutable, hợp đồng vay, lịch sử trạng thái hợp đồng, tài liệu hợp đồng, lịch sử thay đổi hợp đồng và dữ liệu challenge OTP legacy;
+- cài đặt thông báo cá nhân và thông báo thao tác đã persist;
 - kế hoạch, phê duyệt plan, chi nhánh áp dụng, danh mục hạng mục, mục tiêu plan, task, assignment, kết quả, xác minh, evidence và file asset;
 - batch/row import khách hàng;
 - audit event.
@@ -86,23 +87,25 @@ Worker hiện xử lý hai loại job: `system.healthcheck` và `customer-import
 
 ### 3.4. Web Next.js
 
-Giao diện staff dùng Next.js App Router và bộ component shadcn-style/Base UI/Tailwind. Các route hiện có (13 thư mục route trong `apps/web/src/app`) gồm:
+Giao diện staff dùng Next.js App Router và bộ component shadcn-style/Base UI/Tailwind. Các route hiện có (21 `page.tsx` trong `apps/web/src/app`) gồm:
 
 - `/login` và `/change-password`;
 - `/profile`;
-- `/customers` và `/customers/import`;
+- `/customers`, `/customers/import` và `/customers/statuses`;
 - `/loan-products`;
 - `/loan-contracts`;
 - `/plans`;
 - `/plans/catalog`;
-- `/tasks`;
+- `/tasks` và `/tasks/calendar`;
+- `/audit`;
+- `/reports/summary`, `/reports/customers`, `/reports/plans`, `/reports/loans`;
 - `/staff`;
 - `/branches`;
 - `/roles`.
 
 Điều hướng sidebar được hiển thị theo effective permissions từ backend. Đây là UX, không thay thế authorization tại API.
 
-Chưa có route dashboard tổng quan, route chat hay PWA shell cho CUSTOMER; web hiện không có manifest/service worker nên chưa phải PWA.
+Chưa có route dashboard tổng quan, route chat hay PWA shell; CUSTOMER role login, mock token và customer-facing PWA không còn thuộc phạm vi. Web hiện không có manifest/service worker nên chưa phải PWA.
 
 ## 4. Bảo mật và phân quyền
 
@@ -112,7 +115,7 @@ Vai trò nhân viên:
 - `ADMIN`: cấu hình và quản lý người dùng trong scope được cấu hình.
 - `MANAGE`: quản lý và báo cáo trong phạm vi chi nhánh.
 - `ADVISING`: khách hàng được giao, chăm sóc, task và hội thoại được cấp.
-- `CUSTOMER`: khách hàng truy cập dữ liệu của chính mình; mock chỉ phục vụ dev/test.
+- Không có role hoặc luồng đăng nhập `CUSTOMER`; API access token chỉ chấp nhận actor `STAFF`.
 
 Các scope dữ liệu:
 
@@ -167,7 +170,7 @@ Người dùng có quyền rà soát xác nhận kết quả thủ công. Hệ t
 
 ### 5.3. Yêu cầu vay
 
-`LoanRequest` là record intake/tracking với nguồn `CUSTOMER` hoặc `ADVISING`. Request lưu khách hàng, chi nhánh, gói vay tùy chọn, số tiền/kỳ hạn mong muốn, chủ đề và ghi chú.
+`LoanRequest` là record intake/tracking. Request mới do nhân viên ghi nhận với nguồn `ADVISING`; nguồn `CUSTOMER` chỉ còn để đọc dữ liệu lịch sử/import. Request lưu khách hàng, chi nhánh, gói vay tùy chọn, số tiền/kỳ hạn mong muốn, chủ đề và ghi chú.
 
 Hợp đồng vay là record riêng. Contract lưu số hợp đồng, gói vay, công thức và snapshot dữ liệu, trạng thái, version, tài liệu và lịch sử thay đổi.
 
@@ -319,7 +322,7 @@ Các chức năng/kiểm tra còn cần runtime evidence độc lập:
 - RPO/RTO;
 - scanner/quarantine;
 - retention/legal hold;
-- CUSTOMER OTP/provider thật;
+- xác nhận hoàn tất hợp đồng bằng OTP, hiện không có endpoint CUSTOMER;
 - áp dụng migration partial-row và integration mixed-row cho import;
 - dashboard/report đầy đủ;
 - CI/CD pipeline;
@@ -334,7 +337,7 @@ Các chức năng/kiểm tra còn cần runtime evidence độc lập:
 - P0-3: kế hoạch/task/kết quả/xác minh/KPI và UI liên quan đã có code/migration trong phạm vi code hiện tại.
 - P0-4: pipeline import nền và partial-row đã nghiệm thu trên stack test cô lập; migration partial-row/hồ sơ đã áp dụng trên DB test, readiness `READY` khi schema đích có cột retention.
 - P0-5: chat realtime đã bị bỏ khỏi kế hoạch hiện tại — không triển khai socket gateway, model, route hay UI.
-- P0-6: web staff một phần đã có (13 route, gồm `/customers/import`); dashboard, CUSTOMER PWA và các route còn lại chưa hoàn tất.
+- P0-6: web staff đã có 21 route, gồm khách hàng/trạng thái/import, hợp đồng/sản phẩm, kế hoạch/task/lịch, nhật ký, báo cáo, nhân viên/chi nhánh/vai trò và các dialog mobile; dashboard tổng quan còn thiếu. CUSTOMER login/PWA đã bị loại khỏi phạm vi.
 
 Chi tiết và tiến độ chuẩn ghi trong:
 
@@ -352,8 +355,7 @@ Trước khi phát hành production hoặc lưu dữ liệu thật, cần chốt
 
 - cây chi nhánh và user/grant production;
 - ma trận permission/scope đã duyệt;
-- OTP provider và xác thực CUSTOMER;
-- allowlist trường hợp đồng/gói vay CUSTOMER được đọc;
+- chính sách hoàn tất hợp đồng thay cho luồng CUSTOMER OTP đã bị gỡ;
 - lãi suất, phí, kỳ hạn, amortization và quy tắc tài chính chính thức;
 - provider storage, data residency và retention;
 - scanner/quarantine, legal hold và quyền xóa file;

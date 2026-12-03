@@ -1,4 +1,4 @@
-import { IsString, Length, Matches } from 'class-validator';
+import { IsString, Length } from 'class-validator';
 
 export class LoginDto {
   @IsString()
@@ -8,12 +8,6 @@ export class LoginDto {
   @IsString()
   @Length(8, 256)
   password!: string;
-}
-
-export class MockCustomerTokenDto {
-  @IsString()
-  @Matches(/^[A-Za-z0-9_-]{1,128}$/)
-  customerId!: string;
 }
 
 export class ChangePasswordDto {

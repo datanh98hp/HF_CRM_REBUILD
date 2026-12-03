@@ -15,7 +15,7 @@ Cho phép ADVISING và CUSTOMER trao đổi realtime trong conversation được
 - MVP gửi văn bản; payload dạng compact JSON string đã validate.
 - Cursor pagination dùng `(createdAt, id)` thay vì offset.
 - Idempotency theo `(senderId, idempotencyKey)` để retry không tạo message trùng.
-- Production CUSTOMER authentication, OTP/provider và PWA vẫn phụ thuộc cổng P0-1/P0-6; dev/test có thể dùng mock CUSTOMER hiện có nhưng phải fail-closed theo environment.
+- Role CUSTOMER, mock authentication và CUSTOMER PWA đã bị loại khỏi phạm vi hiện tại; không còn luồng CUSTOMER auth để làm nền cho chat.
 
 ## Phạm vi MVP
 
@@ -116,7 +116,7 @@ Mỗi event có `schemaVersion: "1.0"`, `eventId`, `conversationId`, `occurredAt
 - Khung tin nhắn, tin inbound/outbound, trạng thái SENT/DELIVERED/READ, reconnect banner và lịch sử cursor.
 - Loading, empty, offline, forbidden, conversation closed, reconnect và send retry state.
 - Mobile kiểm tra 375px; desktop kiểm tra 1440px.
-- Không có CUSTOMER PWA shell trong P0-5 nếu auth CUSTOMER chưa production-ready; dev/test có thể dùng mock cho integration.
+- Không triển khai CUSTOMER PWA shell hoặc mock CUSTOMER auth; nếu chat được xem xét lại, cần quyết định lại actor model và authorization trước.
 
 ## Kế hoạch implementation
 

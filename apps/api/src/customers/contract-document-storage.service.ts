@@ -1,9 +1,10 @@
-import { InternalServerErrorException, Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { BadRequestException, InternalServerErrorException, Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { createReadStream } from 'node:fs';
 import { mkdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
 import { join, resolve } from 'node:path';
+import { ClamAvProtocolError, ClamAvScannerService, ClamAvTransportError } from '../customer-imports/clamav-scanner.service.js';
 
 const STORAGE_KEY_PATTERN = /^[\da-f-]{36}\.(docx|jpeg|jpg|pdf|png)$/;
 const DEFAULT_DOCUMENT_DIRECTORY = resolve('/tmp/contracts');
@@ -20,7 +21,7 @@ export class ContractDocumentStorageService {
   private readonly prefix: string;
   private readonly directory: string;
 
-  constructor() {
+  constructor(private readonly scanner: ClamAvScannerService) {
     const endpoint = process.env.MINIO_ENDPOINT?.trim() ?? '';
     const accessKey = process.env.MINIO_ACCESS_KEY?.trim() ?? '';
     const secretKey = process.env.MINIO_SECRET_KEY ?? '';
@@ -62,15 +63,21 @@ export class ContractDocumentStorageService {
       : DEFAULT_DOCUMENT_DIRECTORY;
   }
 
-  assertUploadsAvailable(): void {
-    if (process.env.NODE_ENV === 'production') {
-      throw new ServiceUnavailableException({ code: 'LOAN_CONTRACT_DOCUMENT_UPLOADS_NOT_READY' });
-    }
-  }
-
   async put(storageKey: string, data: Buffer, mimeType: string): Promise<void> {
-    this.assertUploadsAvailable();
     this.assertStorageKey(storageKey);
+    let scanResult: 'CLEAN' | 'INFECTED';
+    try {
+      scanResult = await this.scanner.scanBuffer(data);
+    } catch (error) {
+      if (error instanceof ClamAvTransportError || error instanceof ClamAvProtocolError) {
+        throw new ServiceUnavailableException({ code: 'FILE_SCANNER_UNAVAILABLE' });
+      }
+      throw error;
+    }
+    if (scanResult !== 'CLEAN') {
+      throw new BadRequestException({ code: 'FILE_MALWARE_DETECTED' });
+    }
+
     if (this.client && this.bucket) {
       await this.client.send(new PutObjectCommand({
         Bucket: this.bucket,

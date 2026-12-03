@@ -26,9 +26,9 @@ import {
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { NotificationCenter } from '@/components/notification-center';
 
 type AccessSection = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
-type CapabilityNotice = { status: string; ready: boolean; messageVi: string };
 type ShellProps = {
   children: ReactNode;
   activeSection: AccessSection;
@@ -48,7 +48,6 @@ type ShellProps = {
   canAccessContracts: boolean;
   canReadReports: boolean;
   busy: boolean;
-  contractCompletionOtp?: CapabilityNotice;
   onNavigate: (section: AccessSection) => void;
   onLogout: () => void;
 };
@@ -337,6 +336,7 @@ export function AppShell({
             <strong>{currentLabel}</strong>
           </div>
           <div className="crm-topbar-actions">
+            <NotificationCenter />
             <span className="crm-topbar-user">
               <span className="crm-avatar small" aria-hidden="true">{initials(displayName)}</span>
               <span>{displayName}</span>

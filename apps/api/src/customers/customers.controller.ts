@@ -24,7 +24,6 @@ import { CustomersService } from './customers.service.js';
 import {
   AssignCustomerDto,
   BulkAssignCustomersDto,
-  ConfirmContractOtpDto,
   CreateLoanContractDisbursementDto,
   ContractListQueryDto,
   ContractStatusReasonDto,
@@ -353,15 +352,9 @@ export class CustomersController {
   }
 
   @RequirePermission('loan-contracts.status.manage')
-  @Post('loan-contracts/:contractId/request-completion-otp')
-  requestCompletionOtp(@CurrentActor() actor: ActorContext, @Param('contractId', ParseUUIDPipe) contractId: string, @Req() request: ActorRequest) {
-    return this.customers.requestCompletionOtp(actor, contractId, request);
-  }
-
-  @Authenticated()
-  @Post('loan-contracts/:contractId/confirm-completion')
-  confirmCompletion(@CurrentActor() actor: ActorContext, @Param('contractId', ParseUUIDPipe) contractId: string, @Body() dto: ConfirmContractOtpDto, @Req() request: ActorRequest) {
-    return this.customers.confirmCompletion(actor, contractId, dto.code, request);
+  @Post('loan-contracts/:contractId/complete')
+  completeContract(@CurrentActor() actor: ActorContext, @Param('contractId', ParseUUIDPipe) contractId: string, @Body() dto: ContractStatusReasonDto, @Req() request: ActorRequest) {
+    return this.customers.completeContract(actor, contractId, dto.reason, request);
   }
 
   @RequirePermission('loan-contracts.status.manage')

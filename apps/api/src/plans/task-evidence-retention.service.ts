@@ -1,0 +1,59 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { FileScanStatus } from '../generated/prisma/client.js';
+import { PrismaService } from '../database/prisma.service.js';
+import { TaskEvidenceStorageService } from './task-evidence-storage.service.js';
+
+@Injectable()
+export class TaskEvidenceRetentionService {
+  private readonly logger = new Logger(TaskEvidenceRetentionService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: TaskEvidenceStorageService,
+  ) {}
+
+  async cleanupExpiredFiles(): Promise<number> {
+    const now = new Date();
+    const expiredFiles = await this.prisma.fileAsset.findMany({
+      where: {
+        expiresAt: { lte: now },
+        legalHold: false,
+        deletedAt: null,
+        scanStatus: { in: [FileScanStatus.AVAILABLE, FileScanStatus.DELETED] },
+      },
+      orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
+      take: 100,
+      select: { id: true, objectKey: true },
+    });
+
+    let deletedCount = 0;
+    for (const file of expiredFiles) {
+      const marked = await this.prisma.fileAsset.updateMany({
+        where: {
+          id: file.id,
+          expiresAt: { lte: now },
+          legalHold: false,
+          deletedAt: null,
+        },
+        data: { scanStatus: FileScanStatus.DELETED },
+      });
+      if (marked.count === 0) continue;
+
+      try {
+        await this.storage.remove(file.objectKey);
+        await this.prisma.fileAsset.updateMany({
+          where: { id: file.id, scanStatus: FileScanStatus.DELETED, deletedAt: null },
+          data: { deletedAt: now },
+        });
+        deletedCount += 1;
+      } catch (error) {
+        this.logger.error(
+          `Failed to remove expired task evidence (fileId=${file.id})`,
+          error instanceof Error ? error.name : 'UnknownError',
+        );
+      }
+    }
+
+    return deletedCount;
+  }
+}

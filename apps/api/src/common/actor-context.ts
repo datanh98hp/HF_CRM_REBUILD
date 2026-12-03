@@ -1,12 +1,11 @@
 import { createParamDecorator, ExecutionContext } from '@nestjs/common';
 
-export type ActorType = 'STAFF' | 'CUSTOMER';
+export type ActorType = 'STAFF';
 
 export interface ActorContext {
   id: string;
   type: ActorType;
   sessionId?: string;
-  isMock?: boolean;
   mustChangePassword?: boolean;
 }
 

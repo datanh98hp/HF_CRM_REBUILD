@@ -129,7 +129,7 @@ const planStatusLabels: Record<string, string> = {
 const contractStatusLabels: Record<string, string> = {
   PENDING_REVIEW: 'Chờ duyệt',
   APPROVED: 'Đã duyệt',
-  AWAITING_CUSTOMER_CONFIRMATION: 'Chờ khách xác nhận',
+  AWAITING_CUSTOMER_CONFIRMATION: 'Chờ quản lý hoàn tất',
   COMPLETED: 'Hoàn tất',
   REJECTED: 'Từ chối',
   CANCELLED: 'Đã hủy',

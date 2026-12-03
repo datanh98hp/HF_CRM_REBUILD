@@ -27,6 +27,7 @@ type Contract = {
   branchId: string;
   branchName?: string;
   canReview?: boolean;
+  canComplete?: boolean;
   contractNumber: string;
   packageCode: string | null;
   packageName: string;
@@ -182,6 +183,8 @@ function ContractWorkspace({
   const [historyError, setHistoryError] = useState('');
   const [rejectReason, setRejectReason] = useState('');
   const [rejecting, setRejecting] = useState(false);
+  const [completionReason, setCompletionReason] = useState('');
+  const [completing, setCompleting] = useState(false);
   const [isMobileLayout, setIsMobileLayout] = useState(false);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [dialogContainer, setDialogContainer] = useState<HTMLDivElement | null>(null);
@@ -211,8 +214,12 @@ function ContractWorkspace({
     setLoading(true);
     setError('');
     const query = new URLSearchParams();
-    if (statusFilter !== 'ALL') query.set('status', statusFilter);
-    if (searchFilter) query.set('search', searchFilter);
+    if (requestedContractId) {
+      query.set('contractId', requestedContractId);
+    } else {
+      if (statusFilter !== 'ALL') query.set('status', statusFilter);
+      if (searchFilter) query.set('search', searchFilter);
+    }
     query.set('pageSize', String(pageSize));
     if (cursor) query.set('cursor', cursor);
     void apiRequest<ContractPage>(`/loan-contracts?${query.toString()}`, {}, accessToken)
@@ -301,7 +308,7 @@ function ContractWorkspace({
     setNotice('');
     try {
       await apiRequest(`/loan-contracts/${selected.id}/approve`, { method: 'POST' }, accessToken);
-      setNotice('Đã duyệt hợp đồng và chuyển trạng thái khách hàng sang “Đã có khoản vay chuyển đổi”. Việc hoàn tất vẫn cần khách hàng xác nhận OTP.');
+      setNotice('Đã duyệt hợp đồng và chuyển trạng thái khách hàng sang “Đã có khoản vay chuyển đổi”. Quản lý chi nhánh có thể xác nhận hoàn tất tại đây.');
       setReloadVersion((version) => version + 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Không thể duyệt hợp đồng.');
@@ -327,6 +334,28 @@ function ContractWorkspace({
       setReloadVersion((version) => version + 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Không thể từ chối hợp đồng.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function completeSelected(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!selected || completionReason.trim().length < 2) return;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      await apiRequest(`/loan-contracts/${selected.id}/complete`, {
+        method: 'POST',
+        body: JSON.stringify({ reason: completionReason.trim() }),
+      }, accessToken);
+      setCompletionReason('');
+      setCompleting(false);
+      setNotice('Đã hoàn tất hợp đồng và lưu lý do xác nhận.');
+      setReloadVersion((version) => version + 1);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Không thể hoàn tất hợp đồng.');
     } finally {
       setSaving(false);
     }
@@ -607,15 +636,28 @@ function ContractWorkspace({
                     <Button type="button" disabled={saving} onClick={() => void approveSelected()}><Check aria-hidden="true" /> Duyệt hợp đồng</Button>
                     <Button type="button" variant="outline" disabled={saving} onClick={() => setRejecting(true)}><X aria-hidden="true" /> Từ chối</Button>
                   </div>
-                : <div className="border-t border-slate-200 pt-4 text-sm text-slate-600">
+                : ['APPROVED', 'AWAITING_CUSTOMER_CONFIRMATION'].includes(selected.status) && selected.canComplete
+                  ? completing
+                    ? <form onSubmit={completeSelected} className="grid gap-3 border-t border-slate-200 pt-4">
+                      <label htmlFor="contract-completion-reason" className="text-sm font-medium text-slate-800">Lý do hoàn tất hợp đồng</label>
+                      <Textarea id="contract-completion-reason" value={completionReason} onChange={(event) => setCompletionReason(event.target.value)} minLength={2} maxLength={1000} required placeholder="Ghi lý do/xác nhận để lưu vào lịch sử hợp đồng" />
+                      <div className="flex flex-wrap gap-2">
+                        <Button type="submit" disabled={saving || completionReason.trim().length < 2}><Check aria-hidden="true" /> Xác nhận hoàn tất</Button>
+                        <Button type="button" variant="outline" disabled={saving} onClick={() => { setCompleting(false); setCompletionReason(''); }}>Hủy</Button>
+                      </div>
+                    </form>
+                    : <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-4">
+                      <Button type="button" disabled={saving} onClick={() => setCompleting(true)}><Check aria-hidden="true" /> Hoàn tất hợp đồng</Button>
+                    </div>
+                  : <div className="border-t border-slate-200 pt-4 text-sm text-slate-600">
                   {selected.status === 'PENDING_REVIEW'
                     ? selected.canReview === false
                       ? 'Bạn không có quyền duyệt hợp đồng này. Admin/Operator có thể duyệt toàn hệ thống; Manager chỉ duyệt tại chi nhánh được phân công và không thể tự duyệt hợp đồng do mình tạo.'
                       : 'Hợp đồng đang chờ Admin, Operator hoặc Quản lý chi nhánh được phân công duyệt.'
                     : selected.status === 'APPROVED'
-                      ? 'Đã duyệt; khách hàng đã chuyển sang “Đã có khoản vay chuyển đổi”. Bước hoàn tất cần khách hàng xác nhận OTP.'
+                      ? 'Đã duyệt; khách hàng đã chuyển sang “Đã có khoản vay chuyển đổi”. Quản lý chi nhánh có thể xác nhận hoàn tất tại đây.'
                       : selected.status === 'AWAITING_CUSTOMER_CONFIRMATION'
-                        ? 'Đang chờ khách hàng xác nhận hoàn tất.'
+                        ? 'Trạng thái chờ xác nhận OTP cũ; quản lý chi nhánh có thể hoàn tất hợp đồng tại đây.'
                         : selected.status === 'COMPLETED'
                           ? `Hoàn tất${selected.completedAt ? ` · ${formatDate(selected.completedAt)}` : ''}.`
                           : 'Không có thao tác cần xử lý ở trạng thái này.'}

@@ -108,6 +108,20 @@ describe('ClamAvScannerService', () => {
     await expect(scanner.scanFile(filePath)).resolves.toBe('INFECTED');
   });
 
+  it('scans an in-memory upload buffer before it can be persisted', async () => {
+    const { scanner, getReceivedFile } = await scannerFor('stream: OK');
+    const buffer = Buffer.from('synthetic contract document');
+
+    await expect(scanner.scanBuffer(buffer)).resolves.toBe('CLEAN');
+    expect(getReceivedFile()).toEqual(buffer);
+  });
+
+  it('marks an infected upload buffer as infected', async () => {
+    const { scanner } = await scannerFor('stream: Eicar-Test-Signature FOUND');
+
+    await expect(scanner.scanBuffer(Buffer.from('synthetic infected file'))).resolves.toBe('INFECTED');
+  });
+
   it('fails closed on scanner errors', async () => {
     const { scanner } = await scannerFor('stream: size limit exceeded ERROR');
 

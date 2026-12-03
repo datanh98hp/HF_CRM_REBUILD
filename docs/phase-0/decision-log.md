@@ -1,7 +1,7 @@
 # Finance CRM — Sổ quyết định Giai đoạn 0
 
-**Trạng thái:** Các phương án mặc định được chấp thuận ngày 2026-11-05; các lựa chọn bổ sung được chốt đến ngày 2026-11-21. Một số giá trị cấu hình/vận hành vẫn cần cung cấp trước khi bật tính năng.
-**Ngày lập:** 2026-11-04; cập nhật 2026-11-21
+**Trạng thái:** Các phương án mặc định được chấp thuận ngày 2026-11-05; các lựa chọn bổ sung được chốt đến ngày 2026-12-03. Một số giá trị cấu hình/vận hành vẫn cần cung cấp trước khi bật tính năng.
+**Ngày lập:** 2026-11-04; cập nhật 2026-12-03
 
 | ID | Quyết định cần chốt | Đề xuất ban đầu | Tác động nếu chưa chốt | Chủ sở hữu đề xuất | Trạng thái |
 |---|---|---|---|---|---|
@@ -19,17 +19,20 @@
 | D0-12 | Tích hợp ngoài | CRM ngoài sau MVP; khi triển khai dùng transactional outbox, idempotency, retries/dead-letter và replay có quyền/audit | Ảnh hưởng outbox, event schema, vận hành | Chủ tích hợp/IT | Hoãn sau MVP; CRM đích và event contract chờ giai đoạn tích hợp |
 | D0-13 | Vận hành production | Reverse proxy/TLS, phân vùng mạng, non-root, health/resource/log controls, backup và restore drill; chốt topology, ngân sách, RPO/RTO, monitoring, incident owner | Chưa thể đánh giá production readiness | IT/DevOps + lãnh đạo | Baseline vận hành đã chấp thuận; thông số và người chịu trách nhiệm cần cấu hình |
 | D0-14 | Khu vực pháp lý/chuẩn tuân thủ | Không phát hành dữ liệu thật trước khi Legal/Compliance xác nhận nơi lưu/xử lý, retention và chuẩn áp dụng | Ảnh hưởng residency, retention, quyền, audit | Legal/Compliance | Điều kiện release đã chấp thuận; quyết định pháp lý cụ thể đang chờ chủ sở hữu |
-| D0-15 | Kênh, xác thực và nguồn dữ liệu CUSTOMER | Mobile web/PWA trước, native sau; OTP số điện thoại production và OTP riêng khi CUSTOMER xác nhận hoàn thành hợp đồng; yêu cầu vay do CUSTOMER gửi hoặc ADVISING ghi nhận khi khách yêu cầu; hợp đồng tạo/liên kết riêng khi phát sinh; API đọc theo customer ID trong session và field allowlist | Ảnh hưởng auth, UX, API, dữ liệu và lộ trình client | Chủ sản phẩm + Security + chủ dữ liệu | OTP xác nhận hoàn thành hợp đồng đã chốt; kênh/provider OTP, OTP challenge gắn phiên bản hợp đồng, nguồn dữ liệu chi tiết và field catalog cần cấu hình/duyệt |
+| D0-15 | Kênh, xác thực và nguồn dữ liệu CUSTOMER | Mobile web/PWA trước, native sau; OTP số điện thoại production và OTP riêng khi CUSTOMER xác nhận hoàn thành hợp đồng; yêu cầu vay do CUSTOMER gửi hoặc ADVISING ghi nhận khi khách yêu cầu; hợp đồng tạo/liên kết riêng khi phát sinh; API đọc theo customer ID trong session và field allowlist | Ảnh hưởng auth, UX, API, dữ liệu và lộ trình client | Chủ sản phẩm + Security + chủ dữ liệu | **Bị thay thế 2026-12-03:** loại bỏ CUSTOMER login/PWA và OTP completion; xem D0-18/D0-19 |
 | D0-16 | Định dạng lưu trữ chat | Mỗi message là một record riêng; metadata hội thoại/người gửi/thời gian/idempotency/cursor ở cột riêng; payload là compact JSON string được validate trước khi ghi | Ảnh hưởng append, phân trang, cập nhật đồng thời và lưu trữ | Solution architect + chủ sản phẩm | Đã xác nhận: một JSON string cho mỗi message |
 | D0-17 | Nhận hợp đồng từ nguồn ngoài | Ghi nguồn và mã tham chiếu ngoài; idempotency; chuẩn hóa/tìm hoặc tạo customer trước khi gán hợp đồng; phân trang 20 bản ghi/trang | Rủi ro tạo trùng hợp đồng/customer và không truy vết được nguồn | Chủ tích hợp + chủ dữ liệu | Yêu cầu đã chốt; đề xuất khóa idempotency, xử lý customer trùng và schema nguồn nằm trong [P0-2](p0/p0-2-customer-loan-workflow.md) |
+| D0-18 | CUSTOMER authentication và ứng dụng khách hàng | Không đăng nhập bằng role `CUSTOMER`; CRM chỉ dành cho nhân viên, customer records vẫn được nhân viên quản lý | Ảnh hưởng auth, API, giao diện và dữ liệu khách hàng | Chủ sản phẩm + Security | Đã chốt 2026-12-03; loại bỏ mock login/token, customer-facing APIs và PWA |
+| D0-19 | Nhân viên hoàn tất hợp đồng | Quản lý chi nhánh hoặc người có quyền toàn hệ thống hoàn tất hợp đồng đã duyệt; bắt buộc lưu lý do; chấp nhận trạng thái `AWAITING_CUSTOMER_CONFIRMATION` cũ | Ảnh hưởng quyền và audit nghiệp vụ | Chủ sản phẩm | Đã chốt 2026-12-03 |
+| D0-20 | Thông báo thao tác cho quản lý phụ trách | Dùng SSE/in-app notifications; nhận mọi thao tác có audit từ nhân viên theo quản lý được cấp quyền `roles.manage` ở phạm vi chi nhánh và quản lý cấp cha; nếu chi nhánh chưa có grant này thì fallback `Branch.managerUserId`; cho phép bật/tắt theo người nhận | Ảnh hưởng recipient scope, lưu trữ sự kiện và trải nghiệm thông báo | Chủ sản phẩm + Security | Đã chốt 2026-12-03; notification lưu bền trong PostgreSQL |
 
 ## Các phản hồi của chủ yêu cầu — 2026-11-04 và 2026-11-05
 
 ### Bổ sung yêu cầu — 2026-11-07
 
 - **Số điện thoại Việt Nam:** số chuẩn lưu trong CRM gồm đúng 10 chữ số, bắt đầu bằng `0`, chữ số thứ hai từ `1` đến `9` (`0[1-9]XXXXXXXX`). Khi nhập, bỏ khoảng trắng, dấu chấm, dấu gạch ngang và ngoặc; chấp nhận mã quốc gia `+84`, `0084`, hoặc `84` rồi chuẩn hóa thành số nội địa bắt đầu bằng `0`. Số sai độ dài, có chữ số thứ hai là `0`, hoặc số 11 chữ số cũ bị từ chối. Chuẩn hóa được dùng nhất quán cho hồ sơ khách hàng, import và dò trùng; tìm kiếm theo dạng `+84` cũng quy về dạng chuẩn. Chỉ kiểm tra định dạng/độ dài, không xác minh nhà mạng, thuê bao có tồn tại hay khả năng nhận OTP.
-- **Các mục P0-2 còn mở:** workflow integration CI đã được thêm, chờ chạy trên remote; ma trận quyền nghiệp vụ và grants thực tế theo từng cấp chi nhánh; schema/allowlist hợp đồng và gói vay; OTP/mobile CUSTOMER; nguồn dữ liệu hợp đồng, idempotency khi nhận hợp đồng ngoài và giới hạn phân trang. Các mục này tiếp tục là điều kiện trước khi nghiệm thu/bật nghiệp vụ tương ứng.
-- **Quản lý chi nhánh/hợp đồng:** mỗi chi nhánh có một MANAGE; MANAGE chịu trách nhiệm tư vấn viên thuộc quyền, phân công khách hàng, duyệt/chốt và quản lý trạng thái hợp đồng. CUSTOMER phải xác nhận OTP khi hoàn thành hợp đồng. Mã/nhà cung cấp OTP và ranh giới quyền ghi của quản lý cấp cha lên chi nhánh con vẫn cần chốt.
+- **Các mục P0-2 còn mở:** workflow integration CI đã được thêm, chờ chạy trên remote; ma trận quyền nghiệp vụ và grants thực tế theo từng cấp chi nhánh; schema/allowlist hợp đồng và gói vay; nguồn dữ liệu hợp đồng, idempotency khi nhận hợp đồng ngoài và giới hạn phân trang. Các mục này tiếp tục là điều kiện trước khi nghiệm thu/bật nghiệp vụ tương ứng.
+- **Quản lý chi nhánh/hợp đồng:** mỗi chi nhánh có một MANAGE; MANAGE chịu trách nhiệm tư vấn viên thuộc quyền, phân công khách hàng, duyệt/chốt và quản lý trạng thái hợp đồng. Quyết định CUSTOMER OTP cũ đã được thay thế bởi D0-19; ranh giới quyền ghi của quản lý cấp cha lên chi nhánh con vẫn cần chốt.
 - **Nhận hợp đồng ngoài:** ghi nhận hệ thống nguồn và mã hợp đồng nguồn; tạo hoặc tìm customer theo dữ liệu đã chuẩn hóa trước khi gán hợp đồng; dùng idempotency; API danh sách trả tối đa 20 bản ghi mỗi trang.
 - **Allowlist đề xuất, chờ chủ nghiệp vụ duyệt:** CUSTOMER xem mã hợp đồng (có thể che một phần), trạng thái và mốc thời gian cần thiết; tên/mã/phiên bản gói vay, loại và kỳ hạn. Số tiền, lãi suất, dư nợ và lịch trả chỉ đưa vào khi có nguồn nghiệp vụ chuẩn, định nghĩa chính thức và được phê duyệt. Không trả về ghi chú duyệt nội bộ, khóa/mã nguồn ngoài, idempotency key, payload nguồn hoặc thông tin nhân viên.
 
@@ -55,7 +58,7 @@
 - **Roles/scope:** OPERATOR, ADMIN, MANAGE, ADVISING cho nhân viên; CUSTOMER chat và read-only dữ liệu được phép. MANAGE xem chi nhánh được gán và kế thừa chi nhánh con theo cây chi nhánh tổng → chi nhánh con; cần nạp cây tổ chức và role grants thực tế.
 - **RBAC:** phân quyền theo nhóm chức năng, scope `OWN`, `ASSIGNED`, `BRANCH`, `ALL` và node tổ chức; hỗ trợ role tùy chỉnh từ permission catalog trong giới hạn grantable. Cần cấu hình role grants theo cây chi nhánh.
 - **P0-5 chat realtime (bỏ qua 2026-11-23):** không nằm trong kế hoạch triển khai hiện tại. Tài liệu P0-5 chỉ là hồ sơ tương lai; không thêm migration, Socket.IO, gateway, model hoặc UI.
-- **Files:** local private folder trên server qua ObjectStorageService; task PDF/JPG/JPEG/PNG ≤10 MB; import CSV/XLSX ≤20 MB; S3 adapter là tùy chọn tương lai. Quarantine, validate và malware scan trước khi sử dụng đã chốt; scanner, retention values, quyền xóa/legal hold và lịch dọn cần cấu hình.
+- **Files:** local private folder trên server qua ObjectStorageService; task PDF/JPG/JPEG/PNG ≤10 MB; import CSV/XLSX ≤20 MB; S3 adapter là tùy chọn tương lai. Import khách hàng và tài liệu hợp đồng phải quét malware trước khi xử lý/lưu; file nhiễm bị loại bỏ, không lưu giữ để duyệt/phát hành lại. Binary task evidence, retention values, quyền xóa/legal hold và lịch dọn còn cần triển khai/cấu hình.
 - **Còn cần cấu hình/đặc tả giá trị cụ thể:** cây chi nhánh tổng/con và role grants; OTP provider và allowlist trường hợp đồng/gói vay; quốc gia chuẩn hóa số điện thoại; danh mục hạng mục/đơn vị dùng cho kế hoạch (chỉ tiêu đặt trên từng plan); kỳ và ngưỡng reminder; scanner, retention/legal hold/xóa; retention audit, topology/RPO/RTO/incident owner; nơi lưu/xử lý dữ liệu và chuẩn tuân thủ; quy trình sửa KPI sau xác minh. CRM ngoài và quy tắc tính khoản vay chính thức nằm ngoài MVP.
 
 ## Các mặc định đã được chấp thuận ngày 2026-11-05
@@ -79,6 +82,12 @@ Các quyết định này chấp thuận phương án và nguyên tắc triển 
 - **Lý do:** không lưu staging dữ liệu khách hàng (PII) ngoài nhu cầu xử lý, pipeline gọn hơn cho giới hạn 10.000 dòng/tệp, và lỗi tệp/scanner vẫn dừng toàn batch nên không có rủi ro nhập dở tệp hỏng.
 - **Chốt:** chỉ CSV/XLSX ≤20 MB; quét ClamAV `INSTREAM` trước khi parse (thiếu scanner thì fail-closed); dòng hợp lệ ghi atomic trong một transaction Serializable; dòng trùng bỏ qua và đếm; dòng lỗi validation bỏ qua và đếm, chi tiết chỉ giữ số dòng + mã lỗi whitelist trong 30 ngày; audit chỉ giữ counts; tệp tạm xóa sau xử lý; retry ở `COMMITTING` chỉ cleanup/finalization, không import lại.
 - **Ảnh hưởng tài liệu:** mục Import ở “Bổ sung yêu cầu — 2026-11-07” và “Các mặc định đã được chấp thuận ngày 2026-11-05” đã được sửa theo quyết định này; chi tiết kỹ thuật và tiến độ tại [P0-4](p0/p0-4-background-import.md).
+
+## Cập nhật quyết định — scanner/quarantine
+
+- **Phạm vi:** hoàn thiện scan cho các luồng upload hiện có: import khách hàng và tài liệu hợp đồng. Binary task evidence vẫn ngoài phạm vi đợt này.
+- **Xử lý file nhiễm:** từ chối và loại bỏ ngay, không giữ binary trong quarantine để duyệt/phát hành lại. Import tiếp tục xóa tệp staging sau xử lý; tài liệu hợp đồng được quét trước khi ghi local/S3 storage.
+- **Lỗi scanner:** fail-closed; không parse import hoặc lưu tài liệu khi scanner không sẵn sàng hay trả phản hồi không hợp lệ.
 
 ## Cách ghi nhận quyết định
 

@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { FileSpreadsheet } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
 import { buttonVariants } from '@/components/ui/button';
 import { CustomerWorkspace } from '@/components/customer-workspace';
 import { WorkspaceLayout } from '@/components/workspace-layout';
@@ -9,7 +10,9 @@ import { request } from '@/lib/crm-api';
 import { useCrmSession } from '@/components/crm-session';
 
 export function CustomersPage() {
-  const { session, staff, can, capabilities } = useCrmSession();
+  const { session, staff, can } = useCrmSession();
+  const searchParams = useSearchParams();
+  const targetCustomerId = searchParams.get('customerId');
   if (!session) return <main className="loading-screen"><span className="spinner" aria-hidden="true" /><p>Đang tải dữ liệu khách hàng…</p></main>;
 
   return (
@@ -28,6 +31,7 @@ export function CustomersPage() {
       <CustomerWorkspace
         accessToken={session.accessToken}
         request={request}
+        targetCustomerId={targetCustomerId}
         canManageCustomers={can('customers.manage')}
         canChangeCustomerBranch={Boolean(staff?.permissions.some((item) => item.key === 'customers.manage' && item.scopes.includes('ALL')))}
         canAssignCustomers={can('customers.assign')}
@@ -38,7 +42,6 @@ export function CustomersPage() {
         canManageContracts={can('loan-contracts.manage')}
         canReviewContracts={can('loan-contracts.review')}
         canReadLoanProducts={can('loan-products.read') || can('loan-products.manage')}
-        contractCompletionOtp={capabilities?.contractCompletionOtp}
       />
     </WorkspaceLayout>
   );

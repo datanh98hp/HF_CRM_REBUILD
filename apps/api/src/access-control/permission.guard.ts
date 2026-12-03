@@ -39,11 +39,6 @@ export class PermissionGuard implements CanActivate {
     ) {
       throw new ForbiddenException({ code: 'PASSWORD_CHANGE_REQUIRED' });
     }
-    if (request.actor.type === 'CUSTOMER' && request.actor.isMock) {
-      if (this.reflector.getAllAndOverride<boolean>(AUTHENTICATED_ROUTE, targets)) return true;
-      throw new ForbiddenException({ code: 'CUSTOMER_MOCK_RESTRICTED' });
-    }
-
     if (this.reflector.getAllAndOverride<boolean>(AUTHENTICATED_ROUTE, targets)) return true;
     const permission = this.reflector.getAllAndOverride<PermissionMetadata>(
       REQUIRED_PERMISSION,

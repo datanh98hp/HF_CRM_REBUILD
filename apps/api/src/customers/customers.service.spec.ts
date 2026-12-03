@@ -15,7 +15,7 @@ describe('CustomersService contract approval', () => {
     packageVersion: null,
     loanType: null,
     termMonths: null,
-    status: LoanContractStatus.PENDING_REVIEW,
+    status: LoanContractStatus.PENDING_REVIEW as LoanContractStatus,
     createdById: 'maker-id',
     createdAt: new Date('2026-01-01T00:00:00.000Z'),
   };
@@ -28,6 +28,8 @@ describe('CustomersService contract approval', () => {
   let service: CustomersService;
 
   beforeEach(() => {
+    contract.status = LoanContractStatus.PENDING_REVIEW;
+    contract.createdById = 'maker-id';
     customer = { id: contract.customerId, branchId: contract.branchId, createdById: 'owner-id', status: 'QUALIFIED', assignments: [] };
     tx = {
       loanProduct: {
@@ -56,6 +58,11 @@ describe('CustomersService contract approval', () => {
         })),
       },
       loanContractStatusHistory: { create: jest.fn(async () => undefined) },
+      customerStatusDefinition: {
+        findUnique: jest.fn(async ({ where }: any) => where.code === 'CONTACTED'
+          ? { code: 'CONTACTED', isActive: true }
+          : null),
+      },
       loanContractDocument: {
         create: jest.fn(async ({ data }: any) => ({
           id: 'document-id',
@@ -69,6 +76,7 @@ describe('CustomersService contract approval', () => {
       loanContractChangeHistory: { create: jest.fn(async () => undefined) },
       loanContract: {
         update: jest.fn(async ({ data }: any) => ({ ...contract, ...data, status: LoanContractStatus.APPROVED })),
+        updateMany: jest.fn(async () => ({ count: 1 })),
       },
       customer: {
         findUnique: jest.fn(async () => customer),
@@ -174,6 +182,23 @@ describe('CustomersService contract approval', () => {
       }],
       nextCursor: null,
     });
+
+  });
+
+  it('audits a customer status change with the customer branch for manager notification routing', async () => {
+    await service.changeStatus(actor, customer.id, {
+      status: 'CONTACTED',
+      reason: 'Đã liên hệ khách hàng',
+    });
+
+    expect(audit.write).toHaveBeenCalledWith(tx, expect.objectContaining({
+      actor,
+      action: 'customer.status.changed',
+      targetType: 'customer',
+      targetId: customer.id,
+      branchId: customer.branchId,
+      reason: 'Đã liên hệ khách hàng',
+    }));
   });
 
   it('paginates customer status history without dropping older entries', async () => {
@@ -380,6 +405,54 @@ describe('CustomersService contract approval', () => {
     });
   });
 
+  it('lets a branch manager complete an approved contract and audits the required reason', async () => {
+    contract.status = LoanContractStatus.APPROVED;
+
+    await expect(service.completeContract(actor, contract.id, 'Đã đối chiếu hồ sơ và xác nhận hoàn tất')).resolves.toMatchObject({
+      status: LoanContractStatus.COMPLETED,
+      completedAt: expect.any(Date),
+    });
+    expect(tx.loanContract.updateMany).toHaveBeenCalledWith({
+      where: { id: contract.id, status: LoanContractStatus.APPROVED },
+      data: { status: LoanContractStatus.COMPLETED, completedAt: expect.any(Date) },
+    });
+    expect(tx.loanContractStatusHistory.create).toHaveBeenCalledWith({
+      data: {
+        contractId: contract.id,
+        fromStatus: LoanContractStatus.APPROVED,
+        toStatus: LoanContractStatus.COMPLETED,
+        reason: 'Đã đối chiếu hồ sơ và xác nhận hoàn tất',
+        changedById: actor.id,
+      },
+    });
+    expect(audit.write).toHaveBeenCalledWith(tx, expect.objectContaining({
+      action: 'loan_contract.completed',
+      reason: 'Đã đối chiếu hồ sơ và xác nhận hoàn tất',
+      beforeState: { status: LoanContractStatus.APPROVED },
+      afterState: expect.objectContaining({ status: LoanContractStatus.COMPLETED }),
+    }));
+  });
+
+  it('accepts legacy customer-confirmation pending contracts for staff completion', async () => {
+    contract.status = LoanContractStatus.AWAITING_CUSTOMER_CONFIRMATION;
+
+    await expect(service.completeContract(actor, contract.id, 'Đã xác nhận hồ sơ')).resolves.toMatchObject({
+      status: LoanContractStatus.COMPLETED,
+    });
+    expect(tx.loanContract.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: contract.id, status: LoanContractStatus.AWAITING_CUSTOMER_CONFIRMATION },
+    }));
+  });
+
+  it('does not complete contracts that have not been approved', async () => {
+    contract.status = LoanContractStatus.PENDING_REVIEW;
+
+    await expect(service.completeContract(actor, contract.id, 'Đã xác nhận hồ sơ')).rejects.toMatchObject({
+      response: { code: 'CONTRACT_NOT_READY_FOR_COMPLETION' },
+    });
+    expect(tx.loanContract.updateMany).not.toHaveBeenCalled();
+  });
+
   it('exposes self-review in the contract list only to global reviewers', async () => {
     contract.createdById = actor.id;
     prisma.loanContract.findMany.mockImplementation(async () => [{
@@ -394,6 +467,24 @@ describe('CustomersService contract approval', () => {
     access.hasPermission.mockResolvedValue(true);
     const globalResult = await service.listLoanContracts(actor, { pageSize: 10 });
     expect(globalResult.items[0]).toHaveProperty('canReview', true);
+  });
+
+  it('exposes contract completion only to branch managers with the status permission', async () => {
+    contract.status = LoanContractStatus.APPROVED;
+    prisma.loanContract.findMany.mockImplementation(async () => [{
+      ...contract,
+      branch: { name: 'North Branch' },
+      customer: { id: contract.customerId, fullName: 'Customer', assignments: [] },
+    }]);
+    access.hasPermission.mockImplementation(async (_userId: string, permission: string, scope: AccessScope) =>
+      permission === 'loan-contracts.status.manage' && scope === AccessScope.BRANCH);
+
+    const result = await service.listLoanContracts(actor, { pageSize: 10 });
+    expect(result.items[0]).toHaveProperty('canComplete', true);
+
+    access.isBranchManager.mockResolvedValue(false);
+    const nonManagerResult = await service.listLoanContracts(actor, { pageSize: 10 });
+    expect(nonManagerResult.items[0]).toHaveProperty('canComplete', false);
   });
 
   it('searches contracts by contract number, customer name, CCCD, and normalized phone', async () => {
@@ -411,7 +502,21 @@ describe('CustomersService contract approval', () => {
     }));
   });
 
-  it('limits unapproved customer product details and includes approved source and description', async () => {
+  it('filters contracts by exact ID for notification deep links', async () => {
+    prisma.loanContract.findMany.mockImplementation(async () => [{
+      ...contract,
+      branch: { name: 'North Branch' },
+      customer: { id: contract.customerId, fullName: 'Customer', assignments: [] },
+    }]);
+
+    await service.listLoanContracts(actor, { pageSize: 10, contractId: contract.id });
+
+    expect(prisma.loanContract.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: contract.id },
+    }));
+  });
+
+  it('includes the full product snapshot in staff contract results', async () => {
     prisma.loanContract.findMany.mockImplementation(async () => [{
       ...contract,
       approvedAt: null,
@@ -445,11 +550,9 @@ describe('CustomersService contract approval', () => {
       description: 'Snapshot description',
     });
 
-    const customerResult = await service.listLoanContracts({ id: contract.customerId, type: 'CUSTOMER' }, { pageSize: 10 });
-    const customerItem = customerResult.items[0];
-    expect(customerItem && 'loanProduct' in customerItem ? customerItem.loanProduct : null).toEqual({
-      name: 'Short-term support',
-      annualInterestRate: '12.0000',
+    expect(staffItem && 'loanProduct' in staffItem ? staffItem.loanProduct : null).toMatchObject({
+      source: 'Test source',
+      description: 'Snapshot description',
       minTermMonths: 6,
       maxTermMonths: 24,
     });
@@ -474,50 +577,14 @@ describe('CustomersService contract approval', () => {
       branch: { name: 'North Branch' },
       customer: { id: contract.customerId, fullName: 'Customer', assignments: [] },
     }]);
-    const approvedResult = await service.listLoanContracts({ id: contract.customerId, type: 'CUSTOMER' }, { pageSize: 10 });
+    const approvedResult = await service.listLoanContracts(actor, { pageSize: 10 });
     const approvedItem = approvedResult.items[0];
-    expect(approvedItem && 'loanProduct' in approvedItem ? approvedItem.loanProduct : null).toEqual({
+    expect(approvedItem && 'loanProduct' in approvedItem ? approvedItem.loanProduct : null).toMatchObject({
+      code: 'LP-1',
       name: 'Short-term support',
-      annualInterestRate: '12.0000',
-      minTermMonths: 6,
-      maxTermMonths: 24,
       source: 'Test source',
       description: 'Snapshot description',
     });
-  });
-
-  it('returns only the approved loan-product allowlist to customers', async () => {
-    prisma.loanProduct.findMany.mockImplementation(async () => [{
-      id: 'product-id',
-      branchId: null,
-      branch: null,
-      code: 'LP-1',
-      name: 'Short-term support',
-      loanType: 'Gói hỗ trợ ngắn hạn',
-      source: 'Test source',
-      description: 'Public description',
-      sourceUrl: 'https://example.invalid/internal',
-      thumbnailUrl: 'https://example.invalid/image',
-      minTermMonths: 6,
-      maxTermMonths: 24,
-      minAmount: { toFixed: () => '1000000.00' },
-      maxAmount: { toFixed: () => '5000000.00' },
-      annualInterestRate: { toFixed: () => '12.0000' },
-      status: 'ACTIVE',
-      currentFormulaVersion: 3,
-      createdAt: new Date('2026-01-01T00:00:00.000Z'),
-      updatedAt: new Date('2026-01-02T00:00:00.000Z'),
-    }]);
-
-    await expect(service.listLoanProducts({ id: customer.id, type: 'CUSTOMER' }, {})).resolves.toEqual([{
-      id: 'product-id',
-      name: 'Short-term support',
-      annualInterestRate: '12.0000',
-      minTermMonths: 6,
-      maxTermMonths: 24,
-      source: 'Test source',
-      description: 'Public description',
-    }]);
   });
 
   it('lets an adviser manage documents and read history for an assigned customer', async () => {

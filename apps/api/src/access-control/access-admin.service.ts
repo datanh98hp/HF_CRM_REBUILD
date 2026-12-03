@@ -139,7 +139,7 @@ export class AccessAdminService {
     if (!branch) throw new NotFoundException({ code: 'BRANCH_NOT_FOUND' });
     if (!user || user.status !== 'ACTIVE') throw new NotFoundException({ code: 'ACTIVE_MANAGER_NOT_FOUND' });
     if (!managerRole) throw new NotFoundException({ code: 'MANAGE_ROLE_NOT_FOUND' });
-    if (user.roleGrants.some((grant) => grant.role.key === 'OPERATOR' || grant.role.key === 'CUSTOMER')) {
+    if (user.roleGrants.some((grant) => grant.role.key === 'OPERATOR')) {
       throw new ForbiddenException({ code: 'INELIGIBLE_BRANCH_MANAGER' });
     }
     if (branch.managerUserId === managerUserId) return { branchId, manager: user };
@@ -347,7 +347,6 @@ export class AccessAdminService {
       include: { permissions: true },
     });
     if (!role) throw new NotFoundException({ code: 'ROLE_NOT_FOUND' });
-    if (role.key === 'CUSTOMER') throw new ForbiddenException({ code: 'CUSTOMER_IS_NOT_A_STAFF_ACCOUNT' });
     const managerBranches = await this.prisma.branch.findMany({ where: { managerUserId: actor.id }, select: { id: true } });
     if (managerBranches.length && !(await this.access.hasPermission(actor.id, 'users.manage', AccessScope.ALL))) {
       if (!branchId || !managerBranches.some(({ id }) => id === branchId)) throw new ForbiddenException({ code: 'BRANCH_MANAGER_WRITE_DIRECT_BRANCH_ONLY' });
@@ -410,7 +409,6 @@ export class AccessAdminService {
     ]);
     if (!target || target.status !== 'ACTIVE' || target.deletedAt) throw new NotFoundException({ code: 'ACTIVE_USER_NOT_FOUND' });
     if (!role) throw new NotFoundException({ code: 'ROLE_NOT_FOUND' });
-    if (role.key === 'CUSTOMER') throw new ForbiddenException({ code: 'CUSTOMER_IS_NOT_A_STAFF_ACCOUNT' });
     if (role.key === 'MANAGE') throw new ForbiddenException({ code: 'MANAGE_ASSIGNMENT_REQUIRES_BRANCH_MANAGER_ENDPOINT' });
     const managerBranches = await this.prisma.branch.findMany({ where: { managerUserId: actor.id }, select: { id: true } });
     if (managerBranches.length && !(await this.access.hasPermission(actor.id, 'roles.manage', AccessScope.ALL))) {

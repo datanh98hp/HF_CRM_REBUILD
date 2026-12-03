@@ -5,7 +5,7 @@ import { CurrentActor } from '../common/actor-context.js';
 import type { ActorContext, ActorRequest } from '../common/actor-context.js';
 import { RuntimeConfigService } from '../runtime-config/runtime-config.service.js';
 import { AuthService } from './auth.service.js';
-import { ChangePasswordDto, LoginDto, MockCustomerTokenDto } from './auth.dto.js';
+import { ChangePasswordDto, LoginDto } from './auth.dto.js';
 
 interface CookieResponse {
   setHeader(name: string, value: string): void;
@@ -88,12 +88,6 @@ export class AuthController {
       await this.auth.refresh(credentials.sessionId, credentials.token, request),
       response,
     );
-  }
-
-  @Public()
-  @Post('dev/customer-token')
-  mockCustomerToken(@Body() dto: MockCustomerTokenDto) {
-    return this.auth.mockCustomerToken(dto.customerId);
   }
 
   @Authenticated()

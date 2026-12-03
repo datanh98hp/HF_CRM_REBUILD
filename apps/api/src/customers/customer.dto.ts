@@ -362,13 +362,8 @@ export class ExternalLoanContractDto {
 }
 
 export class ContractStatusReasonDto {
-  @IsString() @Length(2, 1000)
+  @IsString() @Length(2, 1000) @Matches(/\S/)
   reason!: string;
-}
-
-export class ConfirmContractOtpDto {
-  @IsString() @Matches(/^\d{6}$/)
-  code!: string;
 }
 
 export class CreateLoanContractDisbursementDto {
@@ -380,6 +375,8 @@ export class CreateLoanContractDisbursementDto {
 }
 
 export class ContractListQueryDto {
+  @IsOptional() @IsUUID()
+  contractId?: string;
   @IsOptional() @IsUUID()
   customerId?: string;
   @IsOptional() @IsUUID()

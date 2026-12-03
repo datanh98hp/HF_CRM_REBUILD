@@ -31,14 +31,7 @@ export class JwtAuthGuard implements CanActivate {
     if (!token) throw new UnauthorizedException();
 
     const payload = this.tokens.verify(token);
-    if (payload.actorType === 'CUSTOMER') {
-      if (
-        !payload.mockCustomer ||
-        this.config.value.nodeEnv === 'production'
-      ) throw new UnauthorizedException();
-      request.actor = { id: payload.sub, type: 'CUSTOMER', isMock: true };
-      return true;
-    }
+    if (payload.actorType !== 'STAFF') throw new UnauthorizedException();
 
     if (!payload.sid) throw new UnauthorizedException();
     const session = await this.prisma.authSession.findFirst({

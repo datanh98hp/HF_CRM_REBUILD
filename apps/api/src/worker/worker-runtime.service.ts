@@ -3,6 +3,7 @@ import { Job, UnrecoverableError, Worker } from 'bullmq';
 import { BACKGROUND_QUEUE_NAME } from '../background-queue/background-queue.constants.js';
 import { redisConnectionOptions } from '../background-queue/redis-connection.js';
 import { CustomerImportWorkerService } from '../customer-imports/customer-import-worker.service.js';
+import { TaskEvidenceRetentionService } from '../plans/task-evidence-retention.service.js';
 import { RuntimeConfigService } from '../runtime-config/runtime-config.service.js';
 
 @Injectable()
@@ -10,10 +11,12 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WorkerRuntimeService.name);
   private worker: Worker | undefined;
   private failureDetailsCleanupTimer: NodeJS.Timeout | undefined;
+  private taskEvidenceCleanupTimer: NodeJS.Timeout | undefined;
 
   constructor(
     private readonly config: RuntimeConfigService,
     private readonly customerImports: CustomerImportWorkerService,
+    private readonly taskEvidenceRetention: TaskEvidenceRetentionService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -39,14 +42,20 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
 
     await this.worker.waitUntilReady();
     await this.cleanupExpiredFailureDetails();
+    await this.cleanupExpiredTaskEvidence();
     this.failureDetailsCleanupTimer = setInterval(() => {
       void this.cleanupExpiredFailureDetails();
     }, 60 * 60 * 1_000);
     this.failureDetailsCleanupTimer.unref();
+    this.taskEvidenceCleanupTimer = setInterval(() => {
+      void this.cleanupExpiredTaskEvidence();
+    }, 60 * 60 * 1_000);
+    this.taskEvidenceCleanupTimer.unref();
   }
 
   async onModuleDestroy(): Promise<void> {
     if (this.failureDetailsCleanupTimer) clearInterval(this.failureDetailsCleanupTimer);
+    if (this.taskEvidenceCleanupTimer) clearInterval(this.taskEvidenceCleanupTimer);
     await this.worker?.close();
   }
 
@@ -71,6 +80,20 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
     } catch (error) {
       this.logger.error(
         'Failed to purge expired customer import row details',
+        error instanceof Error ? error.name : 'UnknownError',
+      );
+    }
+  }
+
+  private async cleanupExpiredTaskEvidence(): Promise<void> {
+    try {
+      const deletedFiles = await this.taskEvidenceRetention.cleanupExpiredFiles();
+      if (deletedFiles) {
+        this.logger.log(`Purged expired task evidence files (files=${deletedFiles})`);
+      }
+    } catch (error) {
+      this.logger.error(
+        'Failed to purge expired task evidence files',
         error instanceof Error ? error.name : 'UnknownError',
       );
     }

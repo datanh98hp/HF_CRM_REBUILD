@@ -39,6 +39,18 @@ const API_ERROR_MESSAGES: Record<string, string> = {
   TASK_RESULT_OUTSIDE_PLAN_PERIOD: 'Ngày thực hiện phải nằm trong kỳ của kế hoạch.',
   TASK_RESULT_UNIT_MISMATCH: 'Đơn vị kết quả không khớp với chỉ tiêu.',
   TASK_EVIDENCE_FILE_UNAVAILABLE: 'Tệp minh chứng không sẵn sàng, đã hết hạn hoặc không thuộc phạm vi của công việc.',
+  TASK_EVIDENCE_FILE_COUNT_INVALID: 'Chỉ được nộp tối đa 5 tệp minh chứng.',
+  TASK_EVIDENCE_FILE_SIZE_INVALID: 'Mỗi tệp minh chứng phải lớn hơn 0 và không vượt quá 10 MB.',
+  TASK_EVIDENCE_FILE_TYPE_INVALID: 'Chỉ chấp nhận tệp PDF, JPG/JPEG hoặc PNG đúng định dạng.',
+  TASK_EVIDENCE_FILE_CONTENT_INVALID: 'Nội dung tệp không khớp với định dạng đã chọn.',
+  TASK_EVIDENCE_TOTAL_SIZE_INVALID: 'Tổng dung lượng tệp minh chứng không được vượt quá 25 MB.',
+  TASK_EVIDENCE_RETENTION_EXPIRED: 'Đã quá thời hạn lưu minh chứng của kỳ kế hoạch này.',
+  TASK_EVIDENCE_FILE_NOT_FOUND: 'Không tìm thấy tệp minh chứng hoặc tệp đã hết hạn lưu trữ.',
+  TASK_EVIDENCE_ADMIN_REQUIRED: 'Chỉ quản trị viên toàn hệ thống mới có thể xóa tệp minh chứng.',
+  TASK_EVIDENCE_DELETE_FAILED: 'Không thể xóa tệp minh chứng khỏi bộ lưu trữ. Tệp đã bị khóa truy cập; hãy thử lại.',
+  FILE_SCANNER_UNAVAILABLE: 'Bộ quét bảo mật hiện không khả dụng. Vui lòng thử lại sau.',
+  FILE_MALWARE_DETECTED: 'Tệp bị từ chối vì không vượt qua kiểm tra bảo mật.',
+  TASK_EVIDENCE_CLEANUP_FAILED: 'Không thể hoàn tất việc lưu minh chứng. Vui lòng liên hệ quản trị hệ thống.',
   TASK_ALREADY_COMPLETED: 'Công việc đã hoàn thành và không thể nộp thêm kết quả.',
   TASK_RESULT_AWAITING_VERIFICATION: 'Kết quả đang chờ xác minh; chưa thể nộp revision tiếp theo.',
   TASK_RESULT_CONCURRENT_SUBMISSION: 'Có kết quả mới vừa được nộp. Hãy tải lại công việc trước khi tiếp tục.',
@@ -89,7 +101,7 @@ function isLocalHostname(hostname: string) {
     || (first === 169 && second === 254);
 }
 
-function apiBaseUrl() {
+export function apiBaseUrl() {
   const configured = new URL(API_BASE_URL);
   if (typeof window !== 'undefined' && isLocalHostname(configured.hostname) && isLocalHostname(window.location.hostname)) {
     configured.hostname = window.location.hostname;
@@ -177,7 +189,7 @@ export async function downloadFile(path: string, accessToken?: string): Promise<
     const payload = await response.json().catch(() => null) as { code?: string; message?: string | string[] } | null;
     const codeMessage = payload?.code ? API_ERROR_MESSAGES[payload.code] : undefined;
     const message = Array.isArray(payload?.message) ? payload.message.join('. ') : payload?.message;
-    throw new Error(codeMessage || message || 'Không thể tải tài liệu hợp đồng.');
+    throw new Error(codeMessage || message || 'Không thể tải tệp.');
   }
   const blob = await response.blob();
   const contentType = response.headers.get('content-type')?.toLowerCase() ?? '';

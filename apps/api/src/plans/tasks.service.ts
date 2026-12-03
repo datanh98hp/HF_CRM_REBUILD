@@ -3,6 +3,8 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  InternalServerErrorException,
+  Logger,
   NotFoundException,
 } from '@nestjs/common';
 import {
@@ -14,16 +16,92 @@ import {
   TaskStatus,
   TaskVerificationStatus,
 } from '../generated/prisma/client.js';
+import { createHash, randomUUID } from 'node:crypto';
+import { basename, extname } from 'node:path';
 import { AccessControlService } from '../access-control/access-control.service.js';
 import { ActorContext, ActorRequest } from '../common/actor-context.js';
 import { AuditService } from '../audit/audit.service.js';
 import { PrismaService } from '../database/prisma.service.js';
+import {
+  TASK_EVIDENCE_MAX_FILE_BYTES,
+  TASK_EVIDENCE_MAX_FILE_COUNT,
+  TASK_EVIDENCE_MAX_TOTAL_BYTES,
+  TASK_EVIDENCE_RETENTION_DAYS,
+} from './task-evidence.constants.js';
+import { TaskEvidenceStorageService } from './task-evidence-storage.service.js';
 import { CreateTaskDto, KpiQueryDto, SubmitTaskResultDto, VerifyTaskResultDto } from './tasks.dto.js';
 import { KpiPeriodType } from './plans.dto.js';
+
+export type TaskEvidenceUploadFile = {
+  originalname: string;
+  mimetype: string;
+  size: number;
+  buffer: Buffer;
+};
+
+type PreparedTaskEvidenceFile = {
+  originalName: string;
+  extension: string;
+  mimeType: string;
+  sizeBytes: number;
+  buffer: Buffer;
+};
+
+const TASK_EVIDENCE_MIME_TYPES: Record<string, string> = {
+  '.jpeg': 'image/jpeg',
+  '.jpg': 'image/jpeg',
+  '.pdf': 'application/pdf',
+  '.png': 'image/png',
+};
 
 function requestId(request?: ActorRequest): string | null {
   const value = request?.headers['x-request-id'];
   return Array.isArray(value) ? value[0] ?? null : value ?? null;
+}
+
+function prepareTaskEvidenceFiles(files: TaskEvidenceUploadFile[]): PreparedTaskEvidenceFile[] {
+  if (files.length > TASK_EVIDENCE_MAX_FILE_COUNT) {
+    throw new BadRequestException({ code: 'TASK_EVIDENCE_FILE_COUNT_INVALID' });
+  }
+
+  const prepared = files.map((file) => {
+    if (!Buffer.isBuffer(file.buffer) || file.buffer.length === 0 ||
+      file.size !== file.buffer.length || file.size > TASK_EVIDENCE_MAX_FILE_BYTES) {
+      throw new BadRequestException({ code: 'TASK_EVIDENCE_FILE_SIZE_INVALID' });
+    }
+
+    const originalName = basename(file.originalname.replace(/\\/g, '/'))
+      .replace(/[\u0000-\u001f\u007f]/g, '')
+      .trim();
+    const extension = extname(originalName).toLowerCase();
+    const mimeType = TASK_EVIDENCE_MIME_TYPES[extension];
+    if (!originalName || originalName.length > 255 || !mimeType ||
+      (file.mimetype && file.mimetype !== 'application/octet-stream' && file.mimetype !== mimeType)) {
+      throw new BadRequestException({ code: 'TASK_EVIDENCE_FILE_TYPE_INVALID' });
+    }
+
+    const signatureIsValid = extension === '.pdf'
+      ? file.buffer.subarray(0, 5).toString('ascii') === '%PDF-'
+      : extension === '.png'
+        ? file.buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))
+        : file.buffer[0] === 0xff && file.buffer[1] === 0xd8 && file.buffer[2] === 0xff;
+    if (!signatureIsValid) {
+      throw new BadRequestException({ code: 'TASK_EVIDENCE_FILE_CONTENT_INVALID' });
+    }
+
+    return {
+      originalName,
+      extension,
+      mimeType,
+      sizeBytes: file.size,
+      buffer: file.buffer,
+    };
+  });
+
+  if (prepared.reduce((total, file) => total + file.sizeBytes, 0) > TASK_EVIDENCE_MAX_TOTAL_BYTES) {
+    throw new BadRequestException({ code: 'TASK_EVIDENCE_TOTAL_SIZE_INVALID' });
+  }
+  return prepared;
 }
 
 const taskInclude = {
@@ -42,6 +120,7 @@ const taskInclude = {
             include: { verifier: { select: { id: true, username: true, displayName: true } } },
           },
           evidenceFiles: {
+            where: { file: { is: { deletedAt: null } } },
             orderBy: { createdAt: 'asc' as const },
             include: {
               file: {
@@ -67,6 +146,7 @@ const taskInclude = {
 
 const resultEvidenceInclude = {
   evidenceFiles: {
+    where: { file: { is: { deletedAt: null } } },
     orderBy: { createdAt: 'asc' as const },
     include: {
       file: {
@@ -146,6 +226,12 @@ function planPeriodEndExclusive(periodEnd: Date): Date {
   ));
 }
 
+function taskEvidenceExpiresAt(periodEnd: Date): Date {
+  const expiresAt = planPeriodEndExclusive(periodEnd);
+  expiresAt.setUTCDate(expiresAt.getUTCDate() + TASK_EVIDENCE_RETENTION_DAYS);
+  return expiresAt;
+}
+
 function kpiPeriodBounds(
   query: KpiQueryDto,
   planStart: Date,
@@ -177,18 +263,23 @@ function kpiPeriodBounds(
   }
   const start = new Date(Date.UTC(year, firstMonth - 1, 1) - KPI_TIME_ZONE_OFFSET_MS);
   const end = new Date(Date.UTC(year, firstMonth - 1 + monthCount, 1) - KPI_TIME_ZONE_OFFSET_MS);
+  const periodStart = start > planStart ? start : planStart;
+  const periodEnd = end < planEndExclusive ? end : planEndExclusive;
   return {
-    start: start > planStart ? start : planStart,
-    end: end < planEndExclusive ? end : planEndExclusive,
+    start: periodStart,
+    end: periodEnd > periodStart ? periodEnd : periodStart,
   };
 }
 
 @Injectable()
 export class TasksService {
+  private readonly logger = new Logger(TasksService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly access: AccessControlService,
     private readonly audit: AuditService,
+    private readonly evidenceStorage: TaskEvidenceStorageService,
   ) {}
 
   async list(actor: ActorContext, planId: string) {
@@ -317,7 +408,6 @@ export class TasksService {
         roleGrants: {
           some: {
             branchId: dto.branchId,
-            role: { key: { not: 'CUSTOMER' } },
           },
         },
       },
@@ -379,8 +469,10 @@ export class TasksService {
     assignmentId: string,
     dto: SubmitTaskResultDto,
     request?: ActorRequest,
+    evidenceUploads: TaskEvidenceUploadFile[] = [],
   ) {
     this.assertStaff(actor);
+    const preparedEvidence = prepareTaskEvidenceFiles(evidenceUploads);
     const assignment = await this.prisma.taskAssignment.findUnique({
       where: { id: assignmentId },
       include: {
@@ -457,7 +549,33 @@ export class TasksService {
       }
     }
 
+    const expiresAt = taskEvidenceExpiresAt(task.plan.periodEnd);
+    if (preparedEvidence.length > 0 && expiresAt <= new Date()) {
+      throw new BadRequestException({ code: 'TASK_EVIDENCE_RETENTION_EXPIRED' });
+    }
+
+    const uploadedEvidence: Array<PreparedTaskEvidenceFile & {
+      id: string;
+      storageKey: string;
+      sha256: string;
+    }> = [];
     try {
+      for (const file of preparedEvidence) {
+        const id = randomUUID();
+        const storageKey = `${id}${file.extension}`;
+        uploadedEvidence.push({
+          ...file,
+          id,
+          storageKey,
+          sha256: createHash('sha256').update(file.buffer).digest('hex'),
+        });
+        await this.evidenceStorage.put(storageKey, file.buffer, file.mimeType);
+      }
+
+      if (uploadedEvidence.length > 0 && expiresAt <= new Date()) {
+        throw new BadRequestException({ code: 'TASK_EVIDENCE_RETENTION_EXPIRED' });
+      }
+
       const result = await this.prisma.$transaction(async (tx) => {
         const created = await tx.taskResult.create({
           data: {
@@ -469,12 +587,32 @@ export class TasksService {
             reportedUnit: dto.reportedUnit.trim(),
             narrative: dto.narrative.trim(),
             occurredAt,
-            ...(evidenceFileIds.length > 0 ? {
+            ...(evidenceFileIds.length > 0 || uploadedEvidence.length > 0 ? {
               evidenceFiles: {
-                create: evidenceFileIds.map((fileId) => ({
-                  file: { connect: { id: fileId } },
-                  linkedBy: { connect: { id: actor.id } },
-                })),
+                create: [
+                  ...evidenceFileIds.map((fileId) => ({
+                    file: { connect: { id: fileId } },
+                    linkedBy: { connect: { id: actor.id } },
+                  })),
+                  ...uploadedEvidence.map((file) => ({
+                    file: {
+                      create: {
+                        id: file.id,
+                        objectKey: file.storageKey,
+                        originalName: file.originalName,
+                        mimeType: file.mimeType,
+                        sizeBytes: file.sizeBytes,
+                        sha256: file.sha256,
+                        scanStatus: FileScanStatus.AVAILABLE,
+                        scannedAt: new Date(),
+                        expiresAt,
+                        branch: { connect: { id: task.branchId } },
+                        uploadedBy: { connect: { id: actor.id } },
+                      },
+                    },
+                    linkedBy: { connect: { id: actor.id } },
+                  })),
+                ],
               },
             } : {}),
           },
@@ -501,7 +639,7 @@ export class TasksService {
             reportedValue: dto.reportedValue,
             reportedUnit: dto.reportedUnit.trim(),
             occurredAt: occurredAt.toISOString(),
-            evidenceFileIds,
+            evidenceFileIds: [...evidenceFileIds, ...uploadedEvidence.map((file) => file.id)],
           },
           requestId: requestId(request),
         });
@@ -513,11 +651,169 @@ export class TasksService {
         verificationStatus: TaskVerificationStatus.PENDING_VERIFICATION,
       };
     } catch (error) {
+      const cleanupErrors: unknown[] = [];
+      for (const file of uploadedEvidence) {
+        try {
+          await this.evidenceStorage.remove(file.storageKey);
+        } catch (cleanupError) {
+          cleanupErrors.push(cleanupError);
+        }
+      }
+      if (cleanupErrors.length > 0) {
+        this.logger.error(
+          `Failed to clean up ${cleanupErrors.length} task evidence upload(s) after submission failure`,
+        );
+        throw new InternalServerErrorException({ code: 'TASK_EVIDENCE_CLEANUP_FAILED' });
+      }
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException({ code: 'TASK_RESULT_CONCURRENT_SUBMISSION' });
       }
       throw error;
     }
+  }
+
+  async downloadEvidence(actor: ActorContext, resultId: string, fileId: string) {
+    this.assertStaff(actor);
+    const evidence = await this.prisma.taskResultEvidence.findFirst({
+      where: { resultId, fileId },
+      include: {
+        result: {
+          select: {
+            assignment: { select: { assigneeId: true } },
+            task: {
+              select: {
+                branchId: true,
+                plan: { select: { deletedAt: true } },
+              },
+            },
+          },
+        },
+        file: {
+          select: {
+            objectKey: true,
+            originalName: true,
+            mimeType: true,
+            scanStatus: true,
+            expiresAt: true,
+            legalHold: true,
+            deletedAt: true,
+          },
+        },
+      },
+    });
+    if (!evidence || evidence.result.task.plan.deletedAt) {
+      throw new NotFoundException({ code: 'TASK_EVIDENCE_FILE_NOT_FOUND' });
+    }
+
+    await this.access.assertResourceAccess(actor.id, 'tasks.read', undefined, {
+      assigneeId: evidence.result.assignment.assigneeId,
+      branchId: evidence.result.task.branchId,
+    });
+
+    const file = evidence.file;
+    if (file.scanStatus !== FileScanStatus.AVAILABLE || file.deletedAt ||
+      (!file.legalHold && file.expiresAt !== null && file.expiresAt <= new Date())) {
+      throw new NotFoundException({ code: 'TASK_EVIDENCE_FILE_NOT_FOUND' });
+    }
+
+    return {
+      content: await this.evidenceStorage.read(file.objectKey),
+      originalName: file.originalName,
+      mimeType: file.mimeType,
+    };
+  }
+
+  async deleteEvidence(actor: ActorContext, resultId: string, fileId: string, request?: ActorRequest) {
+    this.assertStaff(actor);
+    const adminGrant = await this.prisma.userRoleGrant.findFirst({
+      where: { userId: actor.id, branchId: null, role: { key: 'ADMIN' } },
+      select: { id: true },
+    });
+    if (!adminGrant) {
+      throw new ForbiddenException({ code: 'TASK_EVIDENCE_ADMIN_REQUIRED' });
+    }
+
+    const evidence = await this.prisma.taskResultEvidence.findFirst({
+      where: { resultId, fileId },
+      include: {
+        result: {
+          select: {
+            task: {
+              select: {
+                branchId: true,
+                plan: { select: { deletedAt: true } },
+              },
+            },
+          },
+        },
+        file: {
+          select: {
+            objectKey: true,
+            scanStatus: true,
+            deletedAt: true,
+            legalHold: true,
+            expiresAt: true,
+          },
+        },
+      },
+    });
+    if (!evidence || evidence.result.task.plan.deletedAt) {
+      throw new NotFoundException({ code: 'TASK_EVIDENCE_FILE_NOT_FOUND' });
+    }
+
+    const file = evidence.file;
+    if (file.deletedAt) return { deleted: true };
+    if (file.scanStatus !== FileScanStatus.AVAILABLE && file.scanStatus !== FileScanStatus.DELETED) {
+      throw new NotFoundException({ code: 'TASK_EVIDENCE_FILE_NOT_FOUND' });
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      const marked = await tx.fileAsset.updateMany({
+        where: {
+          id: fileId,
+          deletedAt: null,
+          scanStatus: { in: [FileScanStatus.AVAILABLE, FileScanStatus.DELETED] },
+        },
+        data: { scanStatus: FileScanStatus.DELETED },
+      });
+      if (marked.count === 0) {
+        throw new NotFoundException({ code: 'TASK_EVIDENCE_FILE_NOT_FOUND' });
+      }
+
+      await this.audit.write(tx, {
+        actor,
+        action: 'task.result.evidence.deleted',
+        targetType: 'task-evidence-file',
+        targetId: fileId,
+        branchId: evidence.result.task.branchId,
+        beforeState: {
+          scanStatus: file.scanStatus,
+          legalHold: file.legalHold,
+          expiresAt: file.expiresAt?.toISOString() ?? null,
+        },
+        afterState: {
+          scanStatus: FileScanStatus.DELETED,
+          storageRemovalPending: true,
+        },
+        requestId: requestId(request),
+      });
+    });
+
+    try {
+      await this.evidenceStorage.remove(file.objectKey);
+      await this.prisma.fileAsset.updateMany({
+        where: { id: fileId, scanStatus: FileScanStatus.DELETED, deletedAt: null },
+        data: { deletedAt: new Date() },
+      });
+    } catch (error) {
+      this.logger.error(
+        `Failed to remove task evidence file (fileId=${fileId})`,
+        error instanceof Error ? error.name : 'UnknownError',
+      );
+      throw new InternalServerErrorException({ code: 'TASK_EVIDENCE_DELETE_FAILED' });
+    }
+
+    return { deleted: true };
   }
 
   async verifyResult(

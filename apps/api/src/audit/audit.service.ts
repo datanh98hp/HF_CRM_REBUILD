@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { Prisma } from '../generated/prisma/client.js';
 import { ActorContext } from '../common/actor-context.js';
+import { NotificationsService } from '../notifications/notifications.service.js';
 
 export interface AuditInput {
   actor: ActorContext | null;
@@ -16,8 +17,10 @@ export interface AuditInput {
 
 @Injectable()
 export class AuditService {
-  write(tx: Prisma.TransactionClient, input: AuditInput) {
-    return tx.auditEvent.create({
+  constructor(private readonly notifications: NotificationsService) {}
+
+  async write(tx: Prisma.TransactionClient, input: AuditInput) {
+    const auditEvent = await tx.auditEvent.create({
       data: {
         actorId: input.actor?.type === 'STAFF' ? input.actor.id : null,
         action: input.action,
@@ -30,5 +33,7 @@ export class AuditService {
         requestId: input.requestId ?? null,
       },
     });
+    await this.notifications.publishFromAudit(tx, input);
+    return auditEvent;
   }
 }

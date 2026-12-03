@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { Check, Pencil, Plus, RotateCw, Send, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -158,6 +159,7 @@ export function PlansPage() {
     ),
   );
   const canReadBranches = can("branches.read");
+  const canManageBranches = can("branches.manage");
   const accessToken = session?.accessToken;
   const [plans, setPlans] = useState<Plan[]>([]);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
@@ -725,7 +727,17 @@ export function PlansPage() {
               !branchesError &&
               activeBranches.length === 0 && (
                 <p className="pt-1 text-sm text-amber-800" role="status">
-                  Chưa có chi nhánh đang hoạt động trong phạm vi được cấp.
+                  {branches.length === 0
+                    ? "Chưa có chi nhánh trong phạm vi được cấp."
+                    : "Các chi nhánh trong phạm vi được cấp đều đang ngừng hoạt động."}{" "}
+                  <Link
+                    href="/branches"
+                    className="font-medium text-primary underline-offset-4 hover:underline"
+                  >
+                    {canManageBranches
+                      ? "Mở Quản lý chi nhánh"
+                      : "Xem danh sách chi nhánh"}
+                  </Link>
                 </p>
               )}
             {branchesError && (

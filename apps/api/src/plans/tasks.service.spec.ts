@@ -73,6 +73,7 @@ describe('TasksService', () => {
   let prisma: any;
   let access: any;
   let audit: any;
+  let evidenceStorage: any;
   let tx: any;
   let service: TasksService;
 
@@ -123,6 +124,9 @@ describe('TasksService', () => {
           verifier: { id: actor.id, username: 'reviewer', displayName: 'Reviewer' },
         })),
       },
+      fileAsset: {
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
     };
     prisma = {
       plan: { findFirst: jest.fn(async () => plan()) },
@@ -137,8 +141,12 @@ describe('TasksService', () => {
         findFirst: jest.fn(async () => assignment()),
       },
       taskResult: { findUnique: jest.fn(async () => null) },
+      taskResultEvidence: { findFirst: jest.fn(async () => null) },
       userRoleGrant: { findFirst: jest.fn(async () => null) },
-      fileAsset: { findMany: jest.fn(async () => []) },
+      fileAsset: {
+        findMany: jest.fn(async () => []),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
       user: {
         findFirst: jest.fn(async () => ({ id: actor.id })),
         findMany: jest.fn(async ({ where }: any) => where.id.in.map((id: string) => ({ id }))),
@@ -152,7 +160,12 @@ describe('TasksService', () => {
       hasPermission: jest.fn(async () => true),
     };
     audit = { write: jest.fn(async () => undefined) };
-    service = new TasksService(prisma, access, audit);
+    evidenceStorage = {
+      put: jest.fn(async () => undefined),
+      read: jest.fn(),
+      remove: jest.fn(async () => undefined),
+    };
+    service = new TasksService(prisma, access, audit, evidenceStorage);
   });
 
   it('creates one assignment with its own target for each eligible recipient', async () => {
@@ -349,6 +362,285 @@ describe('TasksService', () => {
       afterState: expect.objectContaining({ evidenceFileIds: ['evidence-file-id'] }),
     }));
   });
+
+  it('scans and stores uploaded evidence with a 31-day post-plan retention', async () => {
+      prisma.taskAssignment.findUnique.mockResolvedValue(assignment({
+        task: {
+          ...task(),
+          plan: { ...task().plan, periodEnd: new Date('2099-04-01T00:00:00.000Z') },
+        },
+      }));
+      const buffer = Buffer.from('%PDF-1.4\n');
+      await service.submitResult(actor, taskId, {
+        reportedValue: 3,
+        reportedUnit: 'calls',
+        narrative: 'Completed calls',
+        occurredAt: '2026-02-01T00:00:00.000Z',
+      }, undefined, [{
+        originalname: 'proof.pdf',
+        mimetype: 'application/pdf',
+        size: buffer.length,
+        buffer,
+      }]);
+
+      expect(evidenceStorage.put).toHaveBeenCalledWith(
+        expect.stringMatching(/^[\da-f-]{36}\.pdf$/),
+        buffer,
+        'application/pdf',
+      );
+      expect(tx.taskResult.create).toHaveBeenCalledWith(expect.objectContaining({
+        data: expect.objectContaining({
+          evidenceFiles: {
+            create: [expect.objectContaining({
+              file: {
+                create: expect.objectContaining({
+                  originalName: 'proof.pdf',
+                  mimeType: 'application/pdf',
+                  scanStatus: FileScanStatus.AVAILABLE,
+                  expiresAt: new Date('2099-05-03T00:00:00.000Z'),
+                }),
+              },
+            })],
+          },
+        }),
+      }));
+    });
+
+  it('rejects invalid evidence content before storage and removes stored files if submission fails', async () => {
+    prisma.taskAssignment.findUnique.mockResolvedValue(assignment({
+      task: {
+        ...task(),
+        plan: { ...task().plan, periodEnd: new Date('2099-04-01T00:00:00.000Z') },
+      },
+    }));
+      const invalidBuffer = Buffer.from('not a PDF');
+      await expect(service.submitResult(actor, taskId, {
+        reportedValue: 3,
+        reportedUnit: 'calls',
+        narrative: 'Completed calls',
+        occurredAt: '2026-02-01T00:00:00.000Z',
+      }, undefined, [{
+        originalname: 'proof.pdf',
+        mimetype: 'application/pdf',
+        size: invalidBuffer.length,
+        buffer: invalidBuffer,
+      }])).rejects.toMatchObject({
+        response: { code: 'TASK_EVIDENCE_FILE_CONTENT_INVALID' },
+      });
+      expect(evidenceStorage.put).not.toHaveBeenCalled();
+
+      const buffer = Buffer.from('%PDF-1.4\n');
+      prisma.$transaction.mockRejectedValueOnce(new Error('database unavailable'));
+      await expect(service.submitResult(actor, taskId, {
+        reportedValue: 3,
+        reportedUnit: 'calls',
+        narrative: 'Completed calls',
+        occurredAt: '2026-02-01T00:00:00.000Z',
+      }, undefined, [{
+        originalname: 'proof.pdf',
+        mimetype: 'application/pdf',
+        size: buffer.length,
+        buffer,
+      }])).rejects.toThrow('database unavailable');
+      expect(evidenceStorage.remove).toHaveBeenCalledWith(expect.stringMatching(/\.pdf$/));
+    });
+
+    it('enforces the evidence file count, per-file size and total size limits', async () => {
+      const submission = {
+        reportedValue: 3,
+        reportedUnit: 'calls',
+        narrative: 'Completed calls',
+        occurredAt: '2026-02-01T00:00:00.000Z',
+      };
+      const smallBuffer = Buffer.from('%PDF-1.4\n');
+      const smallFile = {
+        originalname: 'proof.pdf',
+        mimetype: 'application/pdf',
+        size: smallBuffer.length,
+        buffer: smallBuffer,
+      };
+      await expect(service.submitResult(
+        actor,
+        taskId,
+        submission,
+        undefined,
+        Array.from({ length: 6 }, () => smallFile),
+      )).rejects.toMatchObject({ response: { code: 'TASK_EVIDENCE_FILE_COUNT_INVALID' } });
+
+      const oversizedBuffer = Buffer.alloc(10 * 1024 * 1024 + 1);
+      oversizedBuffer.write('%PDF-1.4');
+      await expect(service.submitResult(actor, taskId, submission, undefined, [{
+        ...smallFile,
+        size: oversizedBuffer.length,
+        buffer: oversizedBuffer,
+      }])).rejects.toMatchObject({ response: { code: 'TASK_EVIDENCE_FILE_SIZE_INVALID' } });
+
+      const largeBuffer = Buffer.alloc(9 * 1024 * 1024);
+      largeBuffer.write('%PDF-1.4');
+      const largeFile = { ...smallFile, size: largeBuffer.length, buffer: largeBuffer };
+      await expect(service.submitResult(
+        actor,
+        taskId,
+        submission,
+        undefined,
+        [largeFile, largeFile, largeFile],
+      )).rejects.toMatchObject({ response: { code: 'TASK_EVIDENCE_TOTAL_SIZE_INVALID' } });
+
+      expect(evidenceStorage.put).not.toHaveBeenCalled();
+      expect(prisma.taskAssignment.findUnique).not.toHaveBeenCalled();
+    });
+
+    it('downloads only available, unexpired evidence after checking task access', async () => {
+      const expiresAt = new Date(Date.now() + 86_400_000);
+      prisma.taskResultEvidence.findFirst.mockResolvedValue({
+        result: {
+          assignment: { assigneeId: actor.id },
+          task: { branchId, plan: { deletedAt: null } },
+        },
+        file: {
+          objectKey: 'file-object-key.pdf',
+          originalName: 'proof.pdf',
+          mimeType: 'application/pdf',
+          scanStatus: FileScanStatus.AVAILABLE,
+          expiresAt,
+          legalHold: false,
+          deletedAt: null,
+        },
+      });
+
+      await service.downloadEvidence(actor, resultId, 'file-id');
+      expect(access.assertResourceAccess).toHaveBeenCalledWith(
+        actor.id,
+        'tasks.read',
+        undefined,
+        { assigneeId: actor.id, branchId },
+      );
+      expect(evidenceStorage.read).toHaveBeenCalledWith('file-object-key.pdf');
+
+      prisma.taskResultEvidence.findFirst.mockResolvedValueOnce({
+        result: {
+          assignment: { assigneeId: actor.id },
+          task: { branchId, plan: { deletedAt: null } },
+        },
+        file: {
+          objectKey: 'expired.pdf',
+          originalName: 'expired.pdf',
+          mimeType: 'application/pdf',
+          scanStatus: FileScanStatus.AVAILABLE,
+          expiresAt: new Date(Date.now() - 1),
+          legalHold: false,
+          deletedAt: null,
+        },
+      });
+      await expect(service.downloadEvidence(actor, resultId, 'expired-file-id')).rejects.toMatchObject({
+        response: { code: 'TASK_EVIDENCE_FILE_NOT_FOUND' },
+      });
+      expect(evidenceStorage.read).toHaveBeenCalledTimes(1);
+    });
+
+    it('requires a global admin to delete task evidence', async () => {
+      await expect(service.deleteEvidence(actor, resultId, 'file-id')).rejects.toMatchObject({
+        response: { code: 'TASK_EVIDENCE_ADMIN_REQUIRED' },
+      });
+
+      expect(prisma.userRoleGrant.findFirst).toHaveBeenCalledWith({
+        where: { userId: actor.id, branchId: null, role: { key: 'ADMIN' } },
+        select: { id: true },
+      });
+      expect(prisma.taskResultEvidence.findFirst).not.toHaveBeenCalled();
+      expect(evidenceStorage.remove).not.toHaveBeenCalled();
+    });
+
+    it('deletes task evidence storage and records the removal in the audit log', async () => {
+      prisma.userRoleGrant.findFirst.mockResolvedValueOnce({ id: 'admin-grant' });
+      prisma.taskResultEvidence.findFirst.mockResolvedValueOnce({
+        result: {
+          task: {
+            branchId,
+            plan: { deletedAt: null },
+          },
+        },
+        file: {
+          objectKey: 'sensitive-image.png',
+          scanStatus: FileScanStatus.AVAILABLE,
+          deletedAt: null,
+          legalHold: false,
+          expiresAt: null,
+        },
+      });
+
+      await expect(service.deleteEvidence(actor, resultId, 'file-id')).resolves.toEqual({ deleted: true });
+
+      expect(tx.fileAsset.updateMany).toHaveBeenCalledWith({
+        where: {
+          id: 'file-id',
+          deletedAt: null,
+          scanStatus: { in: [FileScanStatus.AVAILABLE, FileScanStatus.DELETED] },
+        },
+        data: { scanStatus: FileScanStatus.DELETED },
+      });
+      expect(evidenceStorage.remove).toHaveBeenCalledWith('sensitive-image.png');
+      expect(prisma.fileAsset.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: { id: 'file-id', scanStatus: FileScanStatus.DELETED, deletedAt: null },
+        data: expect.objectContaining({ deletedAt: expect.any(Date) }),
+      }));
+      expect(audit.write).toHaveBeenCalledWith(tx, expect.objectContaining({
+        actor,
+        action: 'task.result.evidence.deleted',
+        targetType: 'task-evidence-file',
+        targetId: 'file-id',
+        branchId,
+        afterState: { scanStatus: FileScanStatus.DELETED, storageRemovalPending: true },
+      }));
+    });
+
+    it('keeps evidence locked after a storage failure and lets an admin retry deletion', async () => {
+      prisma.userRoleGrant.findFirst
+        .mockResolvedValueOnce({ id: 'admin-grant' })
+        .mockResolvedValueOnce({ id: 'admin-grant' });
+      prisma.taskResultEvidence.findFirst
+        .mockResolvedValueOnce({
+          result: {
+            task: {
+              branchId,
+              plan: { deletedAt: null },
+            },
+          },
+          file: {
+            objectKey: 'sensitive-image.png',
+            scanStatus: FileScanStatus.AVAILABLE,
+            deletedAt: null,
+            legalHold: false,
+            expiresAt: null,
+          },
+        })
+        .mockResolvedValueOnce({
+          result: {
+            task: {
+              branchId,
+              plan: { deletedAt: null },
+            },
+          },
+          file: {
+            objectKey: 'sensitive-image.png',
+            scanStatus: FileScanStatus.DELETED,
+            deletedAt: null,
+            legalHold: false,
+            expiresAt: null,
+          },
+        });
+      evidenceStorage.remove.mockRejectedValueOnce(new Error('storage unavailable'));
+
+      await expect(service.deleteEvidence(actor, resultId, 'file-id')).rejects.toMatchObject({
+        response: { code: 'TASK_EVIDENCE_DELETE_FAILED' },
+      });
+      expect(tx.fileAsset.updateMany).toHaveBeenCalled();
+      expect(prisma.fileAsset.updateMany).not.toHaveBeenCalled();
+
+      await expect(service.deleteEvidence(actor, resultId, 'file-id')).resolves.toEqual({ deleted: true });
+      expect(evidenceStorage.remove).toHaveBeenCalledTimes(2);
+      expect(prisma.fileAsset.updateMany).toHaveBeenCalledTimes(1);
+    });
 
   it('rejects evidence files outside scope or not available before creating a result', async () => {
     await expect(service.submitResult(actor, taskId, {
@@ -667,6 +959,42 @@ describe('TasksService', () => {
       date: '2026-02-18',
     })).resolves.toMatchObject([
       { metricId, verifiedTotal: 8, remaining: 12, achievementRate: 40 },
+    ]);
+  });
+
+  it('returns zero for a selected month outside the plan period', async () => {
+    prisma.plan.findFirst.mockResolvedValue({
+      ...plan(),
+      periodStart: new Date('2026-12-03T00:00:00.000Z'),
+      periodEnd: new Date('2026-12-05T00:00:00.000Z'),
+      metrics: [{
+        id: metricId,
+        name: 'Calls',
+        unit: 'calls',
+        target: new Prisma.Decimal(20),
+      }],
+    });
+    prisma.taskAssignment.findMany.mockResolvedValue([{
+      target: new Prisma.Decimal(10),
+      task: { metricId },
+      results: [{
+        reportedValue: new Prisma.Decimal(9),
+        occurredAt: new Date('2026-12-04T12:00:00.000Z'),
+      }],
+    }]);
+
+    await expect(service.kpi(actor, planId, {
+      periodType: KpiPeriodType.MONTH,
+      date: '2026-02-01',
+    })).resolves.toMatchObject([
+      { metricId, verifiedTotal: 0, remaining: 20, achievementRate: 0 },
+    ]);
+
+    await expect(service.kpi(actor, planId, {
+      periodType: KpiPeriodType.MONTH,
+      date: '2026-12-01',
+    })).resolves.toMatchObject([
+      { metricId, verifiedTotal: 9, remaining: 11, achievementRate: 45 },
     ]);
   });
 

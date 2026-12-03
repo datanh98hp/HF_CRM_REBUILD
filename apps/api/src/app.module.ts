@@ -7,14 +7,15 @@ import { PrismaModule } from './database/prisma.module.js';
 import { RuntimeConfigModule } from './runtime-config/runtime-config.module.js';
 import { HealthModule } from './health/health.module.js';
 import { CustomersModule } from './customers/customers.module.js';
-import { CapabilitiesController } from './capabilities/capabilities.controller.js';
 import { PlansModule } from './plans/plans.module.js';
 import { CustomerImportsModule } from './customer-imports/customer-imports.module.js';
 import { ReportsModule } from './reports/reports.module.js';
+import { NotificationsModule } from './notifications/notifications.module.js';
 
 @Module({
   imports: [
     RuntimeConfigModule,
+    NotificationsModule,
     PrismaModule,
     BackgroundQueueModule,
     AccessControlModule,
@@ -27,6 +28,5 @@ import { ReportsModule } from './reports/reports.module.js';
     ReportsModule,
     HealthModule,
   ],
-  controllers: [CapabilitiesController],
 })
 export class AppModule {}

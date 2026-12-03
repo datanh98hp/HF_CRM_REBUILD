@@ -1,13 +1,12 @@
 import { Injectable, UnauthorizedException } from '@nestjs/common';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { RuntimeConfigService } from '../runtime-config/runtime-config.service.js';
-import { ActorType } from '../common/actor-context.js';
+import type { ActorType } from '../common/actor-context.js';
 
 export interface AccessTokenPayload {
   sub: string;
   sid?: string;
   actorType: ActorType;
-  mockCustomer?: boolean;
   iat: number;
   exp: number;
   iss: 'finance-crm';
@@ -22,7 +21,7 @@ function encode(value: object): string {
 export class AccessTokenService {
   constructor(private readonly config: RuntimeConfigService) {}
 
-  sign(input: Pick<AccessTokenPayload, 'sub' | 'sid' | 'actorType' | 'mockCustomer'>): string {
+  sign(input: Pick<AccessTokenPayload, 'sub' | 'sid' | 'actorType'>): string {
     const now = Math.floor(Date.now() / 1000);
     const header = encode({ alg: 'HS256', typ: 'JWT' });
     const payload = encode({
@@ -54,7 +53,7 @@ export class AccessTokenService {
         header.alg !== 'HS256' || header.typ !== 'JWT' ||
         payload.iss !== 'finance-crm' || payload.aud !== 'finance-crm-api' ||
         !Number.isInteger(payload.exp) || payload.exp <= now ||
-        !payload.sub || !['STAFF', 'CUSTOMER'].includes(payload.actorType)
+        !payload.sub || payload.actorType !== 'STAFF'
       ) throw new Error('Invalid claims');
       return payload;
     } catch {

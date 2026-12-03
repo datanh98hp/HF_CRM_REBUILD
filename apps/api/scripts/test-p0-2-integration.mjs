@@ -174,9 +174,8 @@ async function cleanup() {
 await db.connect();
 try {
   await waitForApi();
-  const capabilities = await responseJson(await fetch(`${baseUrl}/capabilities`));
-  check(capabilities.status === 200 && capabilities.body.contractCompletionOtp.status === 'DEFERRED' && capabilities.body.contractCompletionOtp.ready === false,
-    'frontend capability endpoint reports deferred CUSTOMER OTP without provider configuration');
+  const removedCapabilities = await fetch(`${baseUrl}/capabilities`);
+  check(removedCapabilities.status === 404, 'obsolete CUSTOMER/OTP capabilities endpoint is removed');
   await seedBranchManager();
   const operatorToken = await login(operatorUsername, operatorPassword);
   const operatorHeaders = { authorization: `Bearer ${operatorToken}`, 'content-type': 'application/json' };
@@ -225,21 +224,10 @@ try {
   });
   check(resolution.status === 201, 'staff can resolve duplicate candidate with audit');
 
-  const customerTokenResponse = await responseJson(await fetch(`${baseUrl}/auth/dev/customer-token`, {
+  const removedCustomerTokenResponse = await fetch(`${baseUrl}/auth/dev/customer-token`, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ customerId: first.id }),
-  }));
-  check(customerTokenResponse.status === 201 || customerTokenResponse.status === 200, 'test CUSTOMER token issued');
-  const customerHeaders = { authorization: `Bearer ${customerTokenResponse.body.accessToken}`, 'content-type': 'application/json' };
-  const ownProfile = await responseJson(await fetch(`${baseUrl}/customers/${first.id}`, { headers: customerHeaders }));
-  check(ownProfile.status === 200 && !('provenance' in ownProfile.body) && !('branchId' in ownProfile.body), 'CUSTOMER reads own allowlisted profile only');
-  check((await fetch(`${baseUrl}/customers/${second.id}`, { headers: customerHeaders })).status === 403, 'CUSTOMER cannot read another profile');
-  const ownRequest = await responseJson(await fetch(`${baseUrl}/loan-requests`, {
-    method: 'POST', headers: customerHeaders, body: JSON.stringify({ customerId: first.id, topic: 'Own integration request' }),
-  }));
-  check(ownRequest.status === 201 && !('source' in ownRequest.body), 'CUSTOMER creates own request without internal source fields');
-  check((await fetch(`${baseUrl}/loan-requests`, {
-    method: 'POST', headers: customerHeaders, body: JSON.stringify({ customerId: second.id, topic: 'Foreign integration request' }),
-  })).status === 403, 'CUSTOMER cannot create another customer request');
+  });
+  check(removedCustomerTokenResponse.status === 404, 'customer token endpoint is removed');
 
   const preContractStatus = await fetch(`${baseUrl}/customers/${first.id}/status`, {
     method: 'POST', headers: operatorHeaders, body: JSON.stringify({ status: 'CONVERTED', reason: 'Contract guard integration test' }),
@@ -304,6 +292,31 @@ try {
 
   const approve = await fetch(`${baseUrl}/loan-contracts/${contractResult.body.id}/approve`, { method: 'POST', headers: managerHeaders });
   check(approve.status === 201, 'direct branch manager approves a pending contract');
+  const completionWithoutReason = await fetch(`${baseUrl}/loan-contracts/${contractResult.body.id}/complete`, {
+    method: 'POST', headers: managerHeaders, body: JSON.stringify({}),
+  });
+  check(completionWithoutReason.status === 400, 'staff contract completion requires a reason');
+  const completionWithWhitespace = await fetch(`${baseUrl}/loan-contracts/${contractResult.body.id}/complete`, {
+    method: 'POST', headers: managerHeaders, body: JSON.stringify({ reason: '   ' }),
+  });
+  check(completionWithWhitespace.status === 400, 'staff contract completion rejects a blank reason');
+  const complete = await responseJson(await fetch(`${baseUrl}/loan-contracts/${contractResult.body.id}/complete`, {
+    method: 'POST', headers: managerHeaders, body: JSON.stringify({ reason: 'Đã đối chiếu hồ sơ và xác nhận hoàn tất' }),
+  }));
+  check(complete.status === 201 && complete.body.status === 'COMPLETED' && Boolean(complete.body.completedAt),
+    'direct branch manager completes an approved contract');
+  const removedCompletionEndpoint = await fetch(`${baseUrl}/loan-contracts/${contractResult.body.id}/confirm-completion`, {
+    method: 'POST', headers: managerHeaders, body: JSON.stringify({ code: '000000' }),
+  });
+  check(removedCompletionEndpoint.status === 404, 'customer-only OTP completion endpoint is removed');
+  const completionHistory = await db.query(
+    'SELECT "fromStatus", "toStatus", "reason", "changedById" FROM "LoanContractStatusHistory" WHERE "contractId" = $1 AND "toStatus" = \'COMPLETED\'',
+    [contractResult.body.id],
+  );
+  check(completionHistory.rows[0]?.fromStatus === 'APPROVED'
+    && completionHistory.rows[0]?.reason === 'Đã đối chiếu hồ sơ và xác nhận hoàn tất'
+    && completionHistory.rows[0]?.changedById === managerId,
+  'staff completion records the reason and actor in contract status history');
   const customerAfterApproval = await db.query('SELECT "status" FROM "Customer" WHERE "id" = $1', [first.id]);
   check(customerAfterApproval.rows[0]?.status === 'CONVERTED', 'approving a contract immediately converts its customer');
   const approvalStatusHistory = await db.query(
@@ -312,21 +325,11 @@ try {
   );
   check(approvalStatusHistory.rows[0]?.changedById === managerId && approvalStatusHistory.rows[0]?.changedByCustomerId === null,
     'automatic customer conversion history records the contract approver');
-  const otpResponse = await responseJson(await fetch(`${baseUrl}/loan-contracts/${contractResult.body.id}/request-completion-otp`, { method: 'POST', headers: managerHeaders }));
-  check(otpResponse.status === 201 && otpResponse.body.status === 'AWAITING_CUSTOMER_CONFIRMATION' && Boolean(otpResponse.body.debugOtp), 'manager requests transaction-bound OTP');
-  const completion = await responseJson(await fetch(`${baseUrl}/loan-contracts/${contractResult.body.id}/confirm-completion`, {
-    method: 'POST', headers: customerHeaders, body: JSON.stringify({ code: otpResponse.body.debugOtp }),
-  }));
-  check(completion.status === 201 && completion.body.status === 'COMPLETED', 'contract completes only after CUSTOMER OTP confirmation');
-  const contractActor = await db.query('SELECT "changedByCustomerId" FROM "LoanContractStatusHistory" WHERE "contractId" = $1 AND "toStatus" = \'COMPLETED\'', [contractResult.body.id]);
-  check(contractActor.rows[0]?.changedByCustomerId === first.id, 'contract status history records CUSTOMER OTP actor');
   const customerStatusActor = await db.query('SELECT "changedById", "changedByCustomerId" FROM "CustomerStatusHistory" WHERE "customerId" = $1 AND "toStatus" = \'CONVERTED\'', [first.id]);
   check(customerStatusActor.rows[0]?.changedById === managerId && customerStatusActor.rows[0]?.changedByCustomerId === null,
-    'OTP completion does not duplicate the conversion history created by contract approval');
-  const phoneVerification = await db.query('SELECT "phoneVerifiedAt", "verificationStatus" FROM "Customer" WHERE "id" = $1', [first.id]);
-  check(Boolean(phoneVerification.rows[0]?.phoneVerifiedAt) && phoneVerification.rows[0]?.verificationStatus === 'UNVERIFIED', 'successful OTP verifies phone without overstating full customer verification');
+    'contract approval records the staff actor that converted the customer');
   const completedCustomer = await responseJson(await fetch(`${baseUrl}/customers/${first.id}`, { headers: operatorHeaders }));
-  check(completedCustomer.body.status === 'CONVERTED', 'customer remains converted after OTP contract completion');
+  check(completedCustomer.body.status === 'CONVERTED', 'customer remains converted after staff contract completion');
 
   const externalPayload = { sourceSystem: 'CI_SOURCE', externalContractId: `EXT-${first.id}`, contractNumber: `EXT-${first.id}`, packageCode: 'CI-PACKAGE', packageName: 'CI package', packageVersion: '1', loanType: 'Personal', termMonths: 12, customerFullName: first.fullName, customerPhone: first.phone, branchId: parentBranchId };
   const importHeaders = { ...managerHeaders, 'content-type': 'application/json', 'idempotency-key': `ci-key-${first.id}` };
@@ -385,6 +388,17 @@ try {
   }));
   check(childManagerApprove.status === 201,
     `manager assigned to the child branch can approve its contract (HTTP ${childManagerApprove.status}, ${childManagerApprove.body.code ?? 'no error code'})`);
+  const parentManagerChildComplete = await fetch(`${baseUrl}/loan-contracts/${childContract.body.id}/complete`, {
+    method: 'POST', headers: { ...managerHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ reason: 'Parent manager must not complete child contract' }),
+  });
+  check(parentManagerChildComplete.status === 403, 'parent branch manager cannot complete a child branch contract');
+  const childManagerComplete = await responseJson(await fetch(`${baseUrl}/loan-contracts/${childContract.body.id}/complete`, {
+    method: 'POST', headers: { ...childManagerHeaders, 'content-type': 'application/json' },
+    body: JSON.stringify({ reason: 'Đã đối chiếu hồ sơ chi nhánh con' }),
+  }));
+  check(childManagerComplete.status === 201 && childManagerComplete.body.status === 'COMPLETED',
+    'manager assigned to the child branch can complete its contract');
 
   const product = await responseJson(await fetch(`${baseUrl}/loan-products`, {
     method: 'POST', headers: operatorHeaders,
@@ -403,23 +417,18 @@ try {
   check(publishedProduct.status === 201 && publishedProduct.body.status === 'ACTIVE', 'product can only be published after a formula exists');
   const formulaInputs = await responseJson(await fetch(`${baseUrl}/loan-products/${product.body.id}/formula-inputs`, { headers: operatorHeaders }));
   check(formulaInputs.status === 200 && formulaInputs.body.version === 1 && Array.isArray(formulaInputs.body.variables) && !('interestFormula' in formulaInputs.body), `contract staff receive bounded formula input metadata without formula expressions (HTTP ${formulaInputs.status}, ${JSON.stringify(formulaInputs.body)})`);
-  const customerProducts = await responseJson(await fetch(`${baseUrl}/loan-products`, { headers: customerHeaders }));
-  check(customerProducts.status === 200 && customerProducts.body.some((item) => item.id === product.body.id), 'CUSTOMER sees an active product in their branch');
+  const staffProducts = await responseJson(await fetch(`${baseUrl}/loan-products`, { headers: operatorHeaders }));
+  check(staffProducts.status === 200 && staffProducts.body.some((item) => item.id === product.body.id), 'staff sees an active loan product');
   const invalidProductRequest = await fetch(`${baseUrl}/loan-requests`, {
-    method: 'POST', headers: customerHeaders,
+    method: 'POST', headers: operatorHeaders,
     body: JSON.stringify({ customerId: first.id, productId: product.body.id, requestedAmount: '500000.00', requestedTermMonths: 12, notes: 'Out of range' }),
   });
   check(invalidProductRequest.status === 400, 'loan request enforces product amount and term limits');
   const productRequest = await responseJson(await fetch(`${baseUrl}/loan-requests`, {
-    method: 'POST', headers: customerHeaders,
+    method: 'POST', headers: operatorHeaders,
     body: JSON.stringify({ customerId: first.id, productId: product.body.id, requestedAmount: '12000000.00', requestedTermMonths: 12, notes: 'Product-based request' }),
   }));
-  check(productRequest.status === 201 && productRequest.body.topic === product.body.name && productRequest.body.requestedAmount === '12000000.00' && productRequest.body.requestedTermMonths === 12, 'CUSTOMER creates a product request with amount, term and optional topic');
-  const customerContract = await fetch(`${baseUrl}/loan-contracts`, {
-    method: 'POST', headers: customerHeaders,
-    body: JSON.stringify({ customerId: first.id, loanRequestId: productRequest.body.id, contractNumber: `CI-CUSTOMER-${first.id}`, loanAmount: '12000000.00', termMonths: 12 }),
-  });
-  check(customerContract.status === 403, 'CUSTOMER cannot create a contract from a loan request');
+  check(productRequest.status === 201 && productRequest.body.topic === product.body.name && productRequest.body.requestedAmount === '12000000.00' && productRequest.body.requestedTermMonths === 12, 'staff creates a product request with amount, term and optional topic');
   const productContract = await responseJson(await fetch(`${baseUrl}/loan-contracts`, {
     method: 'POST', headers: operatorHeaders,
     body: JSON.stringify({ customerId: first.id, loanRequestId: productRequest.body.id, contractNumber: `CI-PRODUCT-${first.id}` }),
@@ -435,7 +444,10 @@ try {
   const pendingContracts = await responseJson(await fetch(`${baseUrl}/loan-contracts?status=PENDING_REVIEW&branchId=${parentBranchId}`, { headers: operatorHeaders }));
   check(pendingContracts.status === 200 && pendingContracts.body.items.some((item) => item.id === productContract.body.id && item.customerName === first.fullName) && pendingContracts.body.items.every((item) => item.status === 'PENDING_REVIEW'), 'contract management list filters by status and branch and includes customer name');
   const completedContracts = await responseJson(await fetch(`${baseUrl}/loan-contracts?status=COMPLETED&branchId=${parentBranchId}`, { headers: operatorHeaders }));
-  check(completedContracts.status === 200 && completedContracts.body.items.some((item) => item.id === contractResult.body.id) && completedContracts.body.items.every((item) => item.status === 'COMPLETED'), 'contract management status filter excludes pending reviews');
+  check(completedContracts.status === 200
+    && completedContracts.body.items.every((item) => item.status === 'COMPLETED')
+    && !completedContracts.body.items.some((item) => item.id === contractResult.body.id),
+  'contract management status filter excludes approved contracts');
   const savedSnapshot = await db.query('SELECT "formulaVersionId", "packageVersion", "formulaSnapshot", "formulaInputs", "formulaOutputs" FROM "LoanContract" WHERE "id" = $1', [productContract.body.id]);
   check(savedSnapshot.rows[0]?.packageVersion === '1' && savedSnapshot.rows[0]?.formulaSnapshot?.formula?.version === 1 && Boolean(savedSnapshot.rows[0]?.formulaVersionId), 'contract persists immutable product and formula snapshot');
   const managerProductApprove = await fetch(`${baseUrl}/loan-contracts/${productContract.body.id}/approve`, { method: 'POST', headers: managerHeaders });
@@ -476,15 +488,15 @@ try {
   'reapplied formula becomes current while earlier versions remain in history');
   const invalidFormulaHistoryCursor = await fetch(`${baseUrl}/loan-products/${product.body.id}/formula-versions?beforeVersion=0`, { headers: operatorHeaders });
   check(invalidFormulaHistoryCursor.status === 400, 'formula history rejects invalid version cursors');
-  const customerFormulaHistory = await fetch(`${baseUrl}/loan-products/${product.body.id}/formula-versions`, { headers: customerHeaders });
-  check(customerFormulaHistory.status === 403, 'formula history requires formula management permission');
+  const formulaHistoryForStaff = await fetch(`${baseUrl}/loan-products/${product.body.id}/formula-versions`, { headers: operatorHeaders });
+  check(formulaHistoryForStaff.status === 200, 'staff with formula management permission can read formula history');
 
   const inactiveProduct = await responseJson(await fetch(`${baseUrl}/loan-products/${product.body.id}/status`, {
     method: 'POST', headers: operatorHeaders, body: JSON.stringify({ status: 'INACTIVE' }),
   }));
   check(inactiveProduct.status === 201 && inactiveProduct.body.status === 'INACTIVE', 'published product can be deactivated');
-  const productsAfterDeactivation = await responseJson(await fetch(`${baseUrl}/loan-products`, { headers: customerHeaders }));
-  check(productsAfterDeactivation.status === 200 && !productsAfterDeactivation.body.some((item) => item.id === product.body.id), 'CUSTOMER no longer sees a deactivated product');
+  const productsAfterDeactivation = await responseJson(await fetch(`${baseUrl}/loan-products`, { headers: operatorHeaders }));
+  check(productsAfterDeactivation.status === 200 && !productsAfterDeactivation.body.some((item) => item.id === product.body.id), 'inactive loan products are hidden from staff lists');
   const inactiveFormulaInputs = await responseJson(await fetch(`${baseUrl}/loan-products/${product.body.id}/formula-inputs`, { headers: operatorHeaders }));
   check(inactiveFormulaInputs.status === 409 && inactiveFormulaInputs.body.code === 'LOAN_PRODUCT_NOT_ACTIVE', 'inactive product cannot provide contract formula inputs');
   const inactiveCalculation = await responseJson(await fetch(`${baseUrl}/loan-products/${product.body.id}/calculate`, {
@@ -492,7 +504,7 @@ try {
   }));
   check(inactiveCalculation.status === 409 && inactiveCalculation.body.code === 'LOAN_PRODUCT_NOT_ACTIVE', 'inactive product cannot be used for a calculation');
   const inactiveRequest = await responseJson(await fetch(`${baseUrl}/loan-requests`, {
-    method: 'POST', headers: customerHeaders,
+    method: 'POST', headers: operatorHeaders,
     body: JSON.stringify({ customerId: first.id, productId: product.body.id, requestedAmount: '12000000.00', requestedTermMonths: 12 }),
   }));
   check(inactiveRequest.status === 409 && inactiveRequest.body.code === 'LOAN_PRODUCT_NOT_ACTIVE', 'inactive product cannot be used for a new loan request');
@@ -560,7 +572,7 @@ try {
   }));
   check(publishNoLimitProduct.status === 201 && publishNoLimitProduct.body.status === 'ACTIVE', 'product without amount limits can be published');
   const lowAmountRequest = await responseJson(await fetch(`${baseUrl}/loan-requests`, {
-    method: 'POST', headers: customerHeaders,
+    method: 'POST', headers: operatorHeaders,
     body: JSON.stringify({ customerId: first.id, productId: noAmountLimitsProduct.body.id, requestedAmount: '1000.00', requestedTermMonths: 1 }),
   }));
   check(lowAmountRequest.status === 201, 'product request skips amount checks when both bounds are omitted');

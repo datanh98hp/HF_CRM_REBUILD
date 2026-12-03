@@ -376,17 +376,6 @@ describe('PlansService', () => {
     }));
   });
 
-  it('does not allow customer actors to create or read staff plans', async () => {
-    const customer = { id: 'customer-id', type: 'CUSTOMER' as const };
-    await expect(service.list(customer, { take: 50 })).rejects.toBeInstanceOf(ForbiddenException);
-    await expect(service.create(customer, {
-      name: 'Customer plan',
-      branchIds: [branchId],
-      periodStart: '2026-01-01T00:00:00.000Z',
-      periodEnd: '2026-04-01T00:00:00.000Z',
-      metrics: [{ catalogId, target: 1 }],
-    })).rejects.toBeInstanceOf(ForbiddenException);
-  });
 
   it('updates dates, status and branch associations atomically with an audit event', async () => {
     prisma.plan.findFirst.mockResolvedValueOnce({

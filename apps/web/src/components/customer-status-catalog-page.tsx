@@ -47,6 +47,7 @@ export function CustomerStatusCatalogPage() {
   );
   const [statuses, setStatuses] = useState<CustomerStatusDefinition[]>([]);
   const [selectedCode, setSelectedCode] = useState<string | null>(null);
+  const [requestedStatusId, setRequestedStatusId] = useState('');
   const [isMobile, setIsMobile] = useState(false);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
   const [name, setName] = useState('');
@@ -67,6 +68,10 @@ export function CustomerStatusCatalogPage() {
   );
   const activeStatuses = useMemo(() => statuses.filter((status) => status.isActive), [statuses]);
   const inactiveStatuses = useMemo(() => statuses.filter((status) => !status.isActive), [statuses]);
+
+  useEffect(() => {
+    setRequestedStatusId(new URLSearchParams(window.location.search).get('statusId') ?? '');
+  }, []);
 
   useEffect(() => {
     const mobileViewport = window.matchMedia('(max-width: 767px)');
@@ -106,6 +111,12 @@ export function CustomerStatusCatalogPage() {
 
     return () => { active = false; };
   }, [accessToken, canManageStatuses]);
+
+  useEffect(() => {
+    if (!requestedStatusId || !statuses.some(({ code }) => code === requestedStatusId)) return;
+    setSelectedCode(requestedStatusId);
+    if (isMobile) setDetailDialogOpen(true);
+  }, [isMobile, requestedStatusId, statuses]);
 
   useEffect(() => {
     if (creating) return;

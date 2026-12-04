@@ -309,6 +309,52 @@ export class TasksService {
     return visible;
   }
 
+  async context(actor: ActorContext, taskOrAssignmentId: string) {
+    this.assertStaff(actor);
+    const task = await this.prisma.task.findFirst({
+      where: {
+        plan: { is: { deletedAt: null } },
+        OR: [
+          { id: taskOrAssignmentId },
+          { assignments: { some: { id: taskOrAssignmentId } } },
+          { results: { some: { id: taskOrAssignmentId } } },
+          { results: { some: { evidenceFiles: { some: { fileId: taskOrAssignmentId } } } } },
+        ],
+      },
+      select: {
+        id: true,
+        planId: true,
+        branchId: true,
+        assignments: { select: { id: true, assigneeId: true } },
+        results: {
+          where: {
+            OR: [
+              { id: taskOrAssignmentId },
+              { evidenceFiles: { some: { fileId: taskOrAssignmentId } } },
+            ],
+          },
+          select: { assignmentId: true },
+        },
+      },
+    });
+    if (!task) throw new NotFoundException({ code: 'TASK_NOT_FOUND' });
+
+    const targetAssignmentIds = new Set(task.results.map(({ assignmentId }) => assignmentId));
+    const candidates = task.assignments.filter(({ id }) =>
+      id === taskOrAssignmentId || targetAssignmentIds.has(id),
+    );
+    for (const assignment of candidates.length ? candidates : task.assignments) {
+      if (await this.access.hasResourceAccess(actor.id, 'tasks.read', undefined, {
+        assigneeId: assignment.assigneeId,
+        branchId: task.branchId,
+      })) {
+        return { planId: task.planId, taskId: task.id, assignmentId: assignment.id };
+      }
+    }
+
+    throw new ForbiddenException({ code: 'TASK_ACCESS_DENIED' });
+  }
+
   async calendar(actor: ActorContext) {
     this.assertStaff(actor);
     const tasks = await this.prisma.task.findMany({

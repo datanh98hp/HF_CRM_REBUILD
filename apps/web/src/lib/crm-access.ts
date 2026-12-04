@@ -1,4 +1,4 @@
-import type { Staff } from '@/components/crm-session';
+import type { PermissionScope, Staff } from '@/components/crm-session';
 
 export type ManagedUser = {
   id: string;
@@ -13,10 +13,11 @@ export type ManagedUser = {
   }[];
 };
 
-export type AccessScope = 'OWN' | 'ASSIGNED' | 'BRANCH' | 'ALL';
+export type AccessScope = PermissionScope;
 export type RolePermission = { permissionKey: string; scope: AccessScope };
 export type RolePermissionRecord = RolePermission & { roleId: string };
 export type RoleOption = {
+  id: string;
   key: string;
   name: string;
   description?: string | null;

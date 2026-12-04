@@ -46,4 +46,39 @@ describe('AccessControlService resource scopes', () => {
     grants = grant(AccessScope.ALL);
     await expect(service.hasResourceAccess(userId, 'customers.read', undefined, { branchId: 'outside' })).resolves.toBe(true);
   });
+
+  it('does not inherit permissions removed from MANAGE defaults', async () => {
+    grants = [
+      {
+        branchId,
+        role: { key: 'MANAGE', permissions: [] },
+      },
+      {
+        branchId,
+        role: {
+          key: 'CUSTOM_MANAGE_KA',
+          permissions: [{ permissionKey: 'customers.read', scope: AccessScope.BRANCH }],
+        },
+      },
+    ];
+
+    for (const permission of [
+      'tasks.read',
+      'plans.read',
+      'reports.read',
+      'users.read',
+      'branches.read',
+      'roles.read',
+      'audit.read',
+      'loan-products.manage',
+    ]) {
+      await expect(service.hasPermission(userId, permission, AccessScope.BRANCH, branchId)).resolves.toBe(false);
+    }
+
+    grants[1].role.permissions.push({
+      permissionKey: 'loan-products.manage',
+      scope: AccessScope.BRANCH,
+    });
+    await expect(service.hasPermission(userId, 'loan-products.manage', AccessScope.BRANCH, branchId)).resolves.toBe(true);
+  });
 });

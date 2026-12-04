@@ -40,7 +40,7 @@ export class NotificationsService {
       orderBy: { createdAt: 'desc' },
       take: 10,
     });
-    return items.map((item) => this.toEvent(item));
+    return Promise.all(items.map((item) => this.toEvent(item)));
   }
 
   async streamItems(userId: string, since: Date, take = 500) {
@@ -49,10 +49,10 @@ export class NotificationsService {
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take,
     });
-    return items.map((item) => this.toEvent(item));
+    return Promise.all(items.map((item) => this.toEvent(item)));
   }
 
-  private toEvent(item: {
+  private async toEvent(item: {
     id: string;
     actorId: string | null;
     action: string;
@@ -63,19 +63,88 @@ export class NotificationsService {
     body: string;
     readAt: Date | null;
     createdAt: Date;
-  }): NotificationEvent {
+  }): Promise<NotificationEvent> {
+    const bodyParts = item.body.split(' · ');
+    const actorName = bodyParts[0]?.split(' đã ')[0]?.trim() || 'Nhân viên';
+    const target = await this.resolveStoredTarget(item.targetType, item.targetId);
     return {
       id: item.id,
       actorId: item.actorId,
       action: item.action,
-      targetType: item.targetType,
-      targetId: item.targetId,
+      targetType: target.targetType,
+      targetId: target.targetId,
       branchId: item.branchId,
-      title: item.title,
-      body: item.body,
+      title: this.actionTitle(item.action, item.targetType),
+      body: `${actorName} đã ${this.actionLabel(item.action, item.targetType)}${bodyParts.length > 1 ? ` · ${bodyParts.slice(1).join(' · ')}` : ''}`.slice(0, 500),
       readAt: item.readAt?.toISOString() ?? null,
       createdAt: item.createdAt.toISOString(),
     };
+  }
+
+  private async resolveStoredTarget(targetType: string, targetId: string | null) {
+    if (!targetId) return { targetType, targetId };
+
+    if (targetType === 'task-result') {
+      const result = await this.prisma.taskResult.findUnique({
+        where: { id: targetId },
+        select: { taskId: true, assignmentId: true },
+      });
+      return result
+        ? { targetType: 'task', targetId: result.assignmentId ?? result.taskId }
+        : { targetType, targetId };
+    }
+
+    if (targetType === 'task-evidence-file') {
+      const evidence = await this.prisma.taskResultEvidence.findFirst({
+        where: { fileId: targetId },
+        select: { result: { select: { taskId: true, assignmentId: true } } },
+      });
+      return evidence
+        ? { targetType: 'task', targetId: evidence.result.assignmentId ?? evidence.result.taskId }
+        : { targetType, targetId };
+    }
+
+    if (targetType === 'loan_request') {
+      const loanRequest = await this.prisma.loanRequest.findUnique({
+        where: { id: targetId },
+        select: { customerId: true },
+      });
+      return loanRequest
+        ? { targetType: 'customer', targetId: loanRequest.customerId }
+        : { targetType, targetId };
+    }
+
+    if (targetType === 'loan_contract_disbursement') {
+      const disbursement = await this.prisma.loanContractDisbursement.findUnique({
+        where: { id: targetId },
+        select: { contractId: true },
+      });
+      return disbursement
+        ? { targetType: 'loan_contract', targetId: disbursement.contractId }
+        : { targetType, targetId };
+    }
+
+    if (targetType === 'duplicate_candidate') {
+      const candidate = await this.prisma.duplicateCandidate.findUnique({
+        where: { id: targetId },
+        select: { customerId: true },
+      });
+      return candidate
+        ? { targetType: 'customer', targetId: candidate.customerId }
+        : { targetType, targetId };
+    }
+
+    if (targetType === 'user_role_grant') {
+      const grant = await this.prisma.userRoleGrant.findUnique({
+        where: { id: targetId },
+        select: { userId: true },
+      });
+      return grant
+        ? { targetType: 'user', targetId: grant.userId }
+        : { targetType, targetId };
+    }
+
+    return { targetType, targetId };
   }
 
   async unreadCount(userId: string) {
@@ -107,6 +176,9 @@ export class NotificationsService {
     if (!this.shouldNotify(input.action)) return;
 
     const recipientIds = await this.resolveSupervisors(tx, input.actor, input.branchId ?? null);
+    for (const recipientId of await this.resolveAssignedUsers(tx, input)) {
+      if (recipientId !== input.actor.id) recipientIds.add(recipientId);
+    }
     if (!recipientIds.size) return;
 
     const enabledRecipients = await tx.userNotificationSetting.findMany({
@@ -122,7 +194,6 @@ export class NotificationsService {
     const actorName = actor?.displayName?.trim() || actor?.username || 'Nhân viên';
     const label = this.actionLabel(input.action, input.targetType);
     const body = `${actorName} đã ${label}${input.reason ? ` · ${input.reason}` : ''}`.slice(0, 500);
-
     for (const recipientId of recipientIds) {
       if (explicitSettings.get(recipientId) === false) continue;
 
@@ -139,6 +210,100 @@ export class NotificationsService {
         },
       });
     }
+  }
+
+  private async resolveAssignedUsers(
+    tx: Prisma.TransactionClient,
+    input: AuditInput,
+  ): Promise<string[]> {
+    const targetId = input.targetId;
+    if (!targetId) return [];
+
+    if (input.targetType === 'customer') {
+      const assignments = await tx.customerAssignment.findMany({
+        where: { customerId: targetId, endedAt: null },
+        select: { adviserId: true },
+      });
+      return assignments.map(({ adviserId }) => adviserId);
+    }
+
+    if (input.targetType === 'loan_request') {
+      const loanRequest = await tx.loanRequest.findUnique({
+        where: { id: targetId },
+        select: { customerId: true },
+      });
+      if (!loanRequest) return [];
+      const assignments = await tx.customerAssignment.findMany({
+        where: { customerId: loanRequest.customerId, endedAt: null },
+        select: { adviserId: true },
+      });
+      return assignments.map(({ adviserId }) => adviserId);
+    }
+
+    if (input.targetType === 'loan_contract') {
+      const contract = await tx.loanContract.findUnique({
+        where: { id: targetId },
+        select: { customerId: true },
+      });
+      if (!contract) return [];
+      const assignments = await tx.customerAssignment.findMany({
+        where: { customerId: contract.customerId, endedAt: null },
+        select: { adviserId: true },
+      });
+      return assignments.map(({ adviserId }) => adviserId);
+    }
+
+    if (input.targetType === 'loan_contract_disbursement') {
+      const disbursement = await tx.loanContractDisbursement.findUnique({
+        where: { id: targetId },
+        select: { contract: { select: { customerId: true } } },
+      });
+      if (!disbursement) return [];
+      const assignments = await tx.customerAssignment.findMany({
+        where: { customerId: disbursement.contract.customerId, endedAt: null },
+        select: { adviserId: true },
+      });
+      return assignments.map(({ adviserId }) => adviserId);
+    }
+
+    if (input.targetType === 'task') {
+      const assignments = await tx.taskAssignment.findMany({
+        where: { taskId: targetId },
+        select: { assigneeId: true },
+      });
+      return assignments.map(({ assigneeId }) => assigneeId);
+    }
+
+    if (input.targetType === 'task-result') {
+      const result = await tx.taskResult.findUnique({
+        where: { id: targetId },
+        select: { assignment: { select: { assigneeId: true } } },
+      });
+      return result ? [result.assignment.assigneeId] : [];
+    }
+
+    if (input.targetType === 'task-evidence-file') {
+      const evidence = await tx.taskResultEvidence.findFirst({
+        where: { fileId: targetId },
+        select: { result: { select: { assignment: { select: { assigneeId: true } } } } },
+      });
+      return evidence ? [evidence.result.assignment.assigneeId] : [];
+    }
+
+    if (input.targetType === 'duplicate_candidate') {
+      const candidate = await tx.duplicateCandidate.findUnique({
+        where: { id: targetId },
+        select: { customerId: true },
+      });
+      if (!candidate) return [];
+      const assignments = await tx.customerAssignment.findMany({
+        where: { customerId: candidate.customerId, endedAt: null },
+        select: { adviserId: true },
+      });
+      return assignments.map(({ adviserId }) => adviserId);
+    }
+
+    return [];
   }
 
   private shouldNotify(action: string) {
@@ -197,28 +362,77 @@ export class NotificationsService {
   }
 
   private actionTitle(action: string, targetType: string) {
-    if (action.includes('customer')) return 'Cập nhật khách hàng';
-    if (action.includes('contract')) return 'Cập nhật hợp đồng';
-    if (action.includes('plan')) return 'Cập nhật kế hoạch';
-    if (action.includes('task')) return 'Cập nhật công việc';
-    if (action.includes('import')) return 'Cập nhật nhập khách hàng';
-    if (action.includes('branch')) return 'Cập nhật chi nhánh';
-    if (action.includes('user')) return 'Cập nhật nhân viên';
+    if (targetType === 'customer_status' || targetType === 'customer_status_workflow') {
+      return 'Cập nhật danh mục trạng thái';
+    }
+    if (targetType === 'plan-metric-catalog') return 'Cập nhật danh mục KPI';
+    if (action.includes('import') || targetType === 'customer-import-batch') {
+      return 'Cập nhật nhập khách hàng';
+    }
+    if (action.includes('customer') || targetType === 'customer') return 'Cập nhật khách hàng';
+    if (action.includes('contract') || targetType === 'loan_contract') return 'Cập nhật hợp đồng';
+    if (action.includes('plan') || targetType === 'plan') return 'Cập nhật kế hoạch';
+    if (action.includes('task') || targetType === 'task') return 'Cập nhật công việc';
+    if (action.includes('branch') || targetType === 'branch') return 'Cập nhật chi nhánh';
+    if (action.includes('user') || targetType === 'user') return 'Cập nhật nhân viên';
     if (action.includes('role')) return 'Cập nhật phân quyền';
-    return `Cập nhật ${targetType}`;
+    if (action.includes('loan_request')) return 'Cập nhật đề nghị vay';
+    if (action.includes('loan_product')) return 'Cập nhật sản phẩm vay';
+    return 'Cập nhật dữ liệu';
   }
 
   private actionLabel(action: string, targetType: string) {
-    if (action.endsWith('.created')) return `tạo ${targetType}`;
-    if (action.endsWith('.updated')) return `cập nhật ${targetType}`;
-    if (action.endsWith('.deleted') || action.endsWith('.disabled')) return `vô hiệu hóa ${targetType}`;
-    if (action.endsWith('.approved')) return `phê duyệt ${targetType}`;
-    if (action.endsWith('.rejected')) return `từ chối ${targetType}`;
-    if (action.endsWith('.submitted')) return `nộp ${targetType}`;
-    if (action.endsWith('.verified')) return `xác minh ${targetType}`;
-    if (action.endsWith('.assigned') || action.endsWith('.assignments')) return `phân công ${targetType}`;
-    if (action.includes('.status')) return `đổi trạng thái ${targetType}`;
-    if (action.includes('.completed')) return `hoàn tất ${targetType}`;
-    return `thực hiện thao tác ${action}`;
+    const entityLabels: Record<string, string> = {
+      customer: 'khách hàng',
+      customer_status: 'danh mục trạng thái',
+      customer_status_workflow: 'quy trình trạng thái',
+      loan_contract: 'hợp đồng',
+      loan_contract_disbursement: 'giải ngân',
+      loan_request: 'đề nghị vay',
+      loan_product: 'sản phẩm vay',
+      plan: 'kế hoạch',
+      'plan-metric-catalog': 'danh mục KPI',
+      task: 'công việc',
+      'task-result': 'kết quả công việc',
+      'task-evidence-file': 'tệp minh chứng',
+      'customer-import-batch': 'lô nhập khách hàng',
+      branch: 'chi nhánh',
+      user: 'nhân viên',
+      role: 'vai trò',
+      user_role_grant: 'phân quyền',
+      duplicate_candidate: 'hồ sơ trùng lặp',
+    };
+    const entity = entityLabels[targetType] ?? 'dữ liệu';
+    const knownLabels: Record<string, string> = {
+      'plan.submitted_for_approval': 'gửi kế hoạch chờ phê duyệt',
+      'task.result.submitted': 'nộp kết quả công việc',
+      'task.result.reviewed': 'xác minh kết quả công việc',
+      'task.result.evidence.deleted': 'xóa tệp minh chứng',
+      'loan_contract.external_ingested': 'đồng bộ hợp đồng',
+      'loan_contract.disbursement.recorded': 'ghi nhận giải ngân',
+      'loan_contract.document.uploaded': 'tải tài liệu hợp đồng',
+      'loan_contract.document.replaced': 'thay tài liệu hợp đồng',
+      'loan_contract.document.soft_deleted': 'xóa tài liệu hợp đồng',
+      'customer.duplicate.resolved': 'xử lý hồ sơ trùng lặp',
+      'customer.import.completed': 'hoàn tất nhập khách hàng',
+      'customer.import.failed': 'nhập khách hàng không thành công',
+      'organization.branch.manager.assigned': 'phân công quản lý chi nhánh',
+      'organization.branch.manager.unassigned': 'gỡ phân công quản lý chi nhánh',
+      'access.role.permissions_changed': 'cập nhật quyền của vai trò',
+      'identity.user.soft_deleted': 'vô hiệu hóa nhân viên',
+    };
+    const knownLabel = knownLabels[action];
+    if (knownLabel) return knownLabel;
+    if (action.includes('.status.')) return `cập nhật trạng thái ${entity}`;
+    if (action.endsWith('.created')) return `tạo ${entity}`;
+    if (action.endsWith('.updated')) return `cập nhật ${entity}`;
+    if (action.endsWith('.deleted') || action.endsWith('.disabled')) return `vô hiệu hóa ${entity}`;
+    if (action.endsWith('.approved')) return `phê duyệt ${entity}`;
+    if (action.endsWith('.rejected')) return `từ chối ${entity}`;
+    if (action.endsWith('.submitted')) return `nộp ${entity}`;
+    if (action.endsWith('.verified')) return `xác minh ${entity}`;
+    if (action.endsWith('.assigned') || action.endsWith('.assignments')) return `phân công ${entity}`;
+    if (action.endsWith('.completed')) return `hoàn tất ${entity}`;
+    return `cập nhật ${entity}`;
   }
 }

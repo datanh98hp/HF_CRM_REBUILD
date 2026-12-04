@@ -168,6 +168,60 @@ describe('TasksService', () => {
     service = new TasksService(prisma, access, audit, evidenceStorage);
   });
 
+  it('resolves a notification link to the task assignment visible to the requesting user', async () => {
+    prisma.task.findFirst.mockResolvedValue({
+      id: taskId,
+      planId,
+      branchId,
+      assignments: [{ id: assignmentId, assigneeId: actor.id }],
+      results: [],
+    });
+
+    await expect(service.context(actor, assignmentId)).resolves.toEqual({
+      planId,
+      taskId,
+      assignmentId,
+    });
+    expect(access.hasResourceAccess).toHaveBeenCalledWith(
+      actor.id,
+      'tasks.read',
+      undefined,
+      { assigneeId: actor.id, branchId },
+    );
+  });
+
+  it('resolves legacy task-result links to their owning assignment', async () => {
+    prisma.task.findFirst.mockResolvedValue({
+      id: taskId,
+      planId,
+      branchId,
+      assignments: [
+        { id: assignmentId, assigneeId: secondAssigneeId },
+        { id: 'target-assignment-id', assigneeId: actor.id },
+      ],
+      results: [{ assignmentId: 'target-assignment-id' }],
+    });
+
+    await expect(service.context(actor, resultId)).resolves.toEqual({
+      planId,
+      taskId,
+      assignmentId: 'target-assignment-id',
+    });
+  });
+
+  it('does not disclose task context when the user cannot read its assignments', async () => {
+    prisma.task.findFirst.mockResolvedValue({
+      id: taskId,
+      planId,
+      branchId,
+      assignments: [{ id: assignmentId, assigneeId: secondAssigneeId }],
+      results: [],
+    });
+    access.hasResourceAccess.mockResolvedValue(false);
+
+    await expect(service.context(actor, assignmentId)).rejects.toBeInstanceOf(ForbiddenException);
+  });
+
   it('creates one assignment with its own target for each eligible recipient', async () => {
     const result = await service.create(actor, planId, {
       metricId,

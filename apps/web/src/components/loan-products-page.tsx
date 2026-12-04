@@ -88,6 +88,25 @@ const statusVariants: Record<LoanProduct['status'], 'secondary' | 'default' | 'o
 };
 const inputClass = 'h-11 bg-white text-base md:h-10 md:text-sm';
 const PRODUCT_PAGE_SIZES = [5, 10, 20, 50, 100];
+const loanTypeBadgeColors = [
+  'bg-sky-50 text-sky-700',
+  'bg-emerald-50 text-emerald-700',
+  'bg-violet-50 text-violet-700',
+  'bg-amber-50 text-amber-800',
+  'bg-rose-50 text-rose-700',
+  'bg-cyan-50 text-cyan-700',
+  'bg-indigo-50 text-indigo-700',
+  'bg-orange-50 text-orange-800',
+];
+
+function loanTypeBadgeColor(value: string) {
+  let hash = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    hash = (hash * 31 + value.charCodeAt(index)) >>> 0;
+  }
+  return loanTypeBadgeColors[hash % loanTypeBadgeColors.length];
+}
+
 const loanTypeOptions = [
   'Gói hỗ trợ ngắn hạn',
   'Gói sản phẩm trung, dài hạn',
@@ -158,7 +177,7 @@ export function LoanProductsPage() {
     )
   );
   return (
-    <WorkspaceLayout activeSection="products" requiredPermission={['loan-products.read', 'loan-products.manage']}>
+    <WorkspaceLayout activeSection="products" requiredPermission="loan-products.read">
       <LoanProductsWorkspace
         accessToken={session.accessToken}
         request={request}
@@ -192,6 +211,7 @@ function LoanProductsWorkspace({
   const [products, setProducts] = useState<LoanProduct[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedId, setSelectedId] = useState('');
+  const [requestedProductId, setRequestedProductId] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -289,6 +309,31 @@ function LoanProductsWorkspace({
   useEffect(() => {
     if (!isMobileLayout) setMobileDetailOpen(false);
   }, [isMobileLayout]);
+
+  useEffect(() => {
+    setRequestedProductId(new URLSearchParams(window.location.search).get('productId') ?? '');
+  }, []);
+
+  useEffect(() => {
+    if (!requestedProductId) return;
+    const targetIndex = filteredProducts.findIndex(({ id }) => id === requestedProductId);
+    if (targetIndex >= 0) {
+      setSelectedId(requestedProductId);
+      setProductPage(Math.floor(targetIndex / productPageSize) + 1);
+      setEditorMode(null);
+      if (window.matchMedia('(max-width: 1279px)').matches) setMobileDetailOpen(true);
+      return;
+    }
+
+    if (products.some(({ id }) => id === requestedProductId) && hasActiveProductFilters) {
+      setProductSearch('');
+      setLoanTypeFilter('ALL');
+      setSourceFilter('ALL');
+      setMinimumInterestFilter('');
+      setMaximumInterestFilter('');
+      setProductPage(1);
+    }
+  }, [filteredProducts, hasActiveProductFilters, productPageSize, products, requestedProductId]);
 
   async function loadProducts() {
     setLoading(true);
@@ -687,7 +732,7 @@ function LoanProductsWorkspace({
               <table className="w-full table-fixed text-left">
                 <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
                   <tr>
-                    <th scope="col" className="w-[36%] px-4 py-3">Tên sản phẩm / Mã</th>
+                    <th scope="col" className="w-[36%] px-4 py-3">Tên sản phẩm</th>
                     <th scope="col" className="w-[14%] px-4 py-3 text-right">Lãi suất năm</th>
                     <th scope="col" className="w-[20%] px-4 py-3">Nguồn</th>
                     <th scope="col" className="w-[30%] px-4 py-3">Loại</th>
@@ -701,18 +746,22 @@ function LoanProductsWorkspace({
                           type="button"
                           aria-current={selectedId === product.id ? 'true' : undefined}
                           onClick={() => { setSelectedId(product.id); setEditorMode(null); setDeleteConfirmOpen(false); }}
-                          className="flex w-full min-w-0 items-center justify-between gap-2 text-left"
+                          className="flex w-full min-w-0 text-left"
                         >
                           <span className="min-w-0">
                             <span className="block break-words font-medium text-slate-950">{product.name}</span>
-                            <span className="mt-0.5 block break-all text-xs text-slate-500">{product.code}</span>
                           </span>
-                          <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
                         </button>
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">{formatInterestRate(product.annualInterestRate)}</td>
                       <td className="break-words px-4 py-3">{product.source || '—'}</td>
-                      <td className="break-words px-4 py-3">{product.loanType || '—'}</td>
+                      <td className="px-4 py-3">
+                        <Badge className={`max-w-full ${loanTypeBadgeColor(product.loanType)}`}>
+                          <span className="truncate" title={product.loanType || '—'}>
+                            {product.loanType || '—'}
+                          </span>
+                        </Badge>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -727,17 +776,15 @@ function LoanProductsWorkspace({
                     onClick={() => { setSelectedId(product.id); setEditorMode(null); setDeleteConfirmOpen(false); if (isMobileLayout) setMobileDetailOpen(true); }}
                     className={`w-full px-4 py-3 text-left hover:bg-teal-50 sm:px-5 ${selectedId === product.id ? 'bg-teal-50' : ''}`}
                   >
-                    <span className="flex min-w-0 items-center justify-between gap-3">
+                    <span className="flex min-w-0 items-center">
                       <span className="min-w-0">
                         <span className="block break-words font-medium text-slate-950">{product.name}</span>
-                        <span className="mt-0.5 block break-all text-xs text-slate-500">{product.code}</span>
                       </span>
-                      <ChevronRight aria-hidden="true" className="size-4 shrink-0 text-slate-400" />
                     </span>
                     <span className="mt-3 grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 text-sm">
                       <span className="min-w-0"><span className="block text-xs text-slate-500">Lãi suất năm</span><span className="tabular-nums">{formatInterestRate(product.annualInterestRate)}</span></span>
                       <span className="min-w-0"><span className="block text-xs text-slate-500">Nguồn</span><span className="block break-words">{product.source || '—'}</span></span>
-                      <span className="col-span-2 min-w-0"><span className="block text-xs text-slate-500">Loại</span><span className="block break-words">{product.loanType || '—'}</span></span>
+                      <span className="col-span-2 min-w-0"><span className="block text-xs text-slate-500">Loại</span><Badge className={`max-w-full ${loanTypeBadgeColor(product.loanType)}`}><span className="truncate" title={product.loanType || '—'}>{product.loanType || '—'}</span></Badge></span>
                     </span>
                   </button>
                 </li>

@@ -37,6 +37,7 @@ export function RolesPage() {
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [permissionCatalog, setPermissionCatalog] = useState<PermissionOption[]>([]);
   const [selectedRoleKey, setSelectedRoleKey] = useState('');
+  const [requestedRoleId, setRequestedRoleId] = useState('');
   const [rolePermissionDraft, setRolePermissionDraft] = useState<RolePermission[]>([]);
   const [newRoleKey, setNewRoleKey] = useState('CUSTOM_');
   const [newRoleName, setNewRoleName] = useState('');
@@ -44,9 +45,13 @@ export function RolesPage() {
   const [loading, setLoading] = useState(true);
   const canReadUsers = can('users.read');
   const canReadBranches = can('branches.read');
-  const canReadPermissions = can('permissions.read');
-  const canManageRoles = can('roles.manage');
+  const canReadPermissions = can('permissions.read', 'ALL');
+  const canManageRoles = can('roles.manage', 'ALL');
   const selectedRole = roles.find((role) => role.key === selectedRoleKey);
+
+  useEffect(() => {
+    setRequestedRoleId(new URLSearchParams(window.location.search).get('roleId') ?? '');
+  }, []);
 
   useEffect(() => {
     if (!session) return;
@@ -72,6 +77,11 @@ export function RolesPage() {
     });
     return () => { active = false; };
   }, [canReadPermissions, session, setError]);
+
+  useEffect(() => {
+    const role = roles.find(({ id, key }) => id === requestedRoleId || key === requestedRoleId);
+    if (role) selectRole(role.key);
+  }, [requestedRoleId, roles]);
 
   function selectRole(roleKey: string) {
     setSelectedRoleKey(roleKey);
@@ -164,7 +174,7 @@ export function RolesPage() {
   }
 
   return (
-    <WorkspaceLayout activeSection="roles" requiredPermission="roles.read">
+    <WorkspaceLayout activeSection="roles" requiredPermission="roles.read" requiredPermissionScope="ALL">
       <main className="account-layout">
         <section className="account-content access-content">
           <p className="eyebrow">RBAC · VAI TRÒ VÀ PHẠM VI</p>

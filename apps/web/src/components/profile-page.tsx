@@ -135,7 +135,7 @@ export function ProfilePage() {
               <button className="secondary-button" onClick={() => router.push('/branches')}>Mở chi nhánh</button>
             </section>
           )}
-          {can('roles.read') && (
+          {can('roles.read', 'ALL') && (
             <section className="security-card">
               <div><span className="security-icon">▦</span><div><strong>Vai trò & phân quyền</strong><p>Quản lý nhóm quyền chức năng và phạm vi dữ liệu RBAC.</p></div></div>
               <button className="secondary-button" onClick={() => router.push('/roles')}>Mở ma trận</button>

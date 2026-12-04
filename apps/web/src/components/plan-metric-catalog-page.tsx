@@ -55,6 +55,7 @@ export function PlanMetricCatalogPage() {
   );
   const [items, setItems] = useState<CatalogItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [requestedMetricId, setRequestedMetricId] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [requestVersion, setRequestVersion] = useState(0);
@@ -67,6 +68,10 @@ export function PlanMetricCatalogPage() {
   const [notice, setNotice] = useState('');
 
   const selectedItem = items.find((item) => item.id === selectedId) ?? null;
+
+  useEffect(() => {
+    setRequestedMetricId(new URLSearchParams(window.location.search).get('metricId') ?? '');
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -97,6 +102,12 @@ export function PlanMetricCatalogPage() {
 
     return () => { active = false; };
   }, [accessToken, canReadCatalog, requestVersion]);
+
+  useEffect(() => {
+    if (requestedMetricId && items.some(({ id }) => id === requestedMetricId)) {
+      setSelectedId(requestedMetricId);
+    }
+  }, [items, requestedMetricId]);
 
   function openCreateDialog() {
     setEditingItem(null);

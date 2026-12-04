@@ -14,6 +14,7 @@ import { usePathname, useRouter } from 'next/navigation';
 import { request, SESSION_EXPIRED_EVENT, SESSION_EXPIRED_MESSAGE } from '@/lib/crm-api';
 
 export type Session = { accessToken: string; passwordChangeRequired: boolean };
+export type PermissionScope = 'OWN' | 'ASSIGNED' | 'BRANCH' | 'ALL';
 export type Staff = {
   id: string;
   username: string;
@@ -26,7 +27,7 @@ export type Staff = {
     name: string;
     scope: { branch?: { id: string; code: string; name: string }; global?: boolean };
   }[];
-  permissions: { key: string; scopes: string[] }[];
+  permissions: { key: string; scopes: PermissionScope[] }[];
 };
 
 type CrmSessionContextValue = {
@@ -37,7 +38,7 @@ type CrmSessionContextValue = {
   error: string;
   notice: string;
   mustChangePassword: boolean;
-  can: (permission: string) => boolean;
+  can: (permission: string, scope?: PermissionScope) => boolean;
   setBusy: (busy: boolean) => void;
   setError: (message: string) => void;
   setNotice: (message: string) => void;
@@ -103,7 +104,9 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
 
   const mustChangePassword = Boolean(session?.passwordChangeRequired || staff?.mustChangePassword);
   const can = useCallback(
-    (permission: string) => Boolean(staff?.permissions.some((item) => item.key === permission)),
+    (permission: string, scope?: PermissionScope) => Boolean(staff?.permissions.some(
+      (item) => item.key === permission && (!scope || item.scopes.includes(scope)),
+    )),
     [staff],
   );
 

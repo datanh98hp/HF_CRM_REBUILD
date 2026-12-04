@@ -33,19 +33,24 @@ export function BranchesPage() {
   const { session, staff, can, busy, setBusy, error, setError, notice, setNotice } = useCrmSession();
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [managerCandidates, setManagerCandidates] = useState<ManagerCandidate[]>([]);
+  const [targetBranchId, setTargetBranchId] = useState('');
   const [loading, setLoading] = useState(true);
   const [branchCode, setBranchCode] = useState('');
   const [branchName, setBranchName] = useState('');
   const [branchParent, setBranchParent] = useState('');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const canReadUsers = can('users.read');
-  const canReadRoles = can('roles.read');
+  const canReadRoles = can('roles.read', 'ALL');
   const canManageBranches = can('branches.manage');
   const canManageBranchManagers = Boolean(
     canReadUsers && staff?.permissions.some(
       (permission) => permission.key === 'branches.manage' && permission.scopes.includes('ALL'),
     ),
   );
+
+  useEffect(() => {
+    setTargetBranchId(new URLSearchParams(window.location.search).get('branchId') ?? '');
+  }, []);
 
   useEffect(() => {
     if (!session) return;
@@ -71,6 +76,11 @@ export function BranchesPage() {
     });
     return () => { active = false; };
   }, [canManageBranchManagers, session, setError]);
+
+  useEffect(() => {
+    if (!targetBranchId || !branches.some(({ id }) => id === targetBranchId)) return;
+    document.getElementById(`branch-${targetBranchId}`)?.scrollIntoView({ block: 'center' });
+  }, [branches, targetBranchId]);
 
   async function createBranch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -245,7 +255,11 @@ export function BranchesPage() {
                         ),
                       );
                       return (
-                        <tr key={branch.id}>
+                        <tr
+                          id={`branch-${branch.id}`}
+                          data-notification-target={targetBranchId === branch.id ? '' : undefined}
+                          key={branch.id}
+                        >
                           <td><span className="table-chip">{branch.code}</span></td>
                           <td><strong>{branch.name}</strong><small>{branch.manager?.displayName ?? 'Chưa gán quản lý'}</small></td>
                           <td>{parent ? `${parent.name} · ${parent.code}` : 'Gốc'}</td>

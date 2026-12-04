@@ -24,7 +24,7 @@ describe('NotificationsService', () => {
           targetId: 'customer-id',
           branchId: 'branch-id',
           title: 'Cập nhật khách hàng',
-          body: 'Nhân viên đã cập nhật customer',
+          body: 'Nhân viên đã cập nhật khách hàng',
           readAt: null,
           createdAt: new Date('2026-12-03T04:00:00.000Z'),
         }]),
@@ -32,12 +32,16 @@ describe('NotificationsService', () => {
     };
     const service = new NotificationsService(prisma as any);
 
-    await service.list('manager-id');
+    const items = await service.list('manager-id');
 
     expect(prisma.userNotification.findMany).toHaveBeenCalledWith({
       where: { recipientId: 'manager-id', readAt: null },
       orderBy: { createdAt: 'desc' },
       take: 10,
+    });
+    expect(items[0]).toMatchObject({
+      title: 'Cập nhật khách hàng',
+      body: 'Nhân viên đã cập nhật khách hàng',
     });
   });
 
@@ -47,6 +51,9 @@ describe('NotificationsService', () => {
         findMany: jest.fn(async ({ where }: any) => where?.role
           ? []
           : [{ branchId: 'child-branch' }, { branchId: 'unrelated-branch' }]),
+      },
+      customerAssignment: {
+        findMany: jest.fn(async () => []),
       },
       branch: {
         findUnique: jest.fn(async ({ where }: any) => {
@@ -104,7 +111,7 @@ describe('NotificationsService', () => {
         recipientId: 'child-manager',
         actorId: 'adviser-an',
         action: 'customer.status.changed',
-        body: 'Tư vấn viên An đã đổi trạng thái customer · Đã liên hệ khách hàng',
+        body: 'Tư vấn viên An đã cập nhật trạng thái khách hàng · Đã liên hệ khách hàng',
       }),
     }));
     expect(tx.userNotification.create).not.toHaveBeenCalledWith(expect.objectContaining({
@@ -120,6 +127,9 @@ describe('NotificationsService', () => {
       userRoleGrant: {
         findMany: jest.fn(async ({ where }: any) =>
           where?.role ? [{ userId: 'role-manager' }] : []),
+      },
+      customerAssignment: {
+        findMany: jest.fn(async () => []),
       },
       branch: {
         findUnique: jest.fn(async () => ({
@@ -168,6 +178,85 @@ describe('NotificationsService', () => {
     }));
   });
 
+  it('sends task-result notifications to the assignee with their result target', async () => {
+    const tx: any = {
+      userRoleGrant: {
+        findMany: jest.fn(async () => []),
+      },
+      branch: {
+        findUnique: jest.fn(async () => ({
+          id: 'branch-id',
+          parentId: null,
+          managerUserId: null,
+        })),
+      },
+      taskResult: {
+        findUnique: jest.fn(async () => ({
+          taskId: 'task-id',
+          assignmentId: 'assignment-id',
+          assignment: { assigneeId: 'assignee-id' },
+        })),
+      },
+      user: {
+        findUnique: jest.fn(async () => ({ displayName: 'Quản lý', username: 'manager' })),
+      },
+      userNotificationSetting: {
+        findMany: jest.fn(async () => []),
+      },
+      userNotification: {
+        create: jest.fn(async ({ data }: any) => ({ id: 'notification-id', ...data })),
+      },
+    };
+    const service = new NotificationsService({} as any);
+
+    await service.publishFromAudit(tx, {
+      actor: { id: 'manager-id', type: 'STAFF' },
+      action: 'task.result.submitted',
+      targetType: 'task-result',
+      targetId: 'result-id',
+      branchId: 'branch-id',
+    });
+
+    expect(tx.userNotification.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        recipientId: 'assignee-id',
+        targetType: 'task-result',
+        targetId: 'result-id',
+        body: 'Quản lý đã nộp kết quả công việc',
+      }),
+    }));
+  });
+
+  it('translates legacy action keys and normalizes old target links', async () => {
+    const prisma = {
+      userNotification: {
+        findMany: jest.fn(async () => [{
+          id: 'notification-id',
+          actorId: 'actor-id',
+          action: 'loan_request.created',
+          targetType: 'loan_request',
+          targetId: 'loan-request-id',
+          branchId: 'branch-id',
+          title: 'loan_request.created',
+          body: 'Quản lý đã thực hiện thao tác loan_request.created',
+          readAt: null,
+          createdAt: new Date('2026-12-03T04:00:00.000Z'),
+        }]),
+      },
+      loanRequest: {
+        findUnique: jest.fn(async () => ({ customerId: 'customer-id' })),
+      },
+    };
+    const service = new NotificationsService(prisma as any);
+
+    await expect(service.list('manager-id')).resolves.toEqual([expect.objectContaining({
+      targetType: 'customer',
+      targetId: 'customer-id',
+      title: 'Cập nhật đề nghị vay',
+      body: 'Quản lý đã tạo đề nghị vay',
+    })]);
+  });
+
   it('streams only persisted notifications for the requested recipient after the cutoff', async () => {
     const createdAt = new Date('2026-12-03T04:00:00.000Z');
     const prisma = {
@@ -180,7 +269,7 @@ describe('NotificationsService', () => {
           targetId: 'customer-id',
           branchId: 'branch-id',
           title: 'Cập nhật khách hàng',
-          body: 'Nhân viên đã cập nhật customer',
+          body: 'Nhân viên đã cập nhật khách hàng',
           readAt: null,
           createdAt,
         }]),
@@ -197,7 +286,7 @@ describe('NotificationsService', () => {
       targetId: 'customer-id',
       branchId: 'branch-id',
       title: 'Cập nhật khách hàng',
-      body: 'Nhân viên đã cập nhật customer',
+      body: 'Nhân viên đã cập nhật khách hàng',
       readAt: null,
       createdAt: createdAt.toISOString(),
     }]);

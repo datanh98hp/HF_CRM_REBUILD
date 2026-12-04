@@ -771,16 +771,6 @@ try {
       }));
     }
 
-    const branchManagerPermissions = [
-      'branches.read', 'users.read', 'users.manage', 'roles.read', 'roles.manage', 'audit.read',
-      'customers.read', 'customers.manage', 'customers.import', 'customers.assign', 'customers.duplicates.review',
-      'loan-requests.read', 'loan-requests.manage', 'loan-contracts.read', 'loan-contracts.manage',
-      'loan-contracts.review', 'loan-contracts.status.manage', 'loan-contracts.ingest',
-      'loan-products.read', 'loan-products.manage', 'loan-products.publish',
-      'plans.read', 'plans.manage', 'plans.approve',
-      'tasks.read', 'tasks.manage', 'tasks.submit', 'tasks.verify', 'kpi.read',
-      'reports.read',
-    ];
     const advisingPermissions = [
       'customers.read', 'customers.manage', 'loan-requests.read', 'loan-requests.manage', 'loan-contracts.read',
       'loan-contracts.manage', 'loan-products.read',
@@ -790,7 +780,7 @@ try {
     const defaults = new Map([
       ['OPERATOR', permissionCatalog.map(({ key }) => [key, AccessScope.ALL])],
       ['ADMIN', permissionCatalog.map(({ key }) => [key, AccessScope.ALL])],
-      ['MANAGE', branchManagerPermissions.map((key) => [key, AccessScope.BRANCH])],
+      ['MANAGE', []],
       ['ADVISING', advisingPermissions.map((key) => [key, AccessScope.ASSIGNED])],
     ]);
     for (const [roleKey, permissions] of defaults) {

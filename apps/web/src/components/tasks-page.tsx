@@ -490,6 +490,7 @@ export function TasksPage() {
 
   const [plans, setPlans] = useState<Plan[]>([]);
   const [selectedPlanId, setSelectedPlanId] = useState('');
+  const [requestedTaskTarget, setRequestedTaskTarget] = useState('');
   const [loadingPlans, setLoadingPlans] = useState(true);
   const [plansError, setPlansError] = useState('');
   const [plansRequestVersion, setPlansRequestVersion] = useState(0);
@@ -582,6 +583,10 @@ export function TasksPage() {
   const canCreateTask = Boolean(canManageTasks && selectedPlan?.status === 'ACTIVE');
 
   useEffect(() => {
+    setRequestedTaskTarget(new URLSearchParams(window.location.search).get('taskId') ?? '');
+  }, []);
+
+  useEffect(() => {
     let active = true;
     setPlans([]);
     setSelectedPlanId('');
@@ -612,6 +617,22 @@ export function TasksPage() {
   }, [accessToken, canReadPlans, plansRequestVersion]);
 
   useEffect(() => {
+    if (!accessToken || !requestedTaskTarget) return;
+    let active = true;
+    void request<{ planId: string }>('/tasks/' + encodeURIComponent(requestedTaskTarget) + '/context', {}, accessToken)
+      .then(({ planId }) => {
+        if (!active) return;
+        setTaskView('ALL');
+        setSelectedPlanId(planId);
+      })
+      .catch((cause: unknown) => {
+        if (active) setTasksError(errorMessage(cause, 'Không thể mở công việc được thông báo.'));
+      });
+
+    return () => { active = false; };
+  }, [accessToken, requestedTaskTarget]);
+
+  useEffect(() => {
     let active = true;
     setTasks([]);
     setSelectedTaskId(null);
@@ -630,7 +651,10 @@ export function TasksPage() {
         if (!active) return;
         setTasks(nextTasks);
         const firstTask = nextTasks.find((task) => task.status !== 'COMPLETED') ?? nextTasks[0];
-        setSelectedTaskId(firstTask?.id ?? null);
+        const linkedTask = nextTasks.find((task) =>
+          task.id === requestedTaskTarget || task.taskId === requestedTaskTarget,
+        );
+        setSelectedTaskId(linkedTask?.id ?? firstTask?.id ?? null);
       })
       .catch((cause: unknown) => {
         if (active) setTasksError(errorMessage(cause, 'Không thể tải danh sách công việc.'));
@@ -654,13 +678,13 @@ export function TasksPage() {
     }
 
     return () => { active = false; };
-  }, [accessToken, canReadKpi, refreshVersion, selectedPlanId]);
+  }, [accessToken, canReadKpi, refreshVersion, requestedTaskTarget, selectedPlanId]);
 
   useEffect(() => {
-    setTaskView('OPEN');
+    setTaskView(requestedTaskTarget ? 'ALL' : 'OPEN');
     setBranchFilter(ALL_BRANCHES);
     setNotice('');
-  }, [selectedPlanId]);
+  }, [requestedTaskTarget, selectedPlanId]);
 
   useEffect(() => {
     if (!previewEvidence || !accessToken) {

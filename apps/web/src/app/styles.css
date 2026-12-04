@@ -906,6 +906,33 @@
   .notification-list article time {
     @apply mt-1 block text-[10px] text-slate-500;
   }
+  .notification-item-row {
+    @apply flex items-start gap-2;
+  }
+  .notification-item-link,.notification-item-copy {
+    @apply min-w-0 flex-1;
+  }
+  .notification-item-link {
+    @apply rounded-sm no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+  }
+  .notification-item-link:hover .notification-item-target {
+    @apply underline;
+  }
+  .notification-item-target {
+    @apply mt-2 inline-flex min-h-7 items-center gap-1 text-xs font-semibold text-teal-700 underline-offset-4;
+  }
+  .notification-item-target svg {
+    @apply size-3.5;
+  }
+  .notification-mark-one {
+    @apply mt-0.5 grid size-8 shrink-0 place-items-center rounded-md text-slate-500 hover:bg-white hover:text-teal-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring;
+  }
+  .notification-mark-one svg {
+    @apply size-4;
+  }
+  [data-notification-target] {
+    @apply bg-teal-50 outline outline-1 outline-teal-300;
+  }
   .notification-empty {
     @apply px-3 py-8 text-center text-sm text-slate-500;
   }

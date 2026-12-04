@@ -27,6 +27,7 @@ export function StaffPage() {
   const router = useRouter();
   const { session, staff, can, busy, setBusy, error, setError, notice, setNotice } = useCrmSession();
   const [users, setUsers] = useState<ManagedUser[]>([]);
+  const [targetUserId, setTargetUserId] = useState('');
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [loading, setLoading] = useState(true);
@@ -40,7 +41,7 @@ export function StaffPage() {
   const [deleteReason, setDeleteReason] = useState('');
   const focusListAfterDelete = useRef(false);
   const userListTitleRef = useRef<HTMLDivElement>(null);
-  const canReadRoles = can('roles.read');
+  const canReadRoles = can('roles.read', 'ALL');
   const canReadBranches = can('branches.read');
   const canManageUsers = can('users.manage');
   const canManageRoles = can('roles.manage');
@@ -48,6 +49,10 @@ export function StaffPage() {
     staff?.permissions.some(({ key, scopes }) => key === 'users.manage' && scopes.includes('ALL'))
     && staff.roles.some(({ scope }) => scope.global),
   );
+
+  useEffect(() => {
+    setTargetUserId(new URLSearchParams(window.location.search).get('userId') ?? '');
+  }, []);
 
   const loadUsers = useCallback(async (token: string) => {
     setUsers(await request<ManagedUser[]>('/access/users', {}, token));
@@ -78,6 +83,11 @@ export function StaffPage() {
     });
     return () => { active = false; };
   }, [canReadBranches, canReadRoles, session, setError]);
+
+  useEffect(() => {
+    if (!targetUserId || !users.some(({ id }) => id === targetUserId)) return;
+    document.getElementById(`staff-user-${targetUserId}`)?.scrollIntoView({ block: 'center' });
+  }, [targetUserId, users]);
 
   async function createUser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -305,7 +315,11 @@ export function StaffPage() {
                   <table>
                     <thead><tr><th>Nhân viên</th><th>Vai trò · Chi nhánh</th><th>Trạng thái</th>{canManageUsers && <th>Thao tác</th>}</tr></thead>
                     <tbody>{users.map((user) => (
-                      <tr key={user.id}>
+                      <tr
+                        id={`staff-user-${user.id}`}
+                        data-notification-target={targetUserId === user.id ? '' : undefined}
+                        key={user.id}
+                      >
                         <td><strong>{user.displayName}</strong><small>@{user.username}</small></td>
                         <td>
                           {user.roleGrants.map((grant) => (

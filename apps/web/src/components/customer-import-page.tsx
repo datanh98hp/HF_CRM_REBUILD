@@ -145,6 +145,7 @@ export function CustomerImportPage() {
   const [branchesLoaded, setBranchesLoaded] = useState(false);
   const [branchesError, setBranchesError] = useState('');
   const [batches, setBatches] = useState<ImportBatch[]>([]);
+  const [targetBatchId, setTargetBatchId] = useState('');
   const [pageError, setPageError] = useState('');
   const [uploadError, setUploadError] = useState('');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -203,6 +204,15 @@ export function CustomerImportPage() {
   }, [session]);
 
   const hasPendingBatches = batches.some((batch) => ACTIVE_BATCH_STATUSES.has(batch.status));
+
+  useEffect(() => {
+    setTargetBatchId(new URLSearchParams(window.location.search).get('batchId') ?? '');
+  }, []);
+
+  useEffect(() => {
+    if (!targetBatchId || !batches.some(({ id }) => id === targetBatchId)) return;
+    document.getElementById(`import-batch-${targetBatchId}`)?.scrollIntoView({ block: 'center' });
+  }, [batches, targetBatchId]);
 
   async function showFailureDetails(batch: ImportBatch) {
     if (!session) return;
@@ -625,7 +635,12 @@ Trần Quốc Bảo,0987654321,,,,,,,`}
                   {batches.map((batch) => {
                     const isPending = ACTIVE_BATCH_STATUSES.has(batch.status);
                     return (
-                      <li key={batch.id} className="flex min-w-0 items-start gap-3 py-3">
+                      <li
+                        id={`import-batch-${batch.id}`}
+                        data-notification-target={targetBatchId === batch.id ? '' : undefined}
+                        key={batch.id}
+                        className="flex min-w-0 items-start gap-3 py-3"
+                      >
                         <div className="grid size-9 shrink-0 place-items-center rounded-lg bg-muted text-muted-foreground">
                           {isPending
                             ? <LoaderCircle className="size-4 animate-spin motion-reduce:animate-none" aria-hidden="true" />

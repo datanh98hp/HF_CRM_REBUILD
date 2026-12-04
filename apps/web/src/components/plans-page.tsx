@@ -163,6 +163,7 @@ export function PlansPage() {
   const accessToken = session?.accessToken;
   const [plans, setPlans] = useState<Plan[]>([]);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
+  const [requestedPlanId, setRequestedPlanId] = useState<string | null>(null);
   const [mobilePlanDetailOpen, setMobilePlanDetailOpen] = useState(false);
   const [loadingPlans, setLoadingPlans] = useState(true);
   const [plansError, setPlansError] = useState("");
@@ -222,6 +223,10 @@ export function PlansPage() {
   const showPlanSkeleton = useDelayedLoading(loadingPlans);
 
   useEffect(() => {
+    setRequestedPlanId(new URLSearchParams(window.location.search).get("planId"));
+  }, []);
+
+  useEffect(() => {
     let active = true;
     setPlans([]);
     setSelectedPlanId(null);
@@ -258,6 +263,12 @@ export function PlansPage() {
       active = false;
     };
   }, [accessToken, canReadPlans, plansRequestVersion]);
+
+  useEffect(() => {
+    if (requestedPlanId && plans.some((plan) => plan.id === requestedPlanId)) {
+      setSelectedPlanId(requestedPlanId);
+    }
+  }, [plans, requestedPlanId]);
 
   useEffect(() => {
     if (!mobilePlanDetailOpen) return;
@@ -705,7 +716,7 @@ export function PlansPage() {
   return (
     <WorkspaceLayout
       activeSection="plans"
-      requiredPermission={["plans.read", "plans.manage"]}
+      requiredPermission="plans.read"
     >
       <section className="space-y-5">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">

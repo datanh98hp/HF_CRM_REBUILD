@@ -4,6 +4,7 @@ import { useEffect, type ReactNode } from 'react';
 import { useRouter } from 'next/navigation';
 import { AppShell } from '@/components/app-shell';
 import { useCrmSession } from '@/components/crm-session';
+import type { PermissionScope } from '@/components/crm-session';
 
 type Section = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
 const sectionPaths: Record<Exclude<Section, null>, string> = {
@@ -29,11 +30,13 @@ const sectionPaths: Record<Exclude<Section, null>, string> = {
 export function WorkspaceLayout({
   activeSection,
   requiredPermission,
+  requiredPermissionScope,
   requiredRole,
   children,
 }: {
   activeSection: Section;
   requiredPermission?: string | string[];
+  requiredPermissionScope?: PermissionScope;
   requiredRole?: string | string[];
   children: ReactNode;
 }) {
@@ -45,8 +48,8 @@ export function WorkspaceLayout({
   ));
   const allowed = hasRequiredRole && (!requiredPermission || (
     Array.isArray(requiredPermission)
-      ? requiredPermission.some((permission) => can(permission))
-      : can(requiredPermission)
+      ? requiredPermission.some((permission) => can(permission, requiredPermissionScope))
+      : can(requiredPermission, requiredPermissionScope)
   ));
 
   useEffect(() => {
@@ -68,9 +71,9 @@ export function WorkspaceLayout({
       activeSection={activeSection}
       displayName={staff.displayName}
       username={staff.username}
-      canReadUsers={can('users.read') || can('users.manage')}
-      canReadBranches={can('branches.read') || can('branches.manage')}
-      canReadRoles={can('roles.read') || can('roles.manage')}
+      canReadUsers={can('users.read')}
+      canReadBranches={can('branches.read')}
+      canReadRoles={can('roles.read', 'ALL')}
       canReadAudit={can('audit.read')}
       canReadCustomers={can('customers.read')}
       canImportCustomers={can('customers.import')}
@@ -78,27 +81,11 @@ export function WorkspaceLayout({
         can('customer-statuses.manage')
         && staff?.roles.some((role) => ['ADMIN', 'OPERATOR'].includes(role.key) && role.scope.global),
       )}
-      canAccessPlans={can('plans.read') || can('plans.manage') || can('plans.approve')}
-      canReadPlanCatalog={can('plans.catalog.manage')}
-      canReadTasks={
-        can('tasks.read')
-        || can('tasks.manage')
-        || can('tasks.submit')
-        || can('tasks.verify')
-      }
-      canAccessProducts={
-        can('loan-products.read')
-        || can('loan-products.manage')
-        || can('loan-products.publish')
-        || can('loan-products.formula.manage')
-      }
-      canAccessContracts={
-        can('loan-contracts.read')
-        || can('loan-contracts.manage')
-        || can('loan-contracts.review')
-        || can('loan-contracts.status.manage')
-        || can('loan-contracts.ingest')
-      }
+      canAccessPlans={can('plans.read')}
+      canReadPlanCatalog={can('plans.read')}
+      canReadTasks={can('tasks.read')}
+      canAccessProducts={can('loan-products.read')}
+      canAccessContracts={can('loan-contracts.read')}
       canReadReports={can('reports.read')}
       busy={busy}
       onNavigate={(section) => {

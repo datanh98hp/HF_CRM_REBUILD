@@ -1,3 +1,5 @@
+name: hf-crm-test
+
 services:
   postgres:
     ports: !override
@@ -44,7 +46,7 @@ services:
 
 volumes:
   postgres_data:
-    name: hf_crm_test_postgres_data
+    name: ${TEST_POSTGRES_DATA_VOLUME_NAME:-hf_crm_test_postgres_data}
   redis_data:
     name: hf_crm_test_redis_data
   toolbox_node_modules:

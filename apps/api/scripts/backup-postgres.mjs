@@ -13,7 +13,7 @@ function parseArguments(argv) {
   for (let index = 0; index < argv.length; index += 1) {
     const name = argv[index];
     if (!name.startsWith('--') || !argv[index + 1] || argv[index + 1].startsWith('--')) {
-      throw new Error('Expected --environment <dev|test|prod> and --project-name <compose-project>');
+      throw new Error('Expected --environment <dev|test|prod|prod-local> and --project-name <compose-project>');
     }
     result[name.slice(2)] = argv[index + 1];
     index += 1;
@@ -21,13 +21,19 @@ function parseArguments(argv) {
   return result;
 }
 
-function composeArguments(environment, projectName, envFile) {
+function composeFilesForEnvironment(environment) {
+  if (environment === 'prod-local') {
+    return ['docker-compose.yml', 'docker-compose.prod.yml', 'docker-compose.prod-local.yml'];
+  }
+  return ['docker-compose.yml', `docker-compose.${environment}.yml`];
+}
+
+function composeArguments(projectName, envFile, composeFiles) {
   return [
     'compose',
     '--project-name', projectName,
     '--env-file', envFile,
-    '-f', resolve(repositoryRoot, 'docker-compose.yml'),
-    '-f', resolve(repositoryRoot, `docker-compose.${environment}.yml`),
+    ...composeFiles.flatMap((file) => ['-f', resolve(repositoryRoot, file)]),
   ];
 }
 
@@ -47,17 +53,19 @@ async function main() {
   const args = parseArguments(process.argv.slice(2));
   const environment = args.environment;
   const projectName = args['project-name'];
-  if (!['dev', 'test', 'prod'].includes(environment) || !projectName || !/^[a-z0-9][a-z0-9_-]*$/i.test(projectName)) {
+  if (!['dev', 'test', 'prod', 'prod-local'].includes(environment) ||
+      !projectName || !/^[a-z0-9][a-z0-9_-]*$/i.test(projectName)) {
     throw new Error('Specify a valid --environment and --project-name');
   }
 
-  const envFile = resolve(repositoryRoot, `.env.${environment}`);
+  const envFileName = environment === 'prod-local' ? '.env.prod.local' : `.env.${environment}`;
+  const envFile = resolve(repositoryRoot, envFileName);
   const environmentValues = dotenv.parse(await readFile(envFile));
   dotenv.config({ path: envFile });
   const expectedDatabase = process.env.POSTGRES_DB || environmentValues.POSTGRES_DB;
   if (!expectedDatabase) throw new Error('POSTGRES_DB is required in the selected environment');
   const key = parseBackupKey(process.env.BACKUP_ENCRYPTION_KEY?.trim() || environmentValues.BACKUP_ENCRYPTION_KEY);
-  const composeArgs = composeArguments(environment, projectName, envFile);
+  const composeArgs = composeArguments(projectName, envFile, composeFilesForEnvironment(environment));
   assertComposeTarget(composeArgs, expectedDatabase);
 
   const backupDirectory = resolve(repositoryRoot, 'backup');

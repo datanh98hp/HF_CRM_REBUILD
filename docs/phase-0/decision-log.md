@@ -1,7 +1,7 @@
 # Finance CRM — Sổ quyết định Giai đoạn 0
 
-**Trạng thái:** Các phương án mặc định được chấp thuận ngày 2026-11-05; các lựa chọn bổ sung được chốt đến ngày 2026-12-03. Một số giá trị cấu hình/vận hành vẫn cần cung cấp trước khi bật tính năng.
-**Ngày lập:** 2026-11-04; cập nhật 2026-12-03
+**Trạng thái:** Các phương án mặc định được chấp thuận ngày 2026-11-05; các lựa chọn bổ sung được chốt đến ngày 2026-12-04. Một số giá trị cấu hình/vận hành vẫn cần cung cấp trước khi bật tính năng.
+**Ngày lập:** 2026-11-04; cập nhật 2026-12-04
 
 | ID | Quyết định cần chốt | Đề xuất ban đầu | Tác động nếu chưa chốt | Chủ sở hữu đề xuất | Trạng thái |
 |---|---|---|---|---|---|
@@ -25,6 +25,7 @@
 | D0-18 | CUSTOMER authentication và ứng dụng khách hàng | Không đăng nhập bằng role `CUSTOMER`; CRM chỉ dành cho nhân viên, customer records vẫn được nhân viên quản lý | Ảnh hưởng auth, API, giao diện và dữ liệu khách hàng | Chủ sản phẩm + Security | Đã chốt 2026-12-03; loại bỏ mock login/token, customer-facing APIs và PWA |
 | D0-19 | Nhân viên hoàn tất hợp đồng | Quản lý chi nhánh hoặc người có quyền toàn hệ thống hoàn tất hợp đồng đã duyệt; bắt buộc lưu lý do; chấp nhận trạng thái `AWAITING_CUSTOMER_CONFIRMATION` cũ | Ảnh hưởng quyền và audit nghiệp vụ | Chủ sản phẩm | Đã chốt 2026-12-03 |
 | D0-20 | Thông báo thao tác cho quản lý phụ trách | Dùng SSE/in-app notifications; nhận mọi thao tác có audit từ nhân viên theo quản lý được cấp quyền `roles.manage` ở phạm vi chi nhánh và quản lý cấp cha; nếu chi nhánh chưa có grant này thì fallback `Branch.managerUserId`; cho phép bật/tắt theo người nhận | Ảnh hưởng recipient scope, lưu trữ sự kiện và trải nghiệm thông báo | Chủ sản phẩm + Security | Đã chốt 2026-12-03; notification lưu bền trong PostgreSQL |
+| D0-21 | Quyền mặc định của role MANAGE | Role định danh `MANAGE` không tự cấp quyền chức năng; cấp quyền cần thiết qua role tùy chỉnh, tránh quyền quản lý ngoài ma trận đã chọn | Ảnh hưởng quyền truy cập và menu quản trị của quản lý chi nhánh | Chủ sản phẩm + Security | Đã chốt 2026-12-04; seed đã cập nhật, migration dọn grants hiện có cần được xác minh trên DB đích |
 
 ## Các phản hồi của chủ yêu cầu — 2026-11-04 và 2026-11-05
 

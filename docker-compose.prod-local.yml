@@ -1,3 +1,5 @@
+name: hf-crm-prod-local
+
 services:
   caddy:
     ports: !override

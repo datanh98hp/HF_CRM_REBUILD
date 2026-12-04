@@ -32,11 +32,11 @@ Muốn thu hồi vai trò Quản lý, dùng nút `×` cạnh vai trò `MANAGE` t
 
 ## Vai trò và quyền
 
-Trang **Vai trò & quyền** dùng để xem hoặc cấu hình role tùy chỉnh và các permission/scope trong phạm vi được cấp. Với role `ADMIN`, có thể chọn/bỏ chọn toàn bộ quyền theo từng nhóm chức năng. `OPERATOR` là role hệ thống được bảo vệ, không chỉnh sửa ma trận tại trang này. Chỉ cấp quyền mà người thao tác có thẩm quyền ủy quyền; thay đổi role và grant được kiểm tra tại backend và ghi nhận audit.
+Trang **Vai trò & quyền** dùng để xem hoặc cấu hình role tùy chỉnh và các permission/scope trong phạm vi được cấp. Với role `ADMIN`, có thể chọn/bỏ chọn toàn bộ quyền theo từng nhóm chức năng. `OPERATOR` là role hệ thống được bảo vệ, không chỉnh sửa ma trận tại trang này. Role hệ thống `MANAGE` không có quyền chức năng mặc định; để quản lý chi nhánh thấy và dùng một chức năng, cấp quyền cần thiết qua role tùy chỉnh cho tài khoản đó. Chỉ cấp quyền mà người thao tác có thẩm quyền ủy quyền; thay đổi role và grant được kiểm tra tại backend và ghi nhận audit.
 
 ## Khách hàng và hồ sơ
 
-Trang **Khách hàng** cung cấp các thao tác trong phạm vi được cấp quyền, bao gồm tìm kiếm và quản lý hồ sơ. Tài khoản CRM chỉ xem hoặc cập nhật dữ liệu khi API cho phép theo quyền và phạm vi; Customer chỉ được truy cập hồ sơ/nghiệp vụ của chính mình.
+Trang **Khách hàng** cung cấp các thao tác trong phạm vi được cấp quyền, bao gồm tìm kiếm và quản lý hồ sơ. Chỉ tài khoản nhân viên đăng nhập CRM; hồ sơ khách hàng được nhân viên xử lý theo quyền và phạm vi API.
 
 Danh sách khách hàng có cột số hợp đồng thay vì ngày phân công. Trên mobile, chi tiết khách hàng/hợp đồng mở trong dialog và có nút `X` ở góc trên phải để đóng. Thông tin địa chỉ trong chi tiết khách hàng và lịch sử chăm sóc xuống dòng khi vượt khung hiển thị.
 
@@ -64,7 +64,7 @@ Chọn nhiều khách hàng bằng checkbox (giữ lựa chọn khi chuyển tra
 
 - **Sản phẩm vay** (`/loan-products`): xem catalog và chi tiết gói vay. ADMIN/OPERATOR cấu hình sản phẩm và phiên bản công thức bất biến (DSL số học an toàn, không dùng `eval`); nhân viên chỉ nhập đầu vào để tính, không nhận công thức để sửa. Sản phẩm hiển thị theo permission và scope nhân viên.
 - **Hợp đồng** (`/loan-contracts`): tạo hợp đồng từ khách hàng/yêu cầu vay và sản phẩm; server kiểm tra điều kiện số tiền/kỳ hạn và tính lại kết quả khi bấm **Tính**, lưu snapshot sản phẩm/công thức cùng hợp đồng.
-- Duyệt/từ chối: `ADMIN`/`OPERATOR` toàn hệ thống duyệt được cả hợp đồng do mình tạo; `MANAGE` chỉ duyệt trong chi nhánh được gán và không tự duyệt hợp đồng của mình. Hoàn tất hợp đồng: quản lý chi nhánh hoặc người có quyền toàn hệ thống chọn **Hoàn tất hợp đồng**, nhập lý do (lưu vào lịch sử/audit); trạng thái OTP cũ cũng có thể được hoàn tất theo luồng này.
+- Duyệt/từ chối: `ADMIN`/`OPERATOR` toàn hệ thống duyệt được cả hợp đồng do mình tạo; `MANAGE` chỉ có thể duyệt trong chi nhánh được gán nếu được cấp permission qua role tùy chỉnh, và không tự duyệt hợp đồng của mình. Hoàn tất hợp đồng: quản lý chi nhánh hoặc người có quyền toàn hệ thống chọn **Hoàn tất hợp đồng**, nhập lý do (lưu vào lịch sử/audit); trạng thái OTP cũ cũng có thể được hoàn tất theo luồng này.
 - Tài liệu hợp đồng: DOCX/PDF/PNG/JPG tối đa 25 MB; nội dung được quét ClamAV trước khi lưu. File nhiễm bị từ chối, scanner lỗi thì upload không được tiếp tục. Tải xuống cần xác thực, thay thế giữ phiên bản cũ, xóa mềm và ghi lịch sử. File nhiễm không được lưu để duyệt/phát hành lại.
 - Trạng thái hợp đồng hiển thị đồng nhất ở danh sách, chi tiết và phần hợp đồng trong hồ sơ khách hàng. Giá trị tiền tệ được chuẩn hóa theo định dạng Việt Nam; phần thập phân `,00` không còn hiển thị khi số tiền không có phần lẻ.
 

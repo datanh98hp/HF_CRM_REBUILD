@@ -2,9 +2,9 @@
 
 ## 1. Tổng quan
 
-Finance CRM là monorepo quản lý khách hàng, tư vấn tài chính, yêu cầu vay, hợp đồng, kế hoạch công việc và KPI cho hệ thống HFinance/VietP2P. Tên mã nguồn và sản phẩm là `finance-crm`, tập trung vào quy trình nội bộ dành cho nhân viên, quản lý chi nhánh và quản trị viên; khách hàng là persona tương lai/đang được mở dần với mobile web/PWA và API mock có giới hạn môi trường.
+Finance CRM là monorepo quản lý khách hàng, tư vấn tài chính, yêu cầu vay, hợp đồng, kế hoạch công việc và KPI cho hệ thống HFinance/VietP2P. Tên mã nguồn và sản phẩm là `finance-crm`, tập trung vào quy trình nội bộ dành cho nhân viên, quản lý chi nhánh và quản trị viên; khách hàng được quản lý bởi nhân viên, không có luồng đăng nhập hoặc PWA dành cho khách hàng trong phạm vi hiện tại.
 
-> **Trạng thái tài liệu:** nội dung mô tả kiến trúc/luồng đã đối chiếu với mã nguồn và worktree ngày 2026-12-03. Trạng thái triển khai theo giai đoạn, bằng chứng kiểm thử và các cổng còn chặn nằm ở [implementation-status.md](docs/phase-0/implementation-status.md) — tài liệu đó là nguồn sự thật khi có khác biệt.
+> **Trạng thái tài liệu:** nội dung mô tả kiến trúc/luồng đã đối chiếu với mã nguồn và commit ngày 2026-12-04. Trạng thái triển khai theo giai đoạn, bằng chứng kiểm thử và các cổng còn chặn nằm ở [implementation-status.md](docs/phase-0/implementation-status.md) — tài liệu đó là nguồn sự thật khi có khác biệt.
 
 Dự án được xây theo kiến trúc modular monolith, không chia thành các dịch vụ backend độc lập trong MVP:
 
@@ -103,7 +103,7 @@ Giao diện staff dùng Next.js App Router và bộ component shadcn-style/Base 
 - `/branches`;
 - `/roles`.
 
-Điều hướng sidebar được hiển thị theo effective permissions từ backend. Đây là UX, không thay thế authorization tại API.
+Điều hướng sidebar và route được lọc theo effective permissions cùng scope cần thiết. Role hệ thống `MANAGE` không nhận quyền chức năng mặc định; quyền cần thiết phải được cấp qua role tùy chỉnh. Đây là UX, không thay thế authorization tại API.
 
 Chưa có route dashboard tổng quan, route chat hay PWA shell; CUSTOMER role login, mock token và customer-facing PWA không còn thuộc phạm vi. Web hiện không có manifest/service worker nên chưa phải PWA.
 
@@ -113,7 +113,7 @@ Vai trò nhân viên:
 
 - `OPERATOR`: quản trị nền tảng trong quyền được cấp.
 - `ADMIN`: cấu hình và quản lý người dùng trong scope được cấu hình.
-- `MANAGE`: quản lý và báo cáo trong phạm vi chi nhánh.
+- `MANAGE`: role định danh quản lý chi nhánh; không cấp quyền chức năng mặc định. Quyền cần thiết được cấp qua role tùy chỉnh.
 - `ADVISING`: khách hàng được giao, chăm sóc, task và hội thoại được cấp.
 - Không có role hoặc luồng đăng nhập `CUSTOMER`; API access token chỉ chấp nhận actor `STAFF`.
 
@@ -304,15 +304,15 @@ Docker production được thiết kế theo mô hình migration one-shot trư�
 Mức hiện tại cần được đọc theo source/tree và kết quả kiểm tra đã ghi trong tài liệu repository, không phải global production readiness:
 
 - API, web và Prisma foundation đã có cấu trúc build/typecheck.
-- P0-1 có schema auth/RBAC/audit, auth session và API quản trị.
+- P0-1 có schema auth/RBAC/audit, auth session và API quản trị; role hệ thống `MANAGE` không cấp quyền chức năng mặc định. Với `.env.dev`, đã xác nhận hai migration dọn grants `MANAGE` cùng đủ 30 migration đang up to date; production chưa kiểm tra. P1000 trước đó do chạy Prisma host không nạp `.env.dev` và dùng URL fallback.
 - P0-2 có customer/loan/contract code, migration và tests trong môi trường cô lập; hồ sơ khách hàng có thêm các trường tùy chọn CCCD, địa chỉ, quê quán, giới tính và nơi cấp. Migration hồ sơ đã được áp dụng và xác minh trên PostgreSQL test.
-- P0-3 có plan/task/result/verification/KPI API, migration và UI `/plans`, `/plans/catalog`, `/tasks`.
+- P0-3 có plan/task/result/verification/KPI API, migration và UI `/plans`, `/plans/catalog`, `/tasks`; upload/download evidence và xóa attachment bởi ADMIN toàn cục đã có code.
 - P0-4 có API import (readiness/upload/history/detail), parser CSV/XLSX, ClamAV `INSTREAM`, worker `customer-import.process`, import atomic, migration batch/row và UI `/customers/import`.
 - Có script integration P0-2/P0-3 sử dụng PostgreSQL Docker cô lập.
 - Có unit test backup crypto với synthetic payload.
 - Có các route staff đã được probe theo kích thước desktop và 375px trong các lượt kiểm tra ghi nhận.
 
-Đối chiếu và kiểm tra 2026-11-23: cả migration partial-row P0-4 và migration hồ sơ khách hàng đã áp dụng trên PostgreSQL test cô lập. 5 cột hồ sơ mới và cột retention/terminal constraint đã xác minh. Integration mixed-row đạt: 1 dòng hợp lệ, 1 dòng trùng, 1 dòng sai. 4 API suite tập trung/37 test đạt. Production chưa được migrate hoặc kiểm chứng với dữ liệu thật.
+Đối chiếu và kiểm tra 2026-11-23: cả migration partial-row P0-4 và migration hồ sơ khách hàng đã áp dụng trên PostgreSQL test cô lập. 5 cột hồ sơ mới và cột retention/terminal constraint đã xác minh. Integration mixed-row đạt: 1 dòng hợp lệ, 1 dòng trùng, 1 dòng sai. 4 API suite tập trung/37 test đạt. Kiểm tra migration status ngày 2026-12-04 với `.env.dev` xác nhận 30/30 migration đã áp dụng trên database development; production chưa được migrate hoặc kiểm chứng với dữ liệu thật.
 
 Các chức năng/kiểm tra còn cần runtime evidence độc lập:
 
@@ -337,7 +337,7 @@ Các chức năng/kiểm tra còn cần runtime evidence độc lập:
 - P0-3: kế hoạch/task/kết quả/xác minh/KPI và UI liên quan đã có code/migration trong phạm vi code hiện tại.
 - P0-4: pipeline import nền và partial-row đã nghiệm thu trên stack test cô lập; migration partial-row/hồ sơ đã áp dụng trên DB test, readiness `READY` khi schema đích có cột retention.
 - P0-5: chat realtime đã bị bỏ khỏi kế hoạch hiện tại — không triển khai socket gateway, model, route hay UI.
-- P0-6: web staff đã có 21 route, gồm khách hàng/trạng thái/import, hợp đồng/sản phẩm, kế hoạch/task/lịch, nhật ký, báo cáo, nhân viên/chi nhánh/vai trò và các dialog mobile; dashboard tổng quan còn thiếu. CUSTOMER login/PWA đã bị loại khỏi phạm vi.
+- P0-6: web staff đã có 21 route, gồm khách hàng/trạng thái/import, hợp đồng/sản phẩm, kế hoạch/task/lịch, nhật ký, báo cáo, nhân viên/chi nhánh/vai trò và các dialog mobile; sidebar/route lọc theo permission và scope. Dashboard tổng quan còn thiếu. CUSTOMER login/PWA đã bị loại khỏi phạm vi.
 
 Chi tiết và tiến độ chuẩn ghi trong:
 

@@ -1,3 +1,5 @@
+name: hf-crm-prod
+
 services:
   caddy:
     image: caddy:2.9-alpine
@@ -30,6 +32,7 @@ services:
     ports: !reset []
   api:
     ports: !reset []
+    restart: !reset null
     deploy:
       replicas: ${API_REPLICAS:-2}
       restart_policy:
@@ -37,6 +40,7 @@ services:
         delay: 5s
         max_attempts: 5
   worker:
+    restart: !reset null
     deploy:
       replicas: ${WORKER_REPLICAS:-2}
       restart_policy:

@@ -1,6 +1,6 @@
 # P0-1 — Tổ chức, auth, RBAC và audit
 
-**Trạng thái (cập nhật 2026-11-23):** Luồng backend và giao diện quản trị truy cập đã được triển khai từng phần. Role editor đã chuẩn hóa dữ liệu quyền trả về trước khi gửi lại, DTO chấp nhận đầy đủ ma trận permission/scope, và tài khoản có thể được xóa mềm bởi người có quyền quản lý người dùng toàn hệ thống. Xóa mềm giữ nguyên bản ghi, vô hiệu hóa đăng nhập, thu hồi session và ghi audit; tài khoản bị xóa không còn trong danh sách và không thể kích hoạt lại qua API trạng thái. API tests và web typecheck đạt; repo chưa có suite integration/security riêng cho P0-1. Quyền chi nhánh được kiểm chứng gián tiếp qua integration P0-2. Còn cổng kiểm thử security/production và xác nhận cấu hình môi trường thật.
+**Trạng thái (cập nhật 2026-12-04):** Backend auth/RBAC/audit và giao diện quản trị truy cập đã được triển khai từng phần. Role editor chuẩn hóa ma trận permission/scope; tài khoản có thể được xóa mềm bởi người có quyền toàn hệ thống, thu hồi session và ghi audit. Role hệ thống `MANAGE` hiện không seed quyền chức năng mặc định; grants chức năng phải được cấp bằng role tùy chỉnh. `prisma migrate status` với `.env.dev` xác nhận cả hai migration dọn grants đã áp dụng trên database dev (30/30, up to date); trạng thái production chưa kiểm tra. P1000 trước đó do chạy lệnh host không nạp `.env.dev` và rơi về URL fallback. Sidebar và route ẩn tính năng theo permission cùng scope (ví dụ `roles.read` ở `ALL`); đây chỉ là UX, API vẫn là lớp kiểm soát. API tests, Prisma validate, web typecheck/build đạt theo lượt kiểm tra gần nhất; repo chưa có suite integration/security riêng cho P0-1. Còn cổng security/production và xác nhận cấu hình môi trường thật.
 
 ## Mục tiêu
 
@@ -10,6 +10,7 @@ Tạo identity và quyền backend trước khi mở bất kỳ API nghiệp v�
 
 - Cây `BRANCH` tổng → chi nhánh con và người dùng thuộc đơn vị.
 - Role chuẩn `OPERATOR`, `ADMIN`, `MANAGE`, `ADVISING`; role tùy chỉnh chỉ ghép permission từ catalog và grantable set.
+- `MANAGE` là role định danh quản lý chi nhánh nhưng không cấp permission chức năng mặc định; quyền quản lý cần được cấu hình qua role tùy chỉnh. Seed đã cập nhật; hai migration `20261204102200_remove_loan_products_manage_from_manage_role` và `20261204104800_clear_default_manage_permissions` đã được xác nhận trên database dev, chưa kiểm tra production.
 - Permission theo nhóm chức năng × scope `OWN`, `ASSIGNED`, `BRANCH`, `ALL` × node tổ chức.
 - Quyền `permissions.delegate` tách riêng tập quyền được ủy quyền: global delegate có thể cấu hình catalog; branch delegate chỉ cấp scope tối đa trong node/descendants được giao, không cấp `ALL`.
 - Đăng nhập/session nhân viên theo baseline auth trong `AGENT.md`.
@@ -39,6 +40,7 @@ Nạp cây chi nhánh thật, role grants và danh sách permission có thể �
 - Role `CUSTOMER` không còn là role nhân viên và không có luồng đăng nhập/mock token. Token truy cập chỉ chấp nhận actor `STAFF`; migration loại role/grant `CUSTOMER` khỏi dữ liệu.
 - `/api/v1/access/permissions`, `/roles`, `/branches`, `/users`, `/role-grants`, `/audit-events` và các thao tác ghi tương ứng. Route không có permission metadata bị từ chối mặc định.
 - Gán `MANAGE` chỉ qua `PUT /api/v1/access/branches/:branchId/manager`; API cấp grant thông thường từ chối `MANAGE`. Thao tác phân công yêu cầu `branches.manage` phạm vi `ALL`, tài khoản quản lý đang hoạt động và đủ điều kiện; chi nhánh cha phải hoạt động. Phân công tạo grant gắn đúng chi nhánh và kích hoạt chi nhánh.
+- Sidebar và các route frontend yêu cầu quyền/scope khớp với API đích; ví dụ trang Vai trò và danh sách permission cần quyền tương ứng ở scope `ALL`. Việc ẩn menu không thay thế authorization phía API.
 - Chi nhánh có thể tồn tại chưa có quản lý nhưng phải ở trạng thái `INACTIVE`. Chuyển sang `ACTIVE` yêu cầu người quản lý đang hoạt động và chi nhánh cha (nếu có) đang hoạt động. Một chi nhánh đang hoạt động không thể bị ngừng hoạt động thủ công khi còn chi nhánh con hoạt động.
 - Thu hồi grant `MANAGE` có thể thực hiện qua API thu hồi grant bởi quản trị viên toàn hệ thống đủ quyền. Khi gỡ người quản lý hoặc vô hiệu hóa tài khoản đang quản lý, hệ thống bỏ liên kết quản lý, ngừng hoạt động chi nhánh và toàn bộ hậu duệ đang hoạt động trong cùng transaction; mỗi trạng thái thay đổi được ghi audit.
 - Scope `BRANCH` kế thừa xuống hậu duệ bằng quan hệ parent-child. Các module nghiệp vụ phải gọi `assertResourceAccess` với owner/assignee/branch đã đọc từ DB; không dùng ID do request gửi lên làm bằng chứng quyền.

@@ -1,4 +1,8 @@
-localhost {
+{
+	default_sni 127.0.0.1
+}
+
+localhost, 127.0.0.1 {
 	tls internal
 
 	handle /api/* {

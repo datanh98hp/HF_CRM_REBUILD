@@ -117,7 +117,16 @@ bash scripts/docker-compose.sh prod-local app db:validate
 bash scripts/docker-compose.sh prod-local down
 ```
 
-It uses the matching `.env.dev`, `.env.test`, `.env.prod`, or `.env.prod.local` file and Compose overlay. `up` starts selected services in the background; `logs` follows output. The `app` action runs a root npm script in a one-off toolbox container; start required services first when that script needs PostgreSQL or Redis.
+It uses the matching `.env.dev`, `.env.test`, `.env.prod`, or `.env.prod.local` file and Compose overlay. `up` starts selected services in the background; `logs` follows output. The `app` action runs a root npm script in a one-off toolbox container; start required services first when that script needs PostgreSQL or Redis. For prod-local, open `https://127.0.0.1/` or `https://localhost/`; the Caddy local CA must be trusted by the host/browser for HTTPS without a certificate warning.
+
+On Windows, if the browser reports a certificate error, start the `prod-local` stack first, then open PowerShell **as Administrator** in the repository root and run:
+
+```powershell
+Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
+.\scripts\trust-caddy-local.ps1
+```
+
+This imports the local Caddy root certificate into the machine-wide Windows Trusted Root store. Use it only for local development, then restart the browser and open `https://127.0.0.1/` again.
 
 ### PostgreSQL backup and restore
 

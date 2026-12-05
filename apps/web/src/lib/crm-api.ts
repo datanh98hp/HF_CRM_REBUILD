@@ -64,6 +64,7 @@ const API_ERROR_MESSAGES: Record<string, string> = {
   LOAN_CONTRACT_DOCUMENT_REQUIRED: 'Hãy chọn một tài liệu hợp đồng.',
   LOAN_CONTRACT_DOCUMENT_SIZE_INVALID: 'Tài liệu không được vượt quá 25 MB.',
   LOAN_CONTRACT_DOCUMENT_TYPE_INVALID: 'Chỉ chấp nhận tệp DOCX, PDF, PNG hoặc JPG hợp lệ.',
+  LOAN_CONTRACT_DOCUMENT_NAME_TOO_LONG: 'Tên tệp quá dài. Vui lòng rút ngắn tên tệp.',
   LOAN_CONTRACT_DOCUMENT_CONTENT_INVALID: 'Nội dung tệp không khớp với định dạng đã chọn.',
   LOAN_CONTRACT_DOCUMENT_NOT_FOUND: 'Không tìm thấy tài liệu hợp đồng.',
   LOAN_CONTRACT_DOCUMENT_FILE_MISSING: 'Không tìm thấy tệp lưu trữ trên máy chủ.',

@@ -79,6 +79,7 @@ type ContractUploadFile = {
 };
 
 const CONTRACT_DOCUMENT_MAX_BYTES = 25 * 1024 * 1024;
+const CONTRACT_DOCUMENT_STORAGE_FILE_NAME_MAX_BYTES = 200;
 const CONTRACT_DOCUMENT_MIME_TYPES: Record<string, string> = {
   '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
   '.jpeg': 'image/jpeg',
@@ -1136,8 +1137,7 @@ export class CustomersService {
     const contract = await this.contractForAction(actor, contractId);
     await this.assertCustomerAccess(actor, 'loan-contracts.manage', contract.customer);
     const fileData = this.validateContractDocument(file);
-    const storageKey = `${randomUUID()}${fileData.extension}`;
-    await this.documentStorage.put(storageKey, fileData.buffer, fileData.mimeType);
+    const storageKey = await this.documentStorage.put(contractId, fileData.fileName, fileData.buffer, fileData.mimeType);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -1199,8 +1199,7 @@ export class CustomersService {
     if (!existing) throw new NotFoundException({ code: 'LOAN_CONTRACT_DOCUMENT_NOT_FOUND' });
 
     const fileData = this.validateContractDocument(file);
-    const storageKey = `${randomUUID()}${fileData.extension}`;
-    await this.documentStorage.put(storageKey, fileData.buffer, fileData.mimeType);
+    const storageKey = await this.documentStorage.put(contractId, fileData.fileName, fileData.buffer, fileData.mimeType);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -1345,7 +1344,18 @@ export class CustomersService {
     const fileName = basename(file.originalname.replace(/\\/g, '/')).replace(/[\u0000-\u001f\u007f]/g, '').trim();
     const extension = extname(fileName).toLowerCase();
     const mimeType = CONTRACT_DOCUMENT_MIME_TYPES[extension];
-    if (!fileName || fileName.length > 255 || !mimeType || file.mimetype !== mimeType) {
+    if (Buffer.byteLength(fileName, 'utf8') > CONTRACT_DOCUMENT_STORAGE_FILE_NAME_MAX_BYTES) {
+      throw new BadRequestException({ code: 'LOAN_CONTRACT_DOCUMENT_NAME_TOO_LONG' });
+    }
+    if (
+      !fileName
+      || fileName.length > 255
+      || /[<>:"|?*]/.test(fileName)
+      || /[. ]$/.test(fileName)
+      || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(fileName)
+      || !mimeType
+      || file.mimetype !== mimeType
+    ) {
       throw new BadRequestException({ code: 'LOAN_CONTRACT_DOCUMENT_TYPE_INVALID' });
     }
 
@@ -1363,7 +1373,7 @@ export class CustomersService {
           && file.buffer.includes(Buffer.from('word/document.xml'));
     if (!signatureIsValid) throw new BadRequestException({ code: 'LOAN_CONTRACT_DOCUMENT_CONTENT_INVALID' });
 
-    return { fileName, extension, mimeType, sizeBytes: file.size, buffer: file.buffer };
+    return { fileName, mimeType, sizeBytes: file.size, buffer: file.buffer };
   }
 
   async createLoanContract(actor: ActorContext, dto: CreateLoanContractDto, request?: ActorRequest) {

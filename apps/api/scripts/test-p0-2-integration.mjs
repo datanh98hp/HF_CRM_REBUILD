@@ -9,7 +9,7 @@ const baseUrl = process.env.API_BASE_URL ?? `http://127.0.0.1:${process.env.API_
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is required');
 const databaseName = new URL(databaseUrl).pathname.toLowerCase();
-const contractAssetsDirectory = fileURLToPath(new URL('../src/Assets/contracts/', import.meta.url));
+const contractAssetsDirectory = fileURLToPath(new URL('../src/Assets/contacts/', import.meta.url));
 if (process.env.NODE_ENV !== 'test' || !/(?:_test|_ci)(?:$|\?)/.test(databaseName)) {
   throw new Error('P0-2 integration tests require NODE_ENV=test and a database ending in _test or _ci');
 }

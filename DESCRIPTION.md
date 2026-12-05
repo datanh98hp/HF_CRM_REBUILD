@@ -271,6 +271,7 @@ Các biến quan trọng gồm:
 - `AUTH_REFRESH_TOKEN_TTL_DAYS`;
 - `WORKER_CONCURRENCY`;
 - `CONTRACT_DOCUMENT_DIRECTORY`;
+- contract attachments are stored as `Assets/contacts/{contractId}-{originalFileName}`; legacy files in `Assets/contracts` remain readable;
 - `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET`;
 - bootstrap admin credentials;
 - backup encryption key.

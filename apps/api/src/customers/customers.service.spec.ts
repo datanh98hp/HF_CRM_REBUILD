@@ -122,7 +122,7 @@ describe('CustomersService contract approval', () => {
     audit = { write: jest.fn(async () => undefined) };
     documentStorage = {
       assertUploadsAvailable: jest.fn(),
-      put: jest.fn(async () => undefined),
+      put: jest.fn(async (_contractId: string, fileName: string) => `contract-id-${fileName}`),
       remove: jest.fn(async () => undefined),
       read: jest.fn(),
     };
@@ -608,10 +608,25 @@ describe('CustomersService contract approval', () => {
       size: buffer.length,
       buffer,
     })).resolves.toEqual(expect.objectContaining({ fileName: 'loan-document.pdf' }));
-    expect(documentStorage.put).toHaveBeenCalledTimes(1);
+    expect(documentStorage.put).toHaveBeenCalledWith(
+      contract.id,
+      'loan-document.pdf',
+      buffer,
+      'application/pdf',
+    );
     expect(tx.loanContractChangeHistory.create).toHaveBeenCalledWith(expect.objectContaining({
       data: expect.objectContaining({ action: 'DOCUMENT_UPLOADED' }),
     }));
+
+    await expect(service.uploadContractDocument(adviser, contract.id, {
+      originalname: `${'á'.repeat(100)}.pdf`,
+      mimetype: 'application/pdf',
+      size: buffer.length,
+      buffer,
+    })).rejects.toMatchObject({
+      response: { code: 'LOAN_CONTRACT_DOCUMENT_NAME_TOO_LONG' },
+    });
+    expect(documentStorage.put).toHaveBeenCalledTimes(1);
   });
 
   it('denies document uploads without contract-management scope, even with customer-management access', async () => {

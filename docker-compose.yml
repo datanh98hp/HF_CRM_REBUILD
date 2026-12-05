@@ -84,7 +84,8 @@ services:
       AUTH_ACCESS_TOKEN_TTL_SECONDS: ${AUTH_ACCESS_TOKEN_TTL_SECONDS:-900}
       AUTH_REFRESH_TOKEN_TTL_DAYS: ${AUTH_REFRESH_TOKEN_TTL_DAYS:-30}
       WEB_ORIGINS: "${WEB_ORIGINS:-http://localhost:3000,http://127.0.0.1:300}"
-      CONTRACT_DOCUMENT_DIRECTORY: ${CONTRACT_DOCUMENT_DIRECTORY:-/app/contracts}
+      CONTRACT_DOCUMENT_DIRECTORY: ${CONTRACT_DOCUMENT_DIRECTORY:-/app/apps/api/src/Assets/contacts}
+      CONTRACT_DOCUMENT_LEGACY_DIRECTORY: ${CONTRACT_DOCUMENT_LEGACY_DIRECTORY:-/app/contracts}
       MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
@@ -100,7 +101,8 @@ services:
       - default
       - import_scanner
     volumes:
-      - ${CONTRACT_DOCUMENT_HOST:-./apps/api/src/Assets/contracts}:/app/contracts
+      - ${CONTRACT_DOCUMENT_HOST:-./apps/api/src/Assets/contacts}:/app/apps/api/src/Assets/contacts
+      - ${CONTRACT_DOCUMENT_LEGACY_HOST:-./apps/api/src/Assets/contracts}:/app/contracts
       - task_evidence_data:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
       - customer_import_files:/app/apps/api/import-customer-files
     depends_on:

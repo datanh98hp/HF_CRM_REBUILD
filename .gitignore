@@ -15,4 +15,6 @@ npm-debug.log*
 chrome_debug
 backup/
 apps/api/src/generated/prisma/
+apps/api/src/Assets/contacts/
+apps/api/src/Assets/contracts/
 apps/api/import-customer-files/

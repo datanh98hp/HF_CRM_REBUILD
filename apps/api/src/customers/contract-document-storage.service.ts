@@ -3,15 +3,29 @@ import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } fro
 import { createReadStream } from 'node:fs';
 import { mkdir, stat, unlink, writeFile } from 'node:fs/promises';
 import { Readable } from 'node:stream';
-import { join, resolve } from 'node:path';
+import { extname, join, resolve } from 'node:path';
 import { ClamAvProtocolError, ClamAvScannerService, ClamAvTransportError } from '../customer-imports/clamav-scanner.service.js';
 
-const STORAGE_KEY_PATTERN = /^[\da-f-]{36}\.(docx|jpeg|jpg|pdf|png)$/;
-const DEFAULT_DOCUMENT_DIRECTORY = resolve('/tmp/contracts');
+const UUID_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+const LEGACY_STORAGE_KEY_PATTERN = /^[\da-f-]{36}\.(docx|jpeg|jpg|pdf|png)$/i;
+const STORAGE_KEY_PREFIX_PATTERN = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}-(.+)$/i;
+const DOCUMENT_EXTENSION_PATTERN = /\.(docx|jpeg|jpg|pdf|png)$/i;
+const INVALID_FILE_NAME_PATTERN = /[<>:"/\\|?*\u0000-\u001f\u007f]/u;
+const MAX_STORAGE_FILE_NAME_BYTES = 200;
+const MAX_STORAGE_KEY_BYTES = 255;
 
 function isMissingObject(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'name' in error &&
     (error.name === 'NoSuchKey' || error.name === 'NotFound');
+}
+
+function isStorageKeyCollision(error: unknown): boolean {
+  if (typeof error !== 'object' || error === null) return false;
+  if ('code' in error && error.code === 'EEXIST') return true;
+  if ('name' in error && (error.name === 'PreconditionFailed' || error.name === 'ConditionalRequestConflict')) return true;
+  if ('$metadata' in error && typeof error.$metadata === 'object' && error.$metadata !== null &&
+    'httpStatusCode' in error.$metadata && error.$metadata.httpStatusCode === 412) return true;
+  return false;
 }
 
 @Injectable()
@@ -20,6 +34,7 @@ export class ContractDocumentStorageService {
   private readonly bucket: string | null;
   private readonly prefix: string;
   private readonly directory: string;
+  private readonly legacyDirectories: string[];
 
   constructor(private readonly scanner: ClamAvScannerService) {
     const endpoint = process.env.MINIO_ENDPOINT?.trim() ?? '';
@@ -58,13 +73,24 @@ export class ContractDocumentStorageService {
       this.prefix = '';
     }
 
-    this.directory = process.env.CONTRACT_DOCUMENT_DIRECTORY
-      ? resolve(process.env.CONTRACT_DOCUMENT_DIRECTORY)
-      : DEFAULT_DOCUMENT_DIRECTORY;
+    this.directory = process.env.CONTRACT_DOCUMENT_DIRECTORY?.trim()
+      ? resolve(process.env.CONTRACT_DOCUMENT_DIRECTORY.trim())
+      : resolve(process.cwd(), 'src', 'Assets', 'contacts');
+    this.legacyDirectories = [
+      process.env.CONTRACT_DOCUMENT_LEGACY_DIRECTORY?.trim(),
+      resolve(process.cwd(), 'src', 'Assets', 'contracts'),
+      resolve('/tmp/contracts'),
+    ]
+      .filter((directory): directory is string => Boolean(directory))
+      .map((directory) => resolve(directory))
+      .filter((directory, index, directories) => directory !== this.directory && directories.indexOf(directory) === index);
   }
 
-  async put(storageKey: string, data: Buffer, mimeType: string): Promise<void> {
-    this.assertStorageKey(storageKey);
+  async put(contractId: string, fileName: string, data: Buffer, mimeType: string): Promise<string> {
+    if (!UUID_PATTERN.test(contractId) || !this.isSafeFileName(fileName)) {
+      throw new BadRequestException({ code: 'LOAN_CONTRACT_DOCUMENT_STORAGE_NAME_INVALID' });
+    }
+
     let scanResult: 'CLEAN' | 'INFECTED';
     try {
       scanResult = await this.scanner.scanBuffer(data);
@@ -78,19 +104,27 @@ export class ContractDocumentStorageService {
       throw new BadRequestException({ code: 'FILE_MALWARE_DETECTED' });
     }
 
-    if (this.client && this.bucket) {
-      await this.client.send(new PutObjectCommand({
-        Bucket: this.bucket,
-        Key: this.objectKey(storageKey),
-        Body: data,
-        ContentLength: data.length,
-        ContentType: mimeType,
-      }));
-      return;
+    if (!this.client || !this.bucket) await mkdir(this.directory, { recursive: true, mode: 0o700 });
+    for (let duplicateIndex = 1; ; duplicateIndex += 1) {
+      const storageKey = this.createStorageKey(contractId, fileName, duplicateIndex);
+      try {
+        if (this.client && this.bucket) {
+          await this.client.send(new PutObjectCommand({
+            Bucket: this.bucket,
+            Key: this.objectKey(storageKey),
+            Body: data,
+            ContentLength: data.length,
+            ContentType: mimeType,
+            IfNoneMatch: '*',
+          }));
+        } else {
+          await writeFile(join(this.directory, storageKey), data, { flag: 'wx', mode: 0o600 });
+        }
+        return storageKey;
+      } catch (error) {
+        if (!isStorageKeyCollision(error)) throw error;
+      }
     }
-
-    await mkdir(this.directory, { recursive: true });
-    await writeFile(join(this.directory, storageKey), data, { flag: 'wx' });
   }
 
   async remove(storageKey: string): Promise<void> {
@@ -99,7 +133,20 @@ export class ContractDocumentStorageService {
       await this.client.send(new DeleteObjectCommand({ Bucket: this.bucket, Key: this.objectKey(storageKey) }));
       return;
     }
-    await unlink(join(this.directory, storageKey));
+    try {
+      await unlink(join(this.directory, storageKey));
+    } catch (error) {
+      if (!this.isMissingFile(error) || !LEGACY_STORAGE_KEY_PATTERN.test(storageKey)) throw error;
+      for (const directory of this.legacyDirectories) {
+        try {
+          await unlink(join(directory, storageKey));
+          return;
+        } catch (legacyError) {
+          if (!this.isMissingFile(legacyError)) throw legacyError;
+        }
+      }
+      throw error;
+    }
   }
 
   async read(storageKey: string): Promise<Readable> {
@@ -117,18 +164,21 @@ export class ContractDocumentStorageService {
       }
     }
 
-    const filePath = join(this.directory, storageKey);
-    try {
-      if (!(await stat(filePath)).isFile()) {
-        throw new InternalServerErrorException({ code: 'LOAN_CONTRACT_DOCUMENT_FILE_MISSING' });
+    const directories = LEGACY_STORAGE_KEY_PATTERN.test(storageKey)
+      ? [this.directory, ...this.legacyDirectories]
+      : [this.directory];
+    for (const directory of directories) {
+      const filePath = join(directory, storageKey);
+      try {
+        if (!(await stat(filePath)).isFile()) {
+          throw new InternalServerErrorException({ code: 'LOAN_CONTRACT_DOCUMENT_FILE_MISSING' });
+        }
+        return createReadStream(filePath);
+      } catch (error) {
+        if (!this.isMissingFile(error)) throw error;
       }
-    } catch (error) {
-      if (typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT') {
-        throw new InternalServerErrorException({ code: 'LOAN_CONTRACT_DOCUMENT_FILE_MISSING' });
-      }
-      throw error;
     }
-    return createReadStream(filePath);
+    throw new InternalServerErrorException({ code: 'LOAN_CONTRACT_DOCUMENT_FILE_MISSING' });
   }
 
   private objectKey(storageKey: string): string {
@@ -136,8 +186,35 @@ export class ContractDocumentStorageService {
   }
 
   private assertStorageKey(storageKey: string): void {
-    if (!STORAGE_KEY_PATTERN.test(storageKey)) {
+    if (LEGACY_STORAGE_KEY_PATTERN.test(storageKey)) return;
+    const match = STORAGE_KEY_PREFIX_PATTERN.exec(storageKey);
+    if (!match || !this.isSafeFileName(match[1])) {
       throw new InternalServerErrorException({ code: 'LOAN_CONTRACT_DOCUMENT_STORAGE_KEY_INVALID' });
     }
+  }
+
+  private createStorageKey(contractId: string, fileName: string, duplicateIndex: number): string {
+    const extension = extname(fileName);
+    const name = extension ? fileName.slice(0, -extension.length) : fileName;
+    const suffix = duplicateIndex === 1 ? '' : ` (${duplicateIndex})`;
+    const storageKey = `${contractId}-${name}${suffix}${extension}`;
+    if (Buffer.byteLength(storageKey, 'utf8') > MAX_STORAGE_KEY_BYTES) {
+      throw new BadRequestException({ code: 'LOAN_CONTRACT_DOCUMENT_STORAGE_NAME_TOO_LONG' });
+    }
+    this.assertStorageKey(storageKey);
+    return storageKey;
+  }
+
+  private isSafeFileName(fileName: string): boolean {
+    return Boolean(fileName)
+      && !INVALID_FILE_NAME_PATTERN.test(fileName)
+      && !/[. ]$/.test(fileName)
+      && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(fileName)
+      && DOCUMENT_EXTENSION_PATTERN.test(fileName)
+      && Buffer.byteLength(fileName, 'utf8') <= MAX_STORAGE_FILE_NAME_BYTES;
+  }
+
+  private isMissingFile(error: unknown): boolean {
+    return typeof error === 'object' && error !== null && 'code' in error && error.code === 'ENOENT';
   }
 }

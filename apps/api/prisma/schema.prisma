@@ -597,7 +597,7 @@ model LoanContractDocument {
   id           String       @id @default(uuid()) @db.Uuid
   contractId   String       @db.Uuid
   fileName     String       @db.VarChar(255)
-  storageKey   String       @unique @db.VarChar(80)
+  storageKey   String       @unique @db.VarChar(512)
   mimeType     String       @db.VarChar(127)
   sizeBytes    Int
   uploadedById String?      @db.Uuid

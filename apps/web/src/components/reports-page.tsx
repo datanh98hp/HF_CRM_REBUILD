@@ -5,6 +5,7 @@ import { CalendarDays, ChevronLeft, ChevronRight, RotateCw } from 'lucide-react'
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Combobox } from '@/components/ui/combobox';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { WorkspaceLayout } from '@/components/workspace-layout';
@@ -508,75 +509,59 @@ export function ReportsPage({ reportType }: { reportType: ReportType }) {
         </header>
 
         <section aria-label="Bộ lọc báo cáo" className="mb-4 flex min-w-0 flex-col gap-3 rounded-xl border border-border bg-card p-3 lg:flex-row lg:items-center lg:justify-between">
-          <div className="flex min-w-0 flex-1 flex-col gap-2 sm:flex-row sm:items-center">
-            <div className="grid w-full grid-cols-5 gap-1 rounded-lg bg-muted p-1 sm:w-auto">
-              {periodOptions.map((option) => (
-                <Button
-                  aria-pressed={period === option.value}
-                  className={`h-8 min-w-0 px-2 text-xs ${period === option.value ? 'bg-card text-foreground' : 'text-muted-foreground'}`}
-                  key={option.value}
-                  onClick={() => {
-                    setPeriod(option.value);
-                    setOffset(0);
-                  }}
-                  size="sm"
-                  type="button"
-                  variant="ghost"
-                >
-                  {option.label}
-                </Button>
-              ))}
-            </div>
-            {data?.filters.access !== 'self' && data && (
-              <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
-                <Select
-                  value={branchId}
-                  onValueChange={(value) => {
-                    if (typeof value !== 'string') return;
-                    setBranchId(value);
-                    setAdviserId('');
-                  }}
-                >
-                  <SelectTrigger aria-label="Lọc theo chi nhánh" className="h-9 w-full bg-card text-base md:text-sm">
-                    <SelectValue placeholder="Tất cả chi nhánh">
-                      {data.filters.branches.find(({ id }) => id === branchId)?.name ?? 'Tất cả chi nhánh'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent align="start">
-                    <SelectItem value="">Tất cả chi nhánh</SelectItem>
-                    {data.filters.branches.map(({ id, name }) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
-                <Select
-                  value={adviserId}
-                  onValueChange={(value) => {
-                    if (typeof value === 'string') setAdviserId(value);
-                  }}
-                >
-                  <SelectTrigger aria-label="Lọc theo tư vấn viên" className="h-9 w-full bg-card text-base md:text-sm">
-                    <SelectValue placeholder="Tất cả tư vấn viên">
-                      {data.filters.advisers.find(({ id }) => id === adviserId)?.name ?? 'Tất cả tư vấn viên'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent align="start">
-                    <SelectItem value="">Tất cả tư vấn viên</SelectItem>
-                    {data.filters.advisers.map(({ id, name }) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
-                  </SelectContent>
-                </Select>
+          <div className="flex min-w-0 flex-1 flex-col gap-2">
+            <div className="flex min-w-0 flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="grid w-full grid-cols-5 gap-1 rounded-lg bg-muted p-1 sm:w-auto">
+                {periodOptions.map((option) => (
+                  <Button
+                    aria-pressed={period === option.value}
+                    className={`h-8 min-w-0 px-2 text-xs ${period === option.value ? 'bg-card text-foreground' : 'text-muted-foreground'}`}
+                    key={option.value}
+                    onClick={() => {
+                      setPeriod(option.value);
+                      setOffset(0);
+                    }}
+                    size="sm"
+                    type="button"
+                    variant="ghost"
+                  >
+                    {option.label}
+                  </Button>
+                ))}
               </div>
-            )}
-            {data && (
-              <p className="text-xs text-muted-foreground sm:ml-2">
-                Phạm vi: {data.filters.access === 'self'
-                  ? 'Dữ liệu của bạn'
-                  : data.filters.access === 'all'
-                    ? 'Toàn hệ thống'
-                    : branchId
-                      ? data.filters.branches.find(({ id }) => id === branchId)?.name ?? 'Chi nhánh được phân công'
-                      : 'Các chi nhánh được phân công'}
-                {adviserId ? ` · ${data.filters.advisers.find(({ id }) => id === adviserId)?.name ?? 'Tư vấn viên đã chọn'}` : ''}
-              </p>
-            )}
+              {data?.filters.access !== 'self' && data && (
+                <div className="grid min-w-0 flex-1 grid-cols-1 gap-2 sm:grid-cols-2">
+                  <Select
+                    value={branchId}
+                    onValueChange={(value) => {
+                      if (typeof value !== 'string') return;
+                      setBranchId(value);
+                      setAdviserId('');
+                    }}
+                  >
+                    <SelectTrigger aria-label="Lọc theo chi nhánh" className="!h-9 w-full bg-card text-base md:text-sm">
+                      <SelectValue placeholder="Tất cả chi nhánh">
+                        {data.filters.branches.find(({ id }) => id === branchId)?.name ?? 'Tất cả chi nhánh'}
+                      </SelectValue>
+                    </SelectTrigger>
+                    <SelectContent align="start">
+                      <SelectItem value="">Tất cả chi nhánh</SelectItem>
+                      {data.filters.branches.map(({ id, name }) => <SelectItem key={id} value={id}>{name}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <Combobox
+                    ariaLabel="Lọc theo nhân viên"
+                    className="w-full"
+                    emptyMessage="Không tìm thấy nhân viên nào."
+                    onValueChange={setAdviserId}
+                    options={data.filters.advisers.map(({ id, name }) => ({ value: id, label: name }))}
+                    placeholder="Tất cả nhân viên"
+                    searchPlaceholder="Tất cả nhân viên"
+                    value={adviserId}
+                  />
+                </div>
+              )}
+            </div>
           </div>
           <div className="flex min-w-0 items-center justify-between gap-2 lg:justify-end">
             <span className="inline-flex min-w-0 items-center gap-2 text-xs font-medium text-foreground sm:text-sm">
@@ -608,6 +593,19 @@ export function ReportsPage({ reportType }: { reportType: ReportType }) {
             </div>
           </div>
         </section>
+
+        {data && (
+          <p className="min-w-0 px-3 text-xs text-muted-foreground font-bold">
+            Phạm vi: {data.filters.access === 'self'
+              ? 'Dữ liệu của bạn'
+              : data.filters.access === 'all'
+                ? 'Toàn hệ thống'
+                : branchId
+                  ? data.filters.branches.find(({ id }) => id === branchId)?.name ?? 'Chi nhánh được phân công'
+                  : 'Các chi nhánh được phân công'}
+            {adviserId ? ` · ${data.filters.advisers.find(({ id }) => id === adviserId)?.name ?? 'Nhân viên đã chọn'}` : ''}
+          </p>
+        )}
 
         {error && <Toast message={error} variant="error" onDismiss={() => setError('')} action={<Button onClick={() => setReloadKey((key) => key + 1)} size="sm" type="button" variant="outline">Thử lại</Button>} />}
 

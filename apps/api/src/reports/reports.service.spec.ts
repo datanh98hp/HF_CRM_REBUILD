@@ -1,11 +1,86 @@
 import { describe, expect, it } from '@jest/globals';
 import {
   assignmentAt,
+  createStatusRows,
   disbursementWithinScope,
   getReportPeriodBounds,
+  reportEmployeeOptions,
   resolveReportSelection,
 } from './reports.service.js';
 import { ReportPeriod } from './reports.dto.js';
+
+describe('createStatusRows', () => {
+  const labels = {
+    DRAFT: 'Bản nháp',
+    PENDING_APPROVAL: 'Chờ duyệt',
+    ACTIVE: 'Đang thực hiện',
+    REJECTED: 'Bị từ chối',
+    ARCHIVED: 'Đã lưu trữ',
+  };
+
+  it('includes every labeled status with zero counts when the period has no plans', () => {
+    const statuses = createStatusRows(new Map(), labels, 0, true);
+
+    expect(statuses).toHaveLength(5);
+    expect(statuses).toEqual(expect.arrayContaining(
+      Object.entries(labels).map(([key, label]) => ({ key, label, count: 0, percentage: 0 })),
+    ));
+  });
+
+  it('preserves counts and percentages while adding labeled statuses that have no plans', () => {
+    const statuses = createStatusRows(new Map([['ACTIVE', 2]]), labels, 2, true);
+    const statusByKey = new Map(statuses.map((status) => [status.key, status]));
+
+    expect(statuses).toHaveLength(5);
+    expect(statusByKey.get('ACTIVE')).toEqual({
+      key: 'ACTIVE',
+      label: 'Đang thực hiện',
+      count: 2,
+      percentage: 100,
+    });
+    expect([...statusByKey.entries()]
+      .filter(([key]) => key !== 'ACTIVE')
+      .every(([, status]) => status.count === 0 && status.percentage === 0)).toBe(true);
+  });
+
+  it('does not add empty statuses unless the report opts in', () => {
+    expect(createStatusRows(new Map([['ACTIVE', 2]]), labels, 2)).toHaveLength(1);
+  });
+
+  it('includes all loan contract statuses when none occurred in the report period', () => {
+    const loanStatuses = {
+      PENDING_REVIEW: 'Chờ duyệt',
+      APPROVED: 'Đã duyệt',
+      AWAITING_CUSTOMER_CONFIRMATION: 'Chờ quản lý hoàn tất',
+      COMPLETED: 'Hoàn tất',
+      REJECTED: 'Từ chối',
+      CANCELLED: 'Đã hủy',
+    };
+    const statuses = createStatusRows(new Map(), loanStatuses, 0, true);
+
+    expect(statuses).toHaveLength(6);
+    expect(statuses).toEqual(expect.arrayContaining(
+      Object.entries(loanStatuses).map(([key, label]) => ({ key, label, count: 0, percentage: 0 })),
+    ));
+  });
+
+  it('includes configured customer statuses with zero counts when none occurred in the report period', () => {
+    const customerStatuses = {
+      NEW: 'Mới',
+      CONTACTED: 'Đã liên hệ',
+      QUALIFIED: 'Tiềm năng',
+      IN_PROGRESS: 'Đang xử lý',
+      CONVERTED: 'Đã chuyển đổi',
+      CUSTOM_STATUS: 'Trạng thái tùy chỉnh',
+    };
+    const statuses = createStatusRows(new Map(), customerStatuses, 0, true);
+
+    expect(statuses).toHaveLength(6);
+    expect(statuses).toEqual(expect.arrayContaining(
+      Object.entries(customerStatuses).map(([key, label]) => ({ key, label, count: 0, percentage: 0 })),
+    ));
+  });
+});
 
 describe('getReportPeriodBounds', () => {
   const now = new Date('2026-11-25T04:20:00.000Z');
@@ -30,6 +105,25 @@ describe('getReportPeriodBounds', () => {
     it('accepts only selections within the authorized options', () => {
       expect(resolveReportSelection({ branchId: 'branch-a', adviserId: 'adviser-a' }, branches, advisers))
         .toEqual({ branchId: 'branch-a', adviserId: 'adviser-a' });
+    });
+  });
+
+  describe('reportEmployeeOptions', () => {
+    it('includes employees with any branch role, filters by selected branch, and removes duplicates', () => {
+      const grants = [
+        { branchId: 'branch-a', user: { id: 'manager', displayName: 'Anh Quản lý' } },
+        { branchId: 'branch-a', user: { id: 'manager', displayName: 'Anh Quản lý' } },
+        { branchId: 'branch-b', user: { id: 'adviser', displayName: 'Bình Tư vấn' } },
+        { branchId: null, user: { id: 'global', displayName: 'Global Admin' } },
+      ];
+
+      expect(reportEmployeeOptions(grants, 'branch-a')).toEqual([
+        { id: 'manager', name: 'Anh Quản lý' },
+      ]);
+      expect(reportEmployeeOptions(grants)).toEqual([
+        { id: 'manager', name: 'Anh Quản lý' },
+        { id: 'adviser', name: 'Bình Tư vấn' },
+      ]);
     });
   });
 

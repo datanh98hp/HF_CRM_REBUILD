@@ -487,7 +487,12 @@ function ContractWorkspace({
         </form>
         <div className="grid min-w-0 gap-1.5">
           <label htmlFor="contract-status-filter" className="text-sm font-medium text-slate-800">Trạng thái</label>
-          <Select value={statusFilter} onValueChange={(value) => { if (typeof value === 'string') changeStatusFilter(value); }}>
+          <Select
+            value={statusFilter}
+            itemToStringLabel={(value) => loanContractStatusOptions.find(([optionValue]) => optionValue === value)?.[1]
+              ?? (typeof value === 'string' ? value : '')}
+            onValueChange={(value) => { if (typeof value === 'string') changeStatusFilter(value); }}
+          >
             <SelectTrigger id="contract-status-filter" className="h-10 w-full bg-white data-[size=default]:h-10"><SelectValue /></SelectTrigger>
             <SelectContent align="start">
               {loanContractStatusOptions.map(([value, label]) => <SelectItem key={value} value={value} label={label}>{label}</SelectItem>)}

@@ -655,28 +655,32 @@ function LoanProductsWorkspace({
             </div>
             <div className="grid min-w-0 content-start gap-1.5">
               <span id={`${productFilterId}-type-label`} className="text-sm font-medium text-slate-800">Loại sản phẩm</span>
-              <Select value={loanTypeFilter} onValueChange={(value) => {
+              <Select value={loanTypeFilter} itemToStringLabel={(value) => value === 'ALL'
+                ? 'Tất cả loại'
+                : typeof value === 'string' ? value : ''} onValueChange={(value) => {
                 if (typeof value === 'string') { setLoanTypeFilter(value); setProductPage(1); }
               }}>
                 <SelectTrigger aria-labelledby={`${productFilterId}-type-label`} className="w-full bg-white data-[size=default]:h-11 md:data-[size=default]:h-10">
                   <SelectValue placeholder="Tất cả loại" />
                 </SelectTrigger>
                 <SelectContent align="start">
-                  <SelectItem value="ALL">Tất cả loại</SelectItem>
+                  <SelectItem value="ALL" label="Tất cả loại">Tất cả loại</SelectItem>
                   {productTypes.map((type) => <SelectItem value={type} key={type}>{type}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
             <div className="grid min-w-0 content-start gap-1.5">
               <span id={`${productFilterId}-source-label`} className="text-sm font-medium text-slate-800">Nguồn</span>
-              <Select value={sourceFilter} onValueChange={(value) => {
+              <Select value={sourceFilter} itemToStringLabel={(value) => value === 'ALL'
+                ? 'Tất cả nguồn'
+                : typeof value === 'string' ? value : ''} onValueChange={(value) => {
                 if (typeof value === 'string') { setSourceFilter(value); setProductPage(1); }
               }}>
                 <SelectTrigger aria-labelledby={`${productFilterId}-source-label`} className="w-full bg-white data-[size=default]:h-11 md:data-[size=default]:h-10">
                   <SelectValue placeholder="Tất cả nguồn" />
                 </SelectTrigger>
                 <SelectContent align="start">
-                  <SelectItem value="ALL">Tất cả nguồn</SelectItem>
+                  <SelectItem value="ALL" label="Tất cả nguồn">Tất cả nguồn</SelectItem>
                   {productSources.map((source) => <SelectItem value={source} key={source}>{source}</SelectItem>)}
                 </SelectContent>
               </Select>

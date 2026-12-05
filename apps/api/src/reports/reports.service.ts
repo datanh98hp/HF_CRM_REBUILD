@@ -103,6 +103,18 @@ export function resolveReportSelection(
   };
 }
 
+export function reportEmployeeOptions(
+  grants: Array<{ branchId: string | null; user: { id: string; displayName: string } }>,
+  selectedBranchId?: string,
+): ReportFilterOption[] {
+  const employees = new Map<string, ReportFilterOption>();
+  for (const grant of grants) {
+    if (!grant.branchId || (selectedBranchId && grant.branchId !== selectedBranchId)) continue;
+    employees.set(grant.user.id, { id: grant.user.id, name: grant.user.displayName });
+  }
+  return [...employees.values()].sort((left, right) => left.name.localeCompare(right.name, 'vi'));
+}
+
 export function disbursementWithinScope(
   actorId: string,
   scope: ReportScope,
@@ -288,13 +300,20 @@ function makeTrend<T>(
   return buckets;
 }
 
-function createStatusRows(
+export function createStatusRows(
   counts: Map<string, number>,
   labels: Record<string, string>,
   total: number,
+  includeAllLabeledStatuses = false,
 ) {
-  return [...counts.entries()]
-    .map(([key, count]) => ({ key, label: labels[key] ?? key, count, percentage: percentage(count, total) }))
+  const keys = includeAllLabeledStatuses
+    ? [...new Set([...Object.keys(labels), ...counts.keys()])]
+    : [...counts.keys()];
+  return keys
+    .map((key) => {
+      const count = counts.get(key) ?? 0;
+      return { key, label: labels[key] ?? key, count, percentage: percentage(count, total) };
+    })
     .sort((left, right) => right.count - left.count || left.label.localeCompare(right.label, 'vi'));
 }
 
@@ -435,19 +454,13 @@ export class ReportsService {
       ? []
       : await this.prisma.userRoleGrant.findMany({
         where: {
-          role: { key: 'ADVISING' },
+          branchId: scope.all ? { not: null } : { in: scope.branchIds },
           user: { deletedAt: null, status: 'ACTIVE' },
-          ...(scope.all ? {} : { branchId: { in: scope.branchIds } }),
         },
         orderBy: { user: { displayName: 'asc' } },
         select: { branchId: true, user: { select: { id: true, displayName: true } } },
       });
-    const advisersById = new Map<string, ReportFilterOption>();
-    for (const grant of grants) {
-      if (!grant.branchId || (branchSelection.branchId && grant.branchId !== branchSelection.branchId)) continue;
-      advisersById.set(grant.user.id, { id: grant.user.id, name: grant.user.displayName });
-    }
-    const advisers = [...advisersById.values()].sort((left, right) => left.name.localeCompare(right.name, 'vi'));
+    const advisers = reportEmployeeOptions(grants, branchSelection.branchId);
     const selection = resolveReportSelection(query, branches, advisers);
     return {
       selection,
@@ -679,7 +692,7 @@ export class ReportsService {
       'Khách hàng mới theo kỳ',
       'number',
       makeTrend(customers, period, bounds, (row) => row.createdAt, () => 1),
-      createStatusRows(statusCounts, customerStatusLabels, customers.length),
+      createStatusRows(statusCounts, customerStatusLabels, customers.length, true),
       {
         title: 'Khách hàng mới theo chi nhánh',
         columns: [{ key: 'name', label: 'Chi nhánh', format: 'text' }, { key: 'count', label: 'Khách hàng', format: 'number' }],
@@ -737,7 +750,7 @@ export class ReportsService {
       'Kế hoạch tạo mới theo kỳ',
       'number',
       makeTrend(plans, period, bounds, (row) => row.createdAt, () => 1),
-      createStatusRows(statusCounts, planStatusLabels, plans.length),
+      createStatusRows(statusCounts, planStatusLabels, plans.length, true),
       {
         title: 'Kế hoạch mới nhất',
         columns: [
@@ -920,7 +933,7 @@ export class ReportsService {
       'Số tiền giải ngân thực tế theo kỳ',
       'currency',
       trend,
-      createStatusRows(statusCounts, contractStatusLabels, contracts.length),
+      createStatusRows(statusCounts, contractStatusLabels, contracts.length, true),
       {
         title: 'Sản phẩm vay · đối chiếu hồ sơ',
         columns: [

@@ -99,6 +99,9 @@ export class CustomersService {
 
   async list(actor: ActorContext, query: CustomerListQueryDto) {
     this.assertStaff(actor);
+    if (query.page !== undefined && query.cursor) {
+      throw new BadRequestException({ code: 'CUSTOMER_PAGE_CURSOR_CONFLICT' });
+    }
     const where: Prisma.CustomerWhereInput = {
       deletedAt: null,
       ...(query.branchId ? { branchId: query.branchId } : {}),
@@ -114,25 +117,50 @@ export class CustomersService {
     const result: CustomerListRecord[] = [];
     const pageSize = 100;
     const take = query.take ?? 50;
-    let cursor = query.cursor;
-    while (result.length < take) {
-      const candidates = await this.prisma.customer.findMany({
+    const pageOffset = query.page === undefined
+      ? 0
+      : (query.page - 1) * (query.pageSize ?? take);
+    if (!Number.isSafeInteger(pageOffset)) {
+      throw new BadRequestException({ code: 'CUSTOMER_PAGE_OUT_OF_RANGE' });
+    }
+    const orderBy: Prisma.CustomerOrderByWithRelationInput[] = [{ createdAt: 'asc' }, { id: 'asc' }];
+    const include = {
+      assignments: { where: { endedAt: null }, select: { adviserId: true, assignedAt: true } },
+      _count: { select: { contracts: true } },
+    } satisfies Prisma.CustomerInclude;
+
+    if (query.page !== undefined && await this.access.hasPermission(actor.id, 'customers.read', AccessScope.ALL)) {
+      result.push(...await this.prisma.customer.findMany({
         where,
-        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-        take: pageSize,
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-        include: {
-          assignments: { where: { endedAt: null }, select: { adviserId: true, assignedAt: true } },
-          _count: { select: { contracts: true } },
-        },
-      });
-      if (!candidates.length) break;
-      for (const customer of candidates) {
-        if (await this.canAccessCustomer(actor, 'customers.read', customer)) result.push(customer);
-        if (result.length >= take) break;
+        skip: pageOffset,
+        take,
+        orderBy,
+        include,
+      }));
+    } else {
+      let cursor = query.cursor;
+      let skipped = 0;
+      while (result.length < take || skipped < pageOffset) {
+        const candidates = await this.prisma.customer.findMany({
+          where,
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+          take: pageSize,
+          orderBy,
+          include,
+        });
+        if (!candidates.length) break;
+        for (const customer of candidates) {
+          if (!(await this.canAccessCustomer(actor, 'customers.read', customer))) continue;
+          if (skipped < pageOffset) {
+            skipped += 1;
+            continue;
+          }
+          result.push(customer);
+          if (result.length >= take) break;
+        }
+        cursor = candidates[candidates.length - 1].id;
+        if (candidates.length < pageSize) break;
       }
-      cursor = candidates[candidates.length - 1].id;
-      if (candidates.length < pageSize) break;
     }
     const branchNames = result.length
       ? await this.prisma.branch.findMany({

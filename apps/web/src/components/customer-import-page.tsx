@@ -76,6 +76,16 @@ type MobilePanel = 'prepare' | 'preview';
 const MAX_FILE_BYTES = 20 * 1024 * 1024;
 const ACTIVE_BATCH_STATUSES = new Set(['QUEUED', 'SCANNING', 'PROCESSING', 'COMMITTING']);
 
+function createIdempotencyKey(): string {
+  if (typeof crypto.randomUUID === 'function') return crypto.randomUUID();
+
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
 function messageFor(error: unknown, fallback: string): string {
   return error instanceof Error ? error.message : fallback;
 }
@@ -270,7 +280,7 @@ export function CustomerImportPage() {
     try {
       const batch = await request<ImportBatch>('/customers/import-batches', {
         method: 'POST',
-        headers: { 'Idempotency-Key': idempotencyKey.current ?? crypto.randomUUID() },
+        headers: { 'Idempotency-Key': idempotencyKey.current ?? createIdempotencyKey() },
         body: formData,
       }, session.accessToken);
       setBatches((current) => [batch, ...current.filter((item) => item.id !== batch.id)].slice(0, 50));
@@ -304,7 +314,7 @@ export function CustomerImportPage() {
       setUploadError('Tệp vượt quá giới hạn 20 MB.');
       return;
     }
-    idempotencyKey.current = crypto.randomUUID();
+    idempotencyKey.current = createIdempotencyKey();
     setSelectedFile(file);
   }
 
@@ -521,7 +531,7 @@ Trần Quốc Bảo,0987654321,,,,,,,`}
                   onValueChange={(value) => {
                     if (typeof value !== 'string') return;
                     setBranchId(value);
-                    if (selectedFile) idempotencyKey.current = crypto.randomUUID();
+                    if (selectedFile) idempotencyKey.current = createIdempotencyKey();
                   }}
                 >
                   <SelectTrigger id="customer-import-branch" className="h-11 w-full rounded-xl md:h-10">

@@ -160,6 +160,60 @@ describe('CustomersService contract approval', () => {
     }));
   });
 
+  it('uses a database offset for direct page navigation with global read access', async () => {
+    access.hasPermission.mockResolvedValue(true);
+    prisma.customer.findMany.mockResolvedValue([{
+      ...customer,
+      fullName: 'Nguyen Van A',
+      phone: '0987000001',
+      email: null,
+      dateOfBirth: null,
+      provenance: 'Manual',
+      verificationStatus: 'UNVERIFIED',
+      createdAt: new Date('2026-11-26T00:00:00.000Z'),
+      updatedAt: new Date('2026-11-26T00:00:00.000Z'),
+      assignments: [],
+      _count: { contracts: 2 },
+    }]);
+    prisma.branch.findMany.mockResolvedValue([{ id: contract.branchId, name: 'Hai Phong Branch' }]);
+
+    const result = await service.list(actor, { page: 3, pageSize: 20, take: 21 });
+
+    expect(prisma.customer.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      skip: 40,
+      take: 21,
+      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    }));
+    expect(result).toHaveLength(1);
+  });
+
+  it('calculates direct page offsets after applying customer resource access', async () => {
+    const rows = Array.from({ length: 5 }, (_, index) => ({
+      ...customer,
+      id: `page-customer-${index}`,
+      createdById: `owner-${index}`,
+      fullName: `Customer ${index}`,
+      phone: `098700000${index}`,
+      email: null,
+      dateOfBirth: null,
+      provenance: 'Manual',
+      verificationStatus: 'UNVERIFIED',
+      createdAt: new Date('2026-11-26T00:00:00.000Z'),
+      updatedAt: new Date('2026-11-26T00:00:00.000Z'),
+      assignments: [],
+      _count: { contracts: 0 },
+    }));
+    access.hasPermission.mockResolvedValue(false);
+    access.hasResourceAccess.mockImplementation(async (_userId: string, _permission: string, _scope: AccessScope, resource: { ownerId?: string | null }) => resource.ownerId !== 'owner-1');
+    prisma.customer.findMany.mockResolvedValue(rows);
+    prisma.branch.findMany.mockResolvedValue([{ id: contract.branchId, name: 'Hai Phong Branch' }]);
+
+    const result = await service.list(actor, { page: 2, pageSize: 2, take: 3 });
+
+    expect(result.map((item) => item.id)).toEqual(['page-customer-3', 'page-customer-4']);
+    expect(access.hasResourceAccess).toHaveBeenCalledTimes(5);
+  });
+
   it('soft-deletes a customer for a global ADMIN and retains related records', async () => {
     const result = await service.softDeleteCustomer(actor, customer.id);
 

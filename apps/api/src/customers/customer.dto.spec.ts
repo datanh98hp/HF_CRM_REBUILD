@@ -36,6 +36,20 @@ describe('CustomerListQueryDto', () => {
 
     expect(await validate(query)).not.toHaveLength(0);
   });
+
+  it('accepts a one-based page number and page size for direct navigation', async () => {
+    const query = plainToInstance(CustomerListQueryDto, { page: '7', pageSize: '20', take: '21' });
+
+    expect(query.page).toBe(7);
+    expect(query.pageSize).toBe(20);
+    await expect(validate(query)).resolves.toHaveLength(0);
+  });
+
+  it('rejects page numbers below one', async () => {
+    const query = plainToInstance(CustomerListQueryDto, { page: '0', pageSize: '20' });
+
+    expect(await validate(query)).not.toHaveLength(0);
+  });
 });
 
 describe('Customer profile DTOs', () => {

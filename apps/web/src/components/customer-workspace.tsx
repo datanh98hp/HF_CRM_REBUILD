@@ -532,6 +532,8 @@ export function CustomerWorkspace({
   const [branchFilter, setBranchFilter] = useState('ALL');
   const [customerPage, setCustomerPage] = useState(1);
   const [customerPageSize, setCustomerPageSize] = useState(20);
+  const [customerPageDraft, setCustomerPageDraft] = useState('1');
+  const [customerPageJumpError, setCustomerPageJumpError] = useState('');
   const [hasNextCustomerPage, setHasNextCustomerPage] = useState(false);
   const [customerListError, setCustomerListError] = useState(false);
   const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
@@ -588,6 +590,7 @@ export function CustomerWorkspace({
   const selectionVersion = useRef(0);
   const initialTargetCustomerId = useRef('');
   const customerPageCursors = useRef<Array<string | undefined>>([undefined]);
+  const customerPageJumpActive = useRef(false);
   const customerListRequestVersion = useRef(0);
   const mobileDetailTriggerRef = useRef<HTMLElement | null>(null);
   const mobileDetailCloseRef = useRef<HTMLButtonElement>(null);
@@ -663,27 +666,43 @@ export function CustomerWorkspace({
   }, [advisers, branches, selectedBulkCustomerList]);
   const currentAssignment = assignments.find((assignment) => assignment.endedAt === null);
 
-  async function loadCustomers(cursor: string | undefined, targetPage: number, version: number) {
+  async function loadCustomers(cursor: string | undefined, targetPage: number, version: number, usePageIndex = false) {
     setLoading(true);
     setError('');
     setCustomerListError(false);
-    setCustomers([]);
-    setHasNextCustomerPage(false);
+    setCustomerPageJumpError('');
+    if (!usePageIndex) setCustomers([]);
     const query = new URLSearchParams({ take: String(customerPageSize + 1) });
     if (search.trim()) query.set('search', search.trim());
     if (statusFilter !== 'ALL') query.set('status', statusFilter);
     if (branchFilter !== 'ALL') query.set('branchId', branchFilter);
-    if (cursor) query.set('cursor', cursor);
+    if (usePageIndex) {
+      query.set('page', String(targetPage));
+      query.set('pageSize', String(customerPageSize));
+    } else if (cursor) query.set('cursor', cursor);
     try {
       const results = await request<Customer[]>(`/customers?${query}`, {}, accessToken);
       if (version !== customerListRequestVersion.current) return;
+      if (usePageIndex && targetPage > 1 && results.length === 0) {
+        setCustomerPageJumpError(`Không có dữ liệu ở trang ${targetPage}. Vẫn đang ở trang ${customerPage}.`);
+        return;
+      }
       setCustomers(results.slice(0, customerPageSize));
       setHasNextCustomerPage(results.length > customerPageSize);
       setCustomerPage(targetPage);
+      setCustomerPageDraft(String(targetPage));
+      if (usePageIndex) {
+        customerPageJumpActive.current = true;
+        customerPageCursors.current = [undefined];
+      }
     } catch (err) {
       if (version === customerListRequestVersion.current) {
-        setCustomerListError(true);
-        setError(errorMessage(err, 'Không thể tải khách hàng.'));
+        if (usePageIndex) {
+          setCustomerPageJumpError(`Không thể tải trang ${targetPage}. Vẫn đang ở trang ${customerPage}.`);
+        } else {
+          setCustomerListError(true);
+          setError(errorMessage(err, 'Không thể tải khách hàng.'));
+        }
       }
     } finally {
       if (version === customerListRequestVersion.current) setLoading(false);
@@ -692,15 +711,20 @@ export function CustomerWorkspace({
 
   function refreshCustomerPage(page = customerPage) {
     const version = ++customerListRequestVersion.current;
-    void loadCustomers(customerPageCursors.current[page], page, version);
+    const usePageIndex = customerPageJumpActive.current;
+    void loadCustomers(usePageIndex ? undefined : customerPageCursors.current[page], page, version, usePageIndex);
   }
 
   function goToNextCustomerPage() {
     const cursor = customers[customers.length - 1]?.id;
     if (!hasNextCustomerPage || !cursor || loading) return;
     const nextPage = customerPage + 1;
-    customerPageCursors.current[nextPage] = cursor;
     const version = ++customerListRequestVersion.current;
+    if (customerPageJumpActive.current) {
+      void loadCustomers(undefined, nextPage, version, true);
+      return;
+    }
+    customerPageCursors.current[nextPage] = cursor;
     void loadCustomers(cursor, nextPage, version);
   }
 
@@ -708,7 +732,24 @@ export function CustomerWorkspace({
     if (customerPage <= 1 || loading) return;
     const previousPage = customerPage - 1;
     const version = ++customerListRequestVersion.current;
-    void loadCustomers(customerPageCursors.current[previousPage], previousPage, version);
+    const usePageIndex = customerPageJumpActive.current;
+    void loadCustomers(usePageIndex ? undefined : customerPageCursors.current[previousPage], previousPage, version, usePageIndex);
+  }
+
+  function submitCustomerPageJump(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const targetPage = Number(customerPageDraft);
+    if (!customerPageDraft.trim() || !Number.isSafeInteger(targetPage) || targetPage < 1) {
+      setCustomerPageJumpError('Nhập số trang là số nguyên lớn hơn 0.');
+      return;
+    }
+    if (targetPage === customerPage) {
+      setCustomerPageDraft(String(customerPage));
+      setCustomerPageJumpError('');
+      return;
+    }
+    const version = ++customerListRequestVersion.current;
+    void loadCustomers(undefined, targetPage, version, true);
   }
 
   async function loadCustomerStatusHistory(customerId: string, version: number, cursor?: string) {
@@ -830,7 +871,10 @@ export function CustomerWorkspace({
   useEffect(() => {
     const version = ++customerListRequestVersion.current;
     customerPageCursors.current = [undefined];
+    customerPageJumpActive.current = false;
     setCustomerPage(1);
+    setCustomerPageDraft('1');
+    setCustomerPageJumpError('');
     setCustomers([]);
     setHasNextCustomerPage(false);
     setCustomerListError(false);
@@ -971,7 +1015,10 @@ export function CustomerWorkspace({
         }),
       }, accessToken);
       customerPageCursors.current = [undefined];
+      customerPageJumpActive.current = false;
       setCustomerPage(1);
+      setCustomerPageDraft('1');
+      setCustomerPageJumpError('');
       setShowCreate(false);
       setFullName('');
       setPhone('');
@@ -1635,23 +1682,50 @@ export function CustomerWorkspace({
                   <p className="min-w-0 basis-full truncate text-xs tabular-nums text-slate-600 sm:basis-auto">
                     Hiển thị {(customerPage - 1) * customerPageSize + (visibleCustomers.length ? 1 : 0)}–{(customerPage - 1) * customerPageSize + visibleCustomers.length} khách hàng · Trang {customerPage}
                   </p>
-                  <div className="flex shrink-0 items-center gap-3">
-                    <label id="customer-page-size-label" className="text-xs text-slate-600">Mỗi trang</label>
-                    <Select value={String(customerPageSize)} onValueChange={(value) => {
-                      if (typeof value === 'string') setCustomerPageSize(Number(value));
-                    }}>
-                      <SelectTrigger aria-labelledby="customer-page-size-label" className="w-[4.5rem] bg-white">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent align="end">
-                        {CUSTOMER_PAGE_SIZES.map((pageSize) => <SelectItem value={String(pageSize)} key={pageSize}>{pageSize}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
-                    <nav aria-label="Phân trang khách hàng" className="flex shrink-0 items-center gap-1">
-                      <button type="button" aria-label="Trang trước" disabled={customerPage === 1 || loading} onClick={goToPreviousCustomerPage} className="inline-flex size-9 items-center justify-center rounded-lg border border-transparent text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50">‹</button>
-                      <span aria-current="page" className="min-w-12 text-center text-sm tabular-nums text-slate-700">Trang {customerPage}</span>
-                      <button type="button" aria-label="Trang sau" disabled={!hasNextCustomerPage || loading} onClick={goToNextCustomerPage} className="inline-flex size-9 items-center justify-center rounded-lg border border-transparent text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50">›</button>
-                    </nav>
+                  <div className="grid min-w-0 shrink-0 justify-items-end gap-1">
+                    <div className="flex items-center gap-3">
+                      <label id="customer-page-size-label" className="text-xs text-slate-600">Mỗi trang</label>
+                      <Select value={String(customerPageSize)} onValueChange={(value) => {
+                        if (typeof value === 'string') setCustomerPageSize(Number(value));
+                      }}>
+                        <SelectTrigger aria-labelledby="customer-page-size-label" className="w-[4.5rem] bg-white">
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent align="end">
+                          {CUSTOMER_PAGE_SIZES.map((pageSize) => <SelectItem value={String(pageSize)} key={pageSize}>{pageSize}</SelectItem>)}
+                        </SelectContent>
+                      </Select>
+                      <nav aria-label="Phân trang khách hàng" className="flex shrink-0 items-center gap-1">
+                        <button type="button" aria-label="Trang trước" disabled={customerPage === 1 || loading} onClick={goToPreviousCustomerPage} className="inline-flex size-9 items-center justify-center rounded-lg border border-transparent text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50">‹</button>
+                        <form onSubmit={submitCustomerPageJump} className="flex items-center gap-1">
+                          <label htmlFor="customer-page-number" className="text-xs text-slate-600">Trang</label>
+                          <Input
+                            id="customer-page-number"
+                            type="number"
+                            min={1}
+                            step={1}
+                            inputMode="numeric"
+                            aria-label="Số trang muốn đến"
+                            aria-invalid={Boolean(customerPageJumpError)}
+                            aria-describedby={customerPageJumpError ? 'customer-page-jump-error' : undefined}
+                            value={customerPageDraft}
+                            disabled={loading}
+                            onChange={(event) => {
+                              setCustomerPageDraft(event.target.value);
+                              setCustomerPageJumpError('');
+                            }}
+                            className="h-10 w-16 rounded-lg bg-white px-2 text-center text-base tabular-nums md:h-9 md:text-sm"
+                          />
+                          <button type="submit" disabled={loading} className="inline-flex h-10 min-w-9 items-center justify-center rounded-lg border border-slate-200 px-2 text-sm font-medium text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50 md:h-9">
+                            Đi
+                          </button>
+                        </form>
+                        <button type="button" aria-label="Trang sau" disabled={!hasNextCustomerPage || loading} onClick={goToNextCustomerPage} className="inline-flex size-9 items-center justify-center rounded-lg border border-transparent text-slate-600 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-50">›</button>
+                      </nav>
+                    </div>
+                    <p id="customer-page-jump-error" role="alert" aria-live="polite" className="min-h-4 max-w-full text-right text-xs text-rose-700">
+                      {customerPageJumpError}
+                    </p>
                   </div>
                 </div>
               </>

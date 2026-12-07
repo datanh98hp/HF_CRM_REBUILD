@@ -406,6 +406,12 @@ export class CustomerListQueryDto {
   @IsOptional() @IsUUID()
   cursor?: string;
 
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1_000_000)
+  page?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(5) @Max(100)
+  pageSize?: number;
+
   @IsOptional() @IsUUID()
   branchId?: string;
 

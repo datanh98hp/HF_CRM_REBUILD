@@ -75,7 +75,7 @@ export class ContractDocumentStorageService {
 
     this.directory = process.env.CONTRACT_DOCUMENT_DIRECTORY?.trim()
       ? resolve(process.env.CONTRACT_DOCUMENT_DIRECTORY.trim())
-      : resolve(process.cwd(), 'src', 'Assets', 'contacts');
+      : resolve(process.cwd(), 'src', 'Assets', 'contracts');
     this.legacyDirectories = [
       process.env.CONTRACT_DOCUMENT_LEGACY_DIRECTORY?.trim(),
       resolve(process.cwd(), 'src', 'Assets', 'contracts'),

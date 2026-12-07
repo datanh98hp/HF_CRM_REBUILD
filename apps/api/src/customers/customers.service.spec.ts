@@ -81,6 +81,7 @@ describe('CustomersService contract approval', () => {
       customer: {
         findUnique: jest.fn(async () => customer),
         update: jest.fn(async ({ data }: any) => ({ ...customer, ...data })),
+        updateMany: jest.fn(async () => ({ count: 1 })),
       },
       customerStatusHistory: { create: jest.fn(async () => undefined) },
     };
@@ -154,9 +155,47 @@ describe('CustomersService contract approval', () => {
       }),
     ]);
     expect(prisma.customer.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: expect.objectContaining({ branchId: contract.branchId }),
+      where: expect.objectContaining({ branchId: contract.branchId, deletedAt: null }),
       include: expect.objectContaining({ _count: { select: { contracts: true } } }),
     }));
+  });
+
+  it('soft-deletes a customer for a global ADMIN and retains related records', async () => {
+    const result = await service.softDeleteCustomer(actor, customer.id);
+
+    expect(result.id).toBe(customer.id);
+    expect(result.deletedAt).toBeInstanceOf(Date);
+    expect(prisma.userRoleGrant.findFirst).toHaveBeenCalledWith({
+      where: {
+        userId: actor.id,
+        branchId: null,
+        role: { key: 'ADMIN' },
+        user: { status: 'ACTIVE', deletedAt: null },
+      },
+      select: { id: true },
+    });
+    expect(tx.customer.updateMany).toHaveBeenCalledWith({
+      where: { id: customer.id, deletedAt: null },
+      data: { deletedAt: expect.any(Date) },
+    });
+    expect(audit.write).toHaveBeenCalledWith(tx, expect.objectContaining({
+      action: 'customer.soft_deleted',
+      targetType: 'customer',
+      targetId: customer.id,
+    }));
+  });
+
+  it('denies customer soft deletion to users without a global ADMIN role', async () => {
+    prisma.userRoleGrant.findFirst.mockResolvedValue(null);
+
+    await expect(service.softDeleteCustomer(actor, customer.id)).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('treats soft-deleted customers as not found', async () => {
+    prisma.customer.findUnique.mockResolvedValue({ ...customer, deletedAt: new Date() });
+
+    await expect(service.detail(actor, customer.id)).rejects.toMatchObject({ response: { code: 'CUSTOMER_NOT_FOUND' } });
   });
 
   it('returns the latest customer status changes with their notes and actors', async () => {
@@ -198,6 +237,24 @@ describe('CustomersService contract approval', () => {
       targetId: customer.id,
       branchId: customer.branchId,
       reason: 'Đã liên hệ khách hàng',
+    }));
+  });
+
+  it('changes customer status when no reason is provided', async () => {
+    await service.changeStatus(actor, customer.id, { status: 'CONTACTED' });
+
+    expect(tx.customerStatusHistory.create).toHaveBeenCalledWith({
+      data: {
+        customerId: customer.id,
+        fromStatus: customer.status,
+        toStatus: 'CONTACTED',
+        reason: '',
+        changedById: actor.id,
+      },
+    });
+    expect(audit.write).toHaveBeenCalledWith(tx, expect.objectContaining({
+      action: 'customer.status.changed',
+      reason: undefined,
     }));
   });
 

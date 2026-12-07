@@ -91,6 +91,7 @@ enum TaskVerificationStatus {
 enum FileScanStatus {
   QUARANTINED
   AVAILABLE
+  DELETION_PENDING
   REJECTED
   DELETED
 }
@@ -359,11 +360,13 @@ model Customer {
   importedRows       CustomerImportRow[]         @relation("CustomerImportRowCustomer")
   createdAt          DateTime                   @default(now()) @db.Timestamptz(3)
   updatedAt          DateTime                   @updatedAt @db.Timestamptz(3)
+  deletedAt          DateTime?                  @db.Timestamptz(3)
 
   @@index([branchId, status, createdAt])
   @@index([phoneNormalized])
   @@index([emailNormalized])
   @@index([normalizedName, dateOfBirth])
+  @@index([deletedAt])
 }
 
 model CustomerAssignment {

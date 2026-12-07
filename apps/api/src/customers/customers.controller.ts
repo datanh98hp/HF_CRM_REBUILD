@@ -135,6 +135,16 @@ export class CustomersController {
     return this.customers.update(actor, customerId, dto, request);
   }
 
+  @Authenticated()
+  @Delete('customers/:customerId')
+  softDeleteCustomer(
+    @CurrentActor() actor: ActorContext,
+    @Param('customerId', ParseUUIDPipe) customerId: string,
+    @Req() request: ActorRequest,
+  ) {
+    return this.customers.softDeleteCustomer(actor, customerId, request);
+  }
+
   @RequirePermission('customers.manage')
   @Post('customers/:customerId/status')
   changeCustomerStatus(@CurrentActor() actor: ActorContext, @Param('customerId', ParseUUIDPipe) customerId: string, @Body() dto: ChangeCustomerStatusDto, @Req() request: ActorRequest) {

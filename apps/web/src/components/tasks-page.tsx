@@ -81,7 +81,7 @@ type TaskEvidenceFile = {
   originalName: string;
   mimeType: string;
   sizeBytes: number;
-  scanStatus: 'QUARANTINED' | 'AVAILABLE' | 'REJECTED' | 'DELETED';
+  scanStatus: 'QUARANTINED' | 'AVAILABLE' | 'DELETION_PENDING' | 'REJECTED' | 'DELETED';
   scannedAt: string | null;
   expiresAt: string | null;
   legalHold: boolean;
@@ -167,7 +167,7 @@ function evidenceNameParts(fileName: string) {
 
 function evidenceStatusLabel(file: TaskEvidenceFile) {
   if (file.deletedAt) return 'Đã xóa';
-  if (file.scanStatus === 'DELETED') return 'Đang xóa';
+  if (file.scanStatus === 'DELETION_PENDING' || file.scanStatus === 'DELETED') return 'Đang xóa';
   if (file.scanStatus === 'QUARANTINED') return 'Đang cách ly để kiểm tra';
   if (file.scanStatus === 'REJECTED') return 'Không đạt kiểm tra bảo mật';
   if (file.expiresAt && Date.parse(file.expiresAt) <= Date.now() && !file.legalHold) return 'Hết hạn lưu trữ';
@@ -182,7 +182,11 @@ function evidenceCanDownload(file: TaskEvidenceFile) {
 
 function evidenceCanBeAdminDeleted(file: TaskEvidenceFile) {
   return !file.deletedAt
-    && (file.scanStatus === 'AVAILABLE' || file.scanStatus === 'DELETED');
+    && (
+      file.scanStatus === 'AVAILABLE' ||
+      file.scanStatus === 'DELETION_PENDING' ||
+      file.scanStatus === 'DELETED'
+    );
 }
 
 function formatDate(value: string) {

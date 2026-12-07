@@ -117,8 +117,8 @@ export class ChangeCustomerStatusDto {
   @IsString() @Length(2, 64) @Matches(/^[A-Z0-9_]+$/)
   status!: string;
 
-  @IsString() @Length(2, 1000)
-  reason!: string;
+  @IsOptional() @IsString() @Length(2, 1000)
+  reason?: string;
 }
 
 export class AssignCustomerDto {

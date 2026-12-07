@@ -13,6 +13,7 @@ import {
   LoanProductFormulaHistoryQueryDto,
   UpdateLoanProductDto,
   UpdateCustomerDto,
+  ChangeCustomerStatusDto,
 } from './customer.dto.js';
 
 describe('CustomerListQueryDto', () => {
@@ -158,5 +159,17 @@ describe('Customer assignment DTOs', () => {
 
     await expect(validate(single)).resolves.toEqual([]);
     await expect(validate(bulk)).resolves.toEqual([]);
+  });
+});
+
+describe('ChangeCustomerStatusDto', () => {
+  it('accepts a status change without a reason and still validates a provided reason', async () => {
+    const withoutReason = plainToInstance(ChangeCustomerStatusDto, { status: 'CONTACTED' });
+    const withReason = plainToInstance(ChangeCustomerStatusDto, { status: 'CONTACTED', reason: 'Đã liên hệ' });
+    const shortReason = plainToInstance(ChangeCustomerStatusDto, { status: 'CONTACTED', reason: 'x' });
+
+    await expect(validate(withoutReason)).resolves.toEqual([]);
+    await expect(validate(withReason)).resolves.toEqual([]);
+    expect(await validate(shortReason)).not.toHaveLength(0);
   });
 });

@@ -20,6 +20,11 @@ const branchId = randomUUID();
 const managerId = randomUUID();
 const adviserId = randomUUID();
 const planIds = [];
+const uploadedEvidence = [];
+const managerPermissionsAdded = [];
+let evidenceCleanupToken;
+let managerRoleId;
+let adminRoleId;
 const branchCode = `CI-P03-${branchId.slice(0, 8)}`;
 const managerUsername = `ci_p03_manager_${managerId.slice(0, 8)}`;
 const adviserUsername = `ci_p03_adviser_${adviserId.slice(0, 8)}`;
@@ -48,6 +53,15 @@ async function api(path, { token, method = 'GET', body } = {}) {
       ...(body === undefined ? {} : { 'content-type': 'application/json' }),
     },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+  });
+  return responseJson(response);
+}
+
+async function apiMultipart(path, { token, formData }) {
+  const response = await fetch(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers: token ? { authorization: `Bearer ${token}` } : {},
+    body: formData,
   });
   return responseJson(response);
 }
@@ -85,12 +99,14 @@ async function passwordHash(password) {
 
 async function seedActors() {
   const roles = await db.query('SELECT "id", "key" FROM "Role" WHERE "key" = ANY($1::text[])', [
-    ['MANAGE', 'ADVISING'],
+    ['ADMIN', 'MANAGE', 'ADVISING'],
   ]);
   const roleIds = new Map(roles.rows.map(({ id, key }) => [key, id]));
-  if (!roleIds.has('MANAGE') || !roleIds.has('ADVISING')) {
-    throw new Error('System MANAGE and ADVISING roles must be seeded before P0-3 integration tests');
+  if (!roleIds.has('ADMIN') || !roleIds.has('MANAGE') || !roleIds.has('ADVISING')) {
+    throw new Error('System ADMIN, MANAGE and ADVISING roles must be seeded before P0-3 integration tests');
   }
+  adminRoleId = roleIds.get('ADMIN');
+  managerRoleId = roleIds.get('MANAGE');
 
   const managerHash = await passwordHash(managerPassword);
   const adviserHash = await passwordHash(adviserPassword);
@@ -116,9 +132,31 @@ async function seedActors() {
       randomUUID(), adviserId, roleIds.get('ADVISING'), branchId,
     ],
   );
+  for (const permissionKey of ['plans.manage', 'tasks.verify']) {
+    const permission = await db.query(
+      `INSERT INTO "RolePermission" ("roleId","permissionKey","scope")
+       VALUES ($1,$2,'BRANCH')
+       ON CONFLICT DO NOTHING
+       RETURNING "permissionKey"`,
+      [managerRoleId, permissionKey],
+    );
+    if (permission.rowCount > 0) managerPermissionsAdded.push(permissionKey);
+  }
 }
 
 async function cleanup() {
+  for (const evidence of uploadedEvidence) {
+    if (evidenceCleanupToken && !evidence.deleted) {
+      const response = await api(
+        `/task-results/${evidence.resultId}/evidence/${evidence.fileId}`,
+        { token: evidenceCleanupToken, method: 'DELETE' },
+      );
+      if (response.status !== 200 || response.body.deleted !== true) {
+        throw new Error(`Failed to clean up uploaded evidence ${evidence.fileId}: HTTP ${response.status}`);
+      }
+      evidence.deleted = true;
+    }
+  }
   await db.query('DELETE FROM "AuditEvent" WHERE "branchId" = $1', [branchId]);
   await db.query(
     `DELETE FROM "TaskVerification"
@@ -138,6 +176,12 @@ async function cleanup() {
      )`,
     [planIds],
   );
+  if (uploadedEvidence.length > 0) {
+    await db.query(
+      'DELETE FROM "FileAsset" WHERE "id" = ANY($1::uuid[])',
+      [uploadedEvidence.map(({ fileId }) => fileId)],
+    );
+  }
   await db.query(
     `DELETE FROM "TaskResult" WHERE "taskId" IN (SELECT "id" FROM "Task" WHERE "planId" = ANY($1::uuid[]))`,
     [planIds],
@@ -160,6 +204,13 @@ async function cleanup() {
   );
   await db.query('DELETE FROM "Branch" WHERE "id" = $1', [branchId]);
   await db.query('DELETE FROM "User" WHERE "id" = ANY($1::uuid[])', [[managerId, adviserId]]);
+  for (const permissionKey of managerPermissionsAdded) {
+    await db.query(
+      `DELETE FROM "RolePermission"
+       WHERE "roleId" = $1 AND "permissionKey" = $2 AND "scope" = 'BRANCH'`,
+      [managerRoleId, permissionKey],
+    );
+  }
 }
 
 await db.connect();
@@ -168,6 +219,7 @@ try {
   await seedActors();
   const adminToken = await login(adminUsername, adminPassword);
   const managerToken = await login(managerUsername, managerPassword);
+  evidenceCleanupToken = managerToken;
   const adviserToken = await login(adviserUsername, adviserPassword);
 
   const catalog = await api('/plans/metric-catalog', { token: adminToken });
@@ -222,6 +274,7 @@ try {
   check(
     managerPlanResponse.status === 201 && managerPlanResponse.body.status === 'DRAFT',
     'branch manager creates a draft plan',
+    `HTTP ${managerPlanResponse.status}: ${JSON.stringify(managerPlanResponse.body)}`,
   );
   const managerPlanId = managerPlanResponse.body.id;
   planIds.push(managerPlanId);
@@ -248,6 +301,11 @@ try {
     approvedManagerPlan.status === 201 && approvedManagerPlan.body.status === 'ACTIVE',
     'admin approves a plan created by another reviewer',
   );
+  await db.query(
+    `INSERT INTO "UserRoleGrant" ("id","userId","roleId","branchId","scopeAnchor","createdAt")
+     VALUES ($1,$2,$3,NULL,'GLOBAL',NOW())`,
+    [randomUUID(), managerId, adminRoleId],
+  );
 
   const taskResponse = await api(`/plans/${planId}/tasks`, {
     token: adminToken,
@@ -270,21 +328,67 @@ try {
     'assigned adviser sees only their task assignment',
   );
   const occurredAt = new Date().toISOString();
-  const resultResponse = await api(`/tasks/${assignment.taskId}/results`, {
+  const evidenceContent = Buffer.from('%PDF-1.4\nP0-3 evidence test file\n');
+  const formData = new FormData();
+  formData.set('reportedValue', '6');
+  formData.set('reportedUnit', planMetric.unit);
+  formData.set('narrative', 'P0-3 integration result');
+  formData.set('occurredAt', occurredAt);
+  formData.append(
+    'evidenceFiles',
+    new Blob([evidenceContent], { type: 'application/pdf' }),
+    'p0-3-evidence.pdf',
+  );
+  const resultResponse = await apiMultipart(`/tasks/${assignment.taskId}/results`, {
     token: adviserToken,
-    method: 'POST',
-    body: {
-      reportedValue: 6,
-      reportedUnit: planMetric.unit,
-      narrative: 'P0-3 integration result',
-      occurredAt,
-    },
+    formData,
   });
   check(
     resultResponse.status === 201 &&
       resultResponse.body.verificationStatus === 'PENDING_VERIFICATION' &&
       resultResponse.body.revision === 1,
-    'adviser submits an immutable pending result revision',
+    'adviser submits a result with evidence through the multipart API',
+  );
+  const uploadedFile = resultResponse.body.evidenceFiles?.[0]?.file;
+  check(
+    Boolean(uploadedFile?.id) &&
+      uploadedFile.originalName === 'p0-3-evidence.pdf' &&
+      uploadedFile.scanStatus === 'AVAILABLE' &&
+      uploadedFile.sizeBytes === evidenceContent.length,
+    'clean evidence is scanned and persisted as available',
+  );
+  const evidenceCleanup = { resultId: resultResponse.body.id, fileId: uploadedFile.id, deleted: false };
+  uploadedEvidence.push(evidenceCleanup);
+
+  const downloadResponse = await fetch(
+    `${baseUrl}/task-results/${evidenceCleanup.resultId}/evidence/${evidenceCleanup.fileId}`,
+    { headers: { authorization: `Bearer ${adviserToken}` } },
+  );
+  const downloadedEvidence = Buffer.from(await downloadResponse.arrayBuffer());
+  check(
+    downloadResponse.status === 200 &&
+      downloadResponse.headers.get('content-type')?.startsWith('application/pdf') &&
+      downloadedEvidence.equals(evidenceContent),
+    'assigned adviser downloads the exact uploaded evidence bytes',
+  );
+
+  const deleteEvidence = await api(
+    `/task-results/${evidenceCleanup.resultId}/evidence/${evidenceCleanup.fileId}`,
+    { token: managerToken, method: 'DELETE' },
+  );
+  check(
+    deleteEvidence.status === 200 && deleteEvidence.body.deleted === true,
+    'global admin deletes uploaded evidence',
+    `HTTP ${deleteEvidence.status}: ${JSON.stringify(deleteEvidence.body)}`,
+  );
+  evidenceCleanup.deleted = true;
+  const deletedFile = await db.query(
+    'SELECT "scanStatus","deletedAt" FROM "FileAsset" WHERE "id" = $1',
+    [evidenceCleanup.fileId],
+  );
+  check(
+    deletedFile.rows[0]?.scanStatus === 'DELETED' && deletedFile.rows[0]?.deletedAt !== null,
+    'database records the deleted state after storage removal',
   );
 
   const pendingKpi = await api(`/plans/${planId}/kpi?periodType=PLAN`, { token: adviserToken });

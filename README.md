@@ -12,6 +12,7 @@ P0-0 provides the Prisma/PostgreSQL client foundation, Redis/BullMQ queue and wo
 - Loan requests are staff-recorded intake/tracking, not automated eligibility or approval; the `CUSTOMER` source remains for historical/imported records. A separate contract record is created/linked when a contract actually exists.
 - Realtime chat between ADVISING and CUSTOMER is skipped from the active MVP. External CRM integration and custom reporting are deferred.
 - A customer has one primary assigned adviser at a time, with assignment history retained.
+- Only a global `ADMIN` can soft-delete a customer. Deleted profiles are hidden from active customer lists/details while related contracts, loan requests, assignments, histories and references remain stored.
 - Customer import runs in the background as an automatic full-batch pipeline: the file is scanned, parsed and imported without a preview/confirm step, valid rows are written atomically, duplicate and invalid rows are skipped and counted, and the temporary file is deleted afterwards. The earlier "preview then confirm the whole batch" requirement was replaced by this decision; see [P0-4](docs/phase-0/p0/p0-4-background-import.md).
 - CUSTOMER role authentication, customer mock tokens and customer-facing PWA are removed from the current product scope.
 
@@ -68,7 +69,7 @@ For production mode on a local machine, use `.env.prod.local` and the production
 - `npm run docker:prod-local:logs`
 - `npm run docker:prod-local:down`
 
-Production-local uses `NODE_ENV=production`, the production Docker images/config, named production-local volumes, 2 API replicas, 2 worker replicas and Caddy load balancing. It listens on `https://localhost`; Caddy routes `/api/*`, `/health`, `/ready` and `/api/docs*` to the API replicas, and all other paths to the web container. Port `80` redirects to HTTPS on `443`.
+Production-local uses `NODE_ENV=production`, the production Docker images/config, named production-local volumes, 2 API replicas, 2 worker replicas and Caddy load balancing. The `up` script runs the Compose `migrate` service before starting API and worker containers, applying committed migrations. It listens on `https://localhost`; Caddy routes `/api/*`, `/health`, `/ready` and `/api/docs*` to the API replicas, and all other paths to the web container. Port `80` redirects to HTTPS on `443`.
 
 TLS termination is provided inside the Caddy container. The web and API containers communicate with Caddy over HTTP on the private Docker network; PostgreSQL, Redis, web and API ports are not published in the production overlays. Public production Caddy publishes ports `80/443` and obtains certificates for the configured domains.
 
@@ -93,6 +94,8 @@ Run and manage each stack with the matching npm scripts:
 - Production: `npm run docker:prod:up`, `npm run docker:prod:seed`, `npm run docker:prod:ps`, `npm run docker:prod:logs`, `npm run docker:prod:down`.
 
 Each command reads only its matching `.env.*` file. Copy the corresponding `.env.*.example` before running it. The npm `docker:*` scripts and the wrapper's `up`/`down`/`ps`/`logs` actions execute Docker Compose on the host to manage containers.
+
+Run the bounded authenticated customer-list load test only against the isolated test stack with `npm run perf:test --workspace @finance-crm/api`. It defaults to 100 virtual users, 20 requests per second, and 60 seconds; virtual users share the test-admin token. It is restricted to `127.0.0.1:3002` and does not modify customer data.
 
 These use distinct Docker volumes; stop a stack with the same `--env-file` and `-f` arguments followed by `down`. Do not add `-v` unless deleting that environment's database is intended.
 

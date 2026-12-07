@@ -100,6 +100,7 @@ export class CustomersService {
   async list(actor: ActorContext, query: CustomerListQueryDto) {
     this.assertStaff(actor);
     const where: Prisma.CustomerWhereInput = {
+      deletedAt: null,
       ...(query.branchId ? { branchId: query.branchId } : {}),
       ...(query.status ? { status: query.status } : {}),
       ...(query.search ? {
@@ -188,6 +189,32 @@ export class CustomersService {
     return this.serializeCustomer(customer, true, branch?.name);
   }
 
+  async softDeleteCustomer(actor: ActorContext, customerId: string, request?: ActorRequest) {
+    await this.assertCustomerDeleteAdmin(actor);
+    const customer = await this.customerOrThrow(customerId);
+    const deletedAt = new Date();
+
+    return this.prisma.$transaction(async (tx) => {
+      const result = await tx.customer.updateMany({
+        where: { id: customerId, deletedAt: null },
+        data: { deletedAt },
+      });
+      if (result.count !== 1) throw new NotFoundException({ code: 'CUSTOMER_NOT_FOUND' });
+
+      await this.audit.write(tx, {
+        actor,
+        action: 'customer.soft_deleted',
+        targetType: 'customer',
+        targetId: customer.id,
+        branchId: customer.branchId,
+        beforeState: { status: customer.status },
+        afterState: { deletedAt: deletedAt.toISOString() },
+        requestId: requestId(request),
+      });
+      return { id: customer.id, deletedAt };
+    });
+  }
+
   async customerStatusHistory(actor: ActorContext, customerId: string, cursor?: string) {
     const customer = await this.customerOrThrow(customerId);
     this.assertStaff(actor);
@@ -261,6 +288,7 @@ export class CustomersService {
   }
 
   async changeStatus(actor: ActorContext, customerId: string, dto: ChangeCustomerStatusDto, request?: ActorRequest) {
+    const reason = dto.reason?.trim() ?? '';
     const customer = await this.customerOrThrow(customerId);
     this.assertStaff(actor);
     await this.assertCustomerAccess(actor, 'customers.manage', customer);
@@ -286,11 +314,11 @@ export class CustomersService {
       }
       const updated = await tx.customer.update({ where: { id: customerId }, data: { status: dto.status } });
       await tx.customerStatusHistory.create({
-        data: { customerId, fromStatus: customer.status, toStatus: dto.status, reason: dto.reason.trim(), changedById: actor.id },
+        data: { customerId, fromStatus: customer.status, toStatus: dto.status, reason, changedById: actor.id },
       });
       await this.audit.write(tx, {
         actor, action: 'customer.status.changed', targetType: 'customer', targetId: customerId, branchId: customer.branchId,
-        reason: dto.reason.trim(), beforeState: { status: customer.status }, afterState: { status: updated.status }, requestId: requestId(request),
+        reason: reason || undefined, beforeState: { status: customer.status }, afterState: { status: updated.status }, requestId: requestId(request),
       });
       return updated;
     });
@@ -516,7 +544,7 @@ export class CustomersService {
 
     return this.prisma.$transaction(async (tx) => {
       const currentCustomers = await tx.customer.findMany({
-        where: { id: { in: dto.customerIds } },
+        where: { id: { in: dto.customerIds }, deletedAt: null },
         include: { assignments: { where: { endedAt: null }, select: { adviserId: true } } },
       });
       if (currentCustomers.length !== dto.customerIds.length) {
@@ -580,7 +608,7 @@ export class CustomersService {
     this.assertStaff(actor);
     await this.assertCustomerAccess(actor, 'customers.read', customer);
     return this.prisma.duplicateCandidate.findMany({
-      where: { customerId, isCurrent: true }, orderBy: { updatedAt: 'desc' },
+      where: { customerId, isCurrent: true, candidateCustomer: { deletedAt: null } }, orderBy: { updatedAt: 'desc' },
       include: { candidateCustomer: { select: { id: true, fullName: true, phone: true, email: true, dateOfBirth: true, branchId: true } } },
     });
   }
@@ -590,7 +618,10 @@ export class CustomersService {
     const customer = await this.customerOrThrow(customerId);
     this.assertStaff(actor);
     await this.assertCustomerAccess(actor, 'customers.duplicates.review', customer);
-    const candidate = await this.prisma.duplicateCandidate.findFirst({ where: { id: candidateId, customerId }, include: { candidateCustomer: true } });
+    const candidate = await this.prisma.duplicateCandidate.findFirst({
+      where: { id: candidateId, customerId, candidateCustomer: { deletedAt: null } },
+      include: { candidateCustomer: true },
+    });
     if (!candidate) throw new NotFoundException({ code: 'DUPLICATE_CANDIDATE_NOT_FOUND' });
     await this.assertCustomerAccess(actor, 'customers.duplicates.review', { ...candidate.candidateCustomer, assignments: [] });
     return this.prisma.$transaction(async (tx) => {
@@ -1522,7 +1553,7 @@ export class CustomersService {
     }
     try {
       return await this.prisma.$transaction(async (tx) => {
-        const matches = await tx.customer.findMany({ where: { phoneNormalized: phone, branchId: dto.branchId }, take: 3, include: { assignments: { where: { endedAt: null } } } });
+        const matches = await tx.customer.findMany({ where: { phoneNormalized: phone, branchId: dto.branchId, deletedAt: null }, take: 3, include: { assignments: { where: { endedAt: null } } } });
         const exact = matches.filter((candidate) => candidate.normalizedName === normalized && (!dob || candidate.dateOfBirth?.getTime() === dob.getTime()));
         // Attach only to one unambiguous exact identity. Otherwise create a separate unverified customer for manual duplicate review.
         const customer = exact.length === 1 ? exact[0] : await tx.customer.create({
@@ -1829,7 +1860,7 @@ export class CustomersService {
 
   private async customerOrThrow(customerId: string): Promise<CustomerRecord> {
     const customer = await this.prisma.customer.findUnique({ where: { id: customerId }, include: { assignments: { where: { endedAt: null } } } });
-    if (!customer) throw new NotFoundException({ code: 'CUSTOMER_NOT_FOUND' });
+    if (!customer || customer.deletedAt) throw new NotFoundException({ code: 'CUSTOMER_NOT_FOUND' });
     return customer;
   }
 
@@ -1978,6 +2009,20 @@ export class CustomersService {
     if (!adminGrant) throw new ForbiddenException({ code: 'CUSTOMER_STATUS_ADMIN_REQUIRED' });
   }
 
+  private async assertCustomerDeleteAdmin(actor: ActorContext) {
+    this.assertStaff(actor);
+    const adminGrant = await this.prisma.userRoleGrant.findFirst({
+      where: {
+        userId: actor.id,
+        branchId: null,
+        role: { key: 'ADMIN' },
+        user: { status: 'ACTIVE', deletedAt: null },
+      },
+      select: { id: true },
+    });
+    if (!adminGrant) throw new ForbiddenException({ code: 'CUSTOMER_DELETE_ADMIN_REQUIRED' });
+  }
+
   private customerStatusCodeBase(name: string) {
     return name
       .replace(/Đ/g, 'D')
@@ -2018,6 +2063,7 @@ export class CustomersService {
     const matches = await tx.customer.findMany({
       where: {
         id: { not: customer.id },
+        deletedAt: null,
         OR: [
           { phoneNormalized: customer.phoneNormalized },
           ...(customer.emailNormalized ? [{ emailNormalized: customer.emailNormalized }] : []),

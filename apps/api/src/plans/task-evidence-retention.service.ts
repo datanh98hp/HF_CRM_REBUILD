@@ -16,36 +16,44 @@ export class TaskEvidenceRetentionService {
     const now = new Date();
     const expiredFiles = await this.prisma.fileAsset.findMany({
       where: {
-        expiresAt: { lte: now },
-        legalHold: false,
         deletedAt: null,
-        scanStatus: { in: [FileScanStatus.AVAILABLE, FileScanStatus.DELETED] },
+        OR: [
+          { scanStatus: FileScanStatus.DELETION_PENDING },
+          {
+            expiresAt: { lte: now },
+            legalHold: false,
+            scanStatus: FileScanStatus.AVAILABLE,
+          },
+        ],
       },
       orderBy: [{ expiresAt: 'asc' }, { id: 'asc' }],
       take: 100,
-      select: { id: true, objectKey: true },
+      select: { id: true, objectKey: true, scanStatus: true },
     });
 
     let deletedCount = 0;
     for (const file of expiredFiles) {
-      const marked = await this.prisma.fileAsset.updateMany({
-        where: {
-          id: file.id,
-          expiresAt: { lte: now },
-          legalHold: false,
-          deletedAt: null,
-        },
-        data: { scanStatus: FileScanStatus.DELETED },
-      });
-      if (marked.count === 0) continue;
+      if (file.scanStatus === FileScanStatus.AVAILABLE) {
+        const marked = await this.prisma.fileAsset.updateMany({
+          where: {
+            id: file.id,
+            expiresAt: { lte: now },
+            legalHold: false,
+            deletedAt: null,
+            scanStatus: FileScanStatus.AVAILABLE,
+          },
+          data: { scanStatus: FileScanStatus.DELETION_PENDING },
+        });
+        if (marked.count === 0) continue;
+      }
 
       try {
         await this.storage.remove(file.objectKey);
-        await this.prisma.fileAsset.updateMany({
-          where: { id: file.id, scanStatus: FileScanStatus.DELETED, deletedAt: null },
-          data: { deletedAt: now },
+        const finalized = await this.prisma.fileAsset.updateMany({
+          where: { id: file.id, scanStatus: FileScanStatus.DELETION_PENDING, deletedAt: null },
+          data: { scanStatus: FileScanStatus.DELETED, deletedAt: now },
         });
-        deletedCount += 1;
+        if (finalized.count > 0) deletedCount += 1;
       } catch (error) {
         this.logger.error(
           `Failed to remove expired task evidence (fileId=${file.id})`,

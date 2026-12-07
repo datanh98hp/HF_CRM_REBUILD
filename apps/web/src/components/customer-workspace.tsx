@@ -10,7 +10,8 @@ import {
 } from '@/components/ui/select';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ChevronLeft, ChevronRight, Download, History, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, History, Trash2, X } from 'lucide-react';
+import { QRCodeSVG } from 'qrcode.react';
 import { AccordionItem } from '@/components/ui/accordion';
 import { Toast } from '@/components/ui/toast';
 import { Button } from '@/components/ui/button';
@@ -28,6 +29,11 @@ import { LoanContractStatusBadge, loanContractStatusLabel } from '@/lib/loan-con
 import { formatVndAmount } from '@/lib/currency';
 
 type Request = <T>(path: string, options?: RequestInit, accessToken?: string) => Promise<T>;
+
+function phoneToTelUri(phone: string): string | null {
+  const normalizedPhone = phone.trim().replace(/[\s().-]/g, '');
+  return /^\+?\d{8,15}$/.test(normalizedPhone) ? `tel:${normalizedPhone}` : null;
+}
 
 type Customer = {
   id: string;
@@ -168,6 +174,7 @@ type Props = {
   request: Request;
   targetCustomerId?: string | null;
   canManageCustomers: boolean;
+  canDeleteCustomers: boolean;
   canChangeCustomerBranch: boolean;
   canAssignCustomers: boolean;
   canReviewDuplicates: boolean;
@@ -504,6 +511,7 @@ export function CustomerWorkspace({
   request,
   targetCustomerId,
   canManageCustomers,
+  canDeleteCustomers,
   canChangeCustomerBranch,
   canAssignCustomers,
   canReviewDuplicates,
@@ -544,6 +552,7 @@ export function CustomerWorkspace({
   const [notice, setNotice] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
+  const [deleteCustomerConfirmOpen, setDeleteCustomerConfirmOpen] = useState(false);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -610,6 +619,7 @@ export function CustomerWorkspace({
   }, [activeCustomerStatuses, customerStatusDefinitions, selected?.status]);
   const activeLoanProducts = useMemo(() => loanProducts.filter((product) => product.status === 'ACTIVE'), [loanProducts]);
   const selectedRequestProduct = activeLoanProducts.find((product) => product.id === requestProductId) ?? null;
+  const selectedPhoneTelUri = selected ? phoneToTelUri(selected.phone) : null;
   const contractProduct = activeLoanProducts.find((product) => product.id === contractProductId) ?? null;
   const requestAmountError = loanAmountError(requestAmount, selectedRequestProduct);
   const requestTermError = loanTermError(requestTermMonths, selectedRequestProduct);
@@ -1032,6 +1042,44 @@ export function CustomerWorkspace({
     }
   }
 
+  async function deleteCustomer() {
+    if (!selected) return;
+    const deletedCustomerId = selected.id;
+    setError('');
+    setNotice('');
+    setSaving(true);
+    try {
+      await request<{ id: string; deletedAt: string }>(`/customers/${deletedCustomerId}`, {
+        method: 'DELETE',
+      }, accessToken);
+      selectionVersion.current += 1;
+      setSelected(null);
+      setCustomers((current) => current.filter((customer) => customer.id !== deletedCustomerId));
+      setBulkSelectedCustomers((current) => {
+        const next = new Map(current);
+        next.delete(deletedCustomerId);
+        return next;
+      });
+      setRequests([]);
+      setContracts([]);
+      setAssignments([]);
+      setStatusHistory([]);
+      setDuplicates([]);
+      setLoadingDetail(false);
+      setViewingContract(null);
+      setShowEdit(false);
+      setShowStatusForm(false);
+      setShowAssignmentForm(false);
+      setMobileDetailOpen(false);
+      setDeleteCustomerConfirmOpen(false);
+      setNotice('Đã xóa mềm hồ sơ khách hàng. Hợp đồng, yêu cầu vay, lịch sử và các thông tin liên quan vẫn được lưu.');
+    } catch (err) {
+      setError(errorMessage(err, 'Không thể xóa hồ sơ khách hàng.'));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   async function changeStatus(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
@@ -1042,7 +1090,10 @@ export function CustomerWorkspace({
     try {
       const updated = await request<Customer>(`/customers/${selected.id}/status`, {
         method: 'POST',
-        body: JSON.stringify({ status: statusDraft, reason: statusReason.trim() }),
+        body: JSON.stringify({
+          status: statusDraft,
+          ...(statusReason.trim() ? { reason: statusReason.trim() } : {}),
+        }),
       }, accessToken);
       setSelected(updated);
       setCustomers((current) => current.map((item) => item.id === updated.id ? { ...item, status: updated.status, updatedAt: updated.updatedAt } : item));
@@ -1327,7 +1378,7 @@ export function CustomerWorkspace({
   }
 
   const inputClass = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
-  const secondaryButtonClass = buttonVariants({ variant: 'secondary', size: 'default' });
+  const secondaryButtonClass = buttonVariants({ variant: 'outline', size: 'default' });
 
   return (
     <main className="w-full min-w-0">
@@ -1340,6 +1391,24 @@ export function CustomerWorkspace({
 
       {error && <Toast message={error} variant="error" onDismiss={() => setError('')} />}
       {notice && <Toast message={notice} onDismiss={() => setNotice('')} />}
+
+      <Dialog open={deleteCustomerConfirmOpen} onOpenChange={setDeleteCustomerConfirmOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Xóa mềm hồ sơ khách hàng?</DialogTitle>
+            <DialogDescription>
+              Hồ sơ {selected?.fullName ? `“${selected.fullName}”` : 'này'} sẽ bị ẩn khỏi danh sách khách hàng.
+              Hợp đồng, yêu cầu vay, lịch sử và các thông tin liên quan vẫn được giữ nguyên trong hệ thống.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button type="button" variant="outline" disabled={saving} onClick={() => setDeleteCustomerConfirmOpen(false)}>Hủy</Button>
+            <Button type="button" variant="destructive" disabled={saving || !selected} onClick={() => void deleteCustomer()}>
+              {saving ? 'Đang xóa…' : 'Xóa mềm hồ sơ'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <section
         className={`mb-4 grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2 ${canReadBranches ? (canManageCustomers ? 'xl:grid-cols-5' : 'xl:grid-cols-4') : (canManageCustomers ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}`}
@@ -1621,6 +1690,27 @@ export function CustomerWorkspace({
                     <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]">{selected.phone}</span>
                     <span className="min-w-0 [overflow-wrap:anywhere]">{selected.email ?? 'Chưa có email'}</span>
                   </p>
+                  <div className="mt-3 rounded-lg border border-slate-200 p-3" aria-labelledby="customer-phone-qr-heading">
+                    <h3 id="customer-phone-qr-heading" className="text-sm font-semibold text-slate-900">Mã QR gọi điện</h3>
+                    {selectedPhoneTelUri ? (
+                      <div className="mt-3 grid justify-items-center gap-3">
+                        <QRCodeSVG
+                          value={selectedPhoneTelUri}
+                          size={154}
+                          level="M"
+                          marginSize={4}
+                          title={`Mã QR gọi đến ${selected.phone}`}
+                        />
+                        <p className="max-w-[35ch] text-center text-sm text-slate-600">
+                          Quét mã bằng camera để mở ứng dụng gọi điện, sau đó xác nhận cuộc gọi.
+                        </p>
+                      </div>
+                    ) : (
+                      <p className="mt-2 text-sm text-red-700" role="alert">
+                        Không thể tạo mã QR vì số điện thoại không đúng định dạng.
+                      </p>
+                    )}
+                  </div>
                 </div>
                 <button
                   ref={mobileDetailCloseRef}
@@ -1637,6 +1727,16 @@ export function CustomerWorkspace({
                   </span>
                   <div className="flex shrink-0 items-center gap-2">
                     {canManageCustomers && !loadingDetail && selected.cccd !== undefined && !showEdit && <button type="button" onClick={() => setShowEdit(true)} className={secondaryButtonClass}>Sửa hồ sơ</button>}
+                    {canDeleteCustomers && !loadingDetail && <Button
+                      type="button"
+                      variant="outline"
+                      disabled={saving}
+                      className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
+                      onClick={() => setDeleteCustomerConfirmOpen(true)}
+                    >
+                      <Trash2 aria-hidden="true" className="size-4" />
+                      Xóa mềm
+                    </Button>}
                   </div>
                 </div>
               </div>
@@ -1766,9 +1866,9 @@ export function CustomerWorkspace({
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 id="customer-status-heading" className="font-semibold text-slate-950">Trạng thái khách hàng</h3>
-                        <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(selected.status, customerStatusDefinitions)}`}>
+                        {/* <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(selected.status, customerStatusDefinitions)}`}>
                           Hiện tại: {customerStatusName(selected.status, customerStatusDefinitions)}
-                        </span>
+                        </span> */}
                       </div>
                       {canManageCustomers && (
                         <button type="button" className="text-sm font-semibold text-teal-700 hover:underline" onClick={() => setShowStatusForm((value) => !value)}>
@@ -1784,93 +1884,92 @@ export function CustomerWorkspace({
                           ))}
                         </select>
                       </label>
-                      <div className="flex items-center gap-2 text-xs text-slate-600">
+                      {/* <div className="flex items-center gap-2 text-xs text-slate-600">
                         Màu trạng thái
                         <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(statusDraft, customerStatusDefinitions)}`}>
                           {customerStatusName(statusDraft, customerStatusDefinitions)}
                         </span>
-                      </div>
-                      <label className="grid gap-1 text-sm font-medium text-slate-800">Lý do (tối thiểu 2 ký tự)
-                        <textarea value={statusReason} onChange={(event) => setStatusReason(event.target.value)} required minLength={2} maxLength={1000} rows={2} className={inputClass} />
+                      </div> */}
+                      <label className="grid gap-1 text-sm font-medium text-slate-800">Lý do (không bắt buộc)
+                        <textarea value={statusReason} onChange={(event) => setStatusReason(event.target.value)} maxLength={1000} rows={2} className={inputClass} />
                       </label>
                       <button disabled={saving || statusDraft === selected.status} className={secondaryButtonClass}>Lưu trạng thái</button>
                     </form>}
-                    <div className="mt-4 rounded-lg border border-teal-200 bg-teal-50/60 p-3" aria-labelledby="customer-status-history-heading">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <h4 id="customer-status-history-heading" className="text-sm font-semibold text-slate-950">
-                          Lịch sử trạng thái và ghi chú
-                        </h4>
-                        {statusHistory.length > 0 && (
-                          <span className="text-xs tabular-nums text-slate-600">
-                            {statusHistory.length}{statusHistoryCursor ? '+' : ''} cập nhật
-                          </span>
-                        )}
-                      </div>
-                      {statusHistoryLoading && statusHistory.length === 0 ? (
-                        <p className="mt-3 text-sm text-slate-600" role="status">Đang tải lịch sử cập nhật…</p>
-                      ) : statusHistory.length > 0 ? (
-                        <ol className="mt-3 text-sm" aria-label="Các lần thay đổi trạng thái khách hàng">
-                          {statusHistory.map((entry, index) => (
-                            <li className="relative flex gap-3 pb-5 last:pb-0" key={entry.id}>
-                              {index < statusHistory.length - 1 && (
-                                <span className="absolute bottom-1 left-[15px] top-8 w-0.5 bg-slate-200" aria-hidden="true" />
-                              )}
-                              <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-600">
-                                <History className="size-4" aria-hidden="true" />
-                              </span>
-                              <div className="min-w-0 flex-1 pt-1.5">
-                                <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
-                                  <div className="flex flex-wrap items-center gap-1.5">
-                                    <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.fromStatus, customerStatusDefinitions)}`}>
-                                      {customerStatusName(entry.fromStatus, customerStatusDefinitions)}
-                                    </span>
-                                    <span className="text-slate-400" aria-hidden="true">→</span>
-                                    <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.toStatus, customerStatusDefinitions)}`}>
-                                      {customerStatusName(entry.toStatus, customerStatusDefinitions)}
-                                    </span>
+                    <div className="mt-4">
+                      <AccordionItem
+                        title={
+                          statusHistory.length > 0
+                            ? `Lịch sử trạng thái và ghi chú (${statusHistory.length}${statusHistoryCursor ? '+' : ''} cập nhật)`
+                            : 'Lịch sử trạng thái và ghi chú'
+                        }
+                        headingLevel={4}
+                      >
+                        {statusHistoryLoading && statusHistory.length === 0 ? (
+                          <p className="mt-3 text-sm text-slate-600" role="status">Đang tải lịch sử cập nhật…</p>
+                        ) : statusHistory.length > 0 ? (
+                          <ol className="mt-3 text-sm" aria-label="Các lần thay đổi trạng thái khách hàng">
+                            {statusHistory.map((entry, index) => (
+                              <li className="relative flex gap-3 pb-5 last:pb-0" key={entry.id}>
+                                {index < statusHistory.length - 1 && (
+                                  <span className="absolute bottom-1 left-[15px] top-8 w-0.5 bg-slate-200" aria-hidden="true" />
+                                )}
+                                <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-600">
+                                  <History className="size-4" aria-hidden="true" />
+                                </span>
+                                <div className="min-w-0 flex-1 pt-1.5">
+                                  <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
+                                    <div className="flex flex-wrap items-center gap-1.5">
+                                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.fromStatus, customerStatusDefinitions)}`}>
+                                        {customerStatusName(entry.fromStatus, customerStatusDefinitions)}
+                                      </span>
+                                      <span className="text-slate-400" aria-hidden="true">→</span>
+                                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.toStatus, customerStatusDefinitions)}`}>
+                                        {customerStatusName(entry.toStatus, customerStatusDefinitions)}
+                                      </span>
+                                    </div>
+                                    <time className="shrink-0 text-xs tabular-nums text-slate-500 sm:whitespace-nowrap" dateTime={entry.changedAt}>
+                                      {dateTime(entry.changedAt)}
+                                    </time>
                                   </div>
-                                  <time className="shrink-0 text-xs tabular-nums text-slate-500 sm:whitespace-nowrap" dateTime={entry.changedAt}>
-                                    {dateTime(entry.changedAt)}
-                                  </time>
+                                  {entry.reason && <p className="mt-1 break-words text-pretty text-slate-700">Ghi chú: {entry.reason}</p>}
+                                  <p className="mt-1 text-xs text-slate-500">
+                                    {entry.changedBy ?? 'Không xác định người cập nhật'}
+                                  </p>
                                 </div>
-                                <p className="mt-1 break-words text-pretty text-slate-700">Ghi chú: {entry.reason}</p>
-                                <p className="mt-1 text-xs text-slate-500">
-                                  {entry.changedBy ?? 'Không xác định người cập nhật'}
-                                </p>
-                              </div>
-                            </li>
-                          ))}
-                        </ol>
-                      ) : (
-                        <p className="mt-3 text-sm text-slate-600">Chưa có lịch sử cập nhật trạng thái.</p>
-                      )}
-                      {statusHistoryError && (
-                        <div className="mt-3 flex flex-wrap items-center gap-2">
-                          <p className="text-sm text-red-700" role="alert">{statusHistoryError}</p>
+                              </li>
+                            ))}
+                          </ol>
+                        ) : (
+                          <p className="mt-3 text-sm text-slate-600">Chưa có lịch sử cập nhật trạng thái.</p>
+                        )}
+                        {statusHistoryError && (
+                          <div className="mt-3 flex flex-wrap items-center gap-2">
+                            <p className="text-sm text-red-700" role="alert">{statusHistoryError}</p>
+                            <button
+                              type="button"
+                              className="text-sm font-semibold text-teal-700 hover:underline"
+                              disabled={statusHistoryLoading}
+                              onClick={() => void loadCustomerStatusHistory(
+                                selected.id,
+                                selectionVersion.current,
+                                statusHistoryCursor ?? undefined,
+                              )}
+                            >
+                              Thử lại
+                            </button>
+                          </div>
+                        )}
+                        {statusHistoryCursor && (
                           <button
                             type="button"
-                            className="text-sm font-semibold text-teal-700 hover:underline"
+                            className="ml-11 mt-2 text-sm font-medium text-teal-700 hover:underline disabled:cursor-wait disabled:opacity-60"
                             disabled={statusHistoryLoading}
-                            onClick={() => void loadCustomerStatusHistory(
-                              selected.id,
-                              selectionVersion.current,
-                              statusHistoryCursor ?? undefined,
-                            )}
+                            onClick={() => void loadCustomerStatusHistory(selected.id, selectionVersion.current, statusHistoryCursor)}
                           >
-                            Thử lại
+                            {statusHistoryLoading ? 'Đang tải…' : 'Xem lịch sử cũ hơn'}
                           </button>
-                        </div>
-                      )}
-                      {statusHistoryCursor && (
-                        <button
-                          type="button"
-                          className="ml-11 mt-2 text-sm font-medium text-teal-700 hover:underline disabled:cursor-wait disabled:opacity-60"
-                          disabled={statusHistoryLoading}
-                          onClick={() => void loadCustomerStatusHistory(selected.id, selectionVersion.current, statusHistoryCursor)}
-                        >
-                          {statusHistoryLoading ? 'Đang tải…' : 'Xem lịch sử cũ hơn'}
-                        </button>
-                      )}
+                        )}
+                      </AccordionItem>
                     </div>
                   </section>
 

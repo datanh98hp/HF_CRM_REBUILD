@@ -40,6 +40,10 @@ Trang **Khách hàng** cung cấp các thao tác trong phạm vi được cấp 
 
 Danh sách khách hàng có cột số hợp đồng thay vì ngày phân công. Trên mobile, chi tiết khách hàng/hợp đồng mở trong dialog và có nút `X` ở góc trên phải để đóng. Thông tin địa chỉ trong chi tiết khách hàng và lịch sử chăm sóc xuống dòng khi vượt khung hiển thị.
 
+### Xóa mềm hồ sơ khách hàng
+
+Chỉ tài khoản có role `ADMIN` phạm vi **Toàn hệ thống** mới thấy và sử dụng nút **Xóa mềm** trong hồ sơ khách hàng; `OPERATOR` hoặc tài khoản chỉ có quyền `customers.manage` không đủ quyền. Sau khi xác nhận, hồ sơ bị ẩn khỏi danh sách và không thể tiếp tục thao tác qua các endpoint hồ sơ khách hàng. Đây là xóa mềm, không xóa vật lý: hợp đồng, yêu cầu vay, phân công, lịch sử trạng thái và các liên kết dữ liệu liên quan vẫn được lưu trong hệ thống.
+
 ### Danh mục trạng thái khách hàng
 
 Trang danh mục trạng thái cho phép xem, tạo, sửa và kích hoạt/ngừng trạng thái vòng đời khách hàng trong quyền được cấp. Màu trạng thái được cấu hình tập trung để danh sách khách hàng, chi tiết khách hàng và danh mục dùng cùng một giao diện màu.

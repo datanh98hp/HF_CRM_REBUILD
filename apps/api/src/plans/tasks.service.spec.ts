@@ -629,14 +629,21 @@ describe('TasksService', () => {
         where: {
           id: 'file-id',
           deletedAt: null,
-          scanStatus: { in: [FileScanStatus.AVAILABLE, FileScanStatus.DELETED] },
+          scanStatus: FileScanStatus.AVAILABLE,
         },
-        data: { scanStatus: FileScanStatus.DELETED },
+        data: { scanStatus: FileScanStatus.DELETION_PENDING },
       });
       expect(evidenceStorage.remove).toHaveBeenCalledWith('sensitive-image.png');
       expect(prisma.fileAsset.updateMany).toHaveBeenCalledWith(expect.objectContaining({
-        where: { id: 'file-id', scanStatus: FileScanStatus.DELETED, deletedAt: null },
-        data: expect.objectContaining({ deletedAt: expect.any(Date) }),
+        where: {
+          id: 'file-id',
+          scanStatus: FileScanStatus.DELETION_PENDING,
+          deletedAt: null,
+        },
+        data: expect.objectContaining({
+          scanStatus: FileScanStatus.DELETED,
+          deletedAt: expect.any(Date),
+        }),
       }));
       expect(audit.write).toHaveBeenCalledWith(tx, expect.objectContaining({
         actor,
@@ -644,7 +651,7 @@ describe('TasksService', () => {
         targetType: 'task-evidence-file',
         targetId: 'file-id',
         branchId,
-        afterState: { scanStatus: FileScanStatus.DELETED, storageRemovalPending: true },
+        afterState: { scanStatus: FileScanStatus.DELETION_PENDING, storageRemovalPending: true },
       }));
     });
 
@@ -677,7 +684,7 @@ describe('TasksService', () => {
           },
           file: {
             objectKey: 'sensitive-image.png',
-            scanStatus: FileScanStatus.DELETED,
+            scanStatus: FileScanStatus.DELETION_PENDING,
             deletedAt: null,
             legalHold: false,
             expiresAt: null,

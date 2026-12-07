@@ -808,48 +808,51 @@ export class TasksService {
     }
 
     const file = evidence.file;
-    if (file.deletedAt) return { deleted: true };
-    if (file.scanStatus !== FileScanStatus.AVAILABLE && file.scanStatus !== FileScanStatus.DELETED) {
+    if (file.deletedAt || file.scanStatus === FileScanStatus.DELETED) return { deleted: true };
+    if (file.scanStatus !== FileScanStatus.AVAILABLE &&
+      file.scanStatus !== FileScanStatus.DELETION_PENDING) {
       throw new NotFoundException({ code: 'TASK_EVIDENCE_FILE_NOT_FOUND' });
     }
 
-    await this.prisma.$transaction(async (tx) => {
-      const marked = await tx.fileAsset.updateMany({
-        where: {
-          id: fileId,
-          deletedAt: null,
-          scanStatus: { in: [FileScanStatus.AVAILABLE, FileScanStatus.DELETED] },
-        },
-        data: { scanStatus: FileScanStatus.DELETED },
-      });
-      if (marked.count === 0) {
-        throw new NotFoundException({ code: 'TASK_EVIDENCE_FILE_NOT_FOUND' });
-      }
+    if (file.scanStatus === FileScanStatus.AVAILABLE) {
+      await this.prisma.$transaction(async (tx) => {
+        const marked = await tx.fileAsset.updateMany({
+          where: {
+            id: fileId,
+            deletedAt: null,
+            scanStatus: FileScanStatus.AVAILABLE,
+          },
+          data: { scanStatus: FileScanStatus.DELETION_PENDING },
+        });
+        if (marked.count === 0) {
+          throw new NotFoundException({ code: 'TASK_EVIDENCE_FILE_NOT_FOUND' });
+        }
 
-      await this.audit.write(tx, {
-        actor,
-        action: 'task.result.evidence.deleted',
-        targetType: 'task-evidence-file',
-        targetId: fileId,
-        branchId: evidence.result.task.branchId,
-        beforeState: {
-          scanStatus: file.scanStatus,
-          legalHold: file.legalHold,
-          expiresAt: file.expiresAt?.toISOString() ?? null,
-        },
-        afterState: {
-          scanStatus: FileScanStatus.DELETED,
-          storageRemovalPending: true,
-        },
-        requestId: requestId(request),
+        await this.audit.write(tx, {
+          actor,
+          action: 'task.result.evidence.deleted',
+          targetType: 'task-evidence-file',
+          targetId: fileId,
+          branchId: evidence.result.task.branchId,
+          beforeState: {
+            scanStatus: file.scanStatus,
+            legalHold: file.legalHold,
+            expiresAt: file.expiresAt?.toISOString() ?? null,
+          },
+          afterState: {
+            scanStatus: FileScanStatus.DELETION_PENDING,
+            storageRemovalPending: true,
+          },
+          requestId: requestId(request),
+        });
       });
-    });
+    }
 
     try {
       await this.evidenceStorage.remove(file.objectKey);
       await this.prisma.fileAsset.updateMany({
-        where: { id: fileId, scanStatus: FileScanStatus.DELETED, deletedAt: null },
-        data: { deletedAt: new Date() },
+        where: { id: fileId, scanStatus: FileScanStatus.DELETION_PENDING, deletedAt: null },
+        data: { scanStatus: FileScanStatus.DELETED, deletedAt: new Date() },
       });
     } catch (error) {
       this.logger.error(

@@ -57,7 +57,7 @@ API probes: `GET /health` (process liveness) and `GET /ready` (PostgreSQL and Re
 1. Copy `.env.prod.example` to `.env.prod`, replace domain placeholders and set real DNS/TLS values. Keep populated `.env.*` files outside source control.
 2. Set `POSTGRES_PASSWORD`, `AUTH_ACCESS_TOKEN_SECRET`, `BOOTSTRAP_ADMIN_PASSWORD` and `BACKUP_ENCRYPTION_KEY` to unique secret-manager values. Do not use example or placeholder secrets.
 3. Build and start the production stack with `npm run docker:prod:up`. The `migrate` one-shot service applies committed migrations before API and worker start.
-4. Run `npm run docker:prod:seed` once to provision the bootstrap operator. The seed profile uses the credentials only for its one-shot container.
+4. Run `npm run docker:prod:seed` once to provision the bootstrap operator and insert the 24 VietP2P product records. Product codes are stable and existing records are preserved on reruns; seeded products remain drafts until their terms are confirmed and approved formulas are configured.
 
 The production overlay publishes Caddy on ports `80/443`. Caddy proxies `WEB_DOMAIN` to the web container and `API_DOMAIN` to the API container. PostgreSQL and Redis are private to the Compose network. Use real DNS records, open ports 80/443 and replace both example domains before starting Caddy.
 

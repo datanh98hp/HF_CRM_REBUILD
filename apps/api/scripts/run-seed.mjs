@@ -30,4 +30,11 @@ const seed = spawnSync(process.execPath, [resolve(scriptDirectory, 'seed-access-
   stdio: 'inherit',
 });
 if (seed.error) throw seed.error;
-process.exit(seed.status ?? 1);
+if (seed.status !== 0) process.exit(seed.status ?? 1);
+
+const productSeed = spawnSync(process.execPath, [resolve(scriptDirectory, 'seed-vietp2p-products.mjs')], {
+  cwd: apiDirectory,
+  stdio: 'inherit',
+});
+if (productSeed.error) throw productSeed.error;
+process.exit(productSeed.status ?? 1);

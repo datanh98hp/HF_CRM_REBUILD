@@ -25,7 +25,9 @@ import {
 } from '@/components/ui/dialog';
 import { downloadFile } from '@/lib/crm-api';
 import { customerStatusColorClass } from '@/lib/customer-status-styles';
-import { LoanContractStatusBadge, loanContractStatusLabel } from '@/lib/loan-contract-status';
+import { loanContractHistorySummary } from '@/lib/loan-contract-history';
+import { loanContractStatusLabel } from '@/lib/loan-contract-status-config';
+import { LoanContractStatusBadge } from '@/lib/loan-contract-status';
 import { formatVndAmount } from '@/lib/currency';
 
 type Request = <T>(path: string, options?: RequestInit, accessToken?: string) => Promise<T>;
@@ -309,18 +311,6 @@ function formatContractFileSize(bytes: number) {
   return `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 1 }).format(bytes / (1024 * 1024))} MB`;
 }
 
-function contractHistorySummary(item: ContractHistoryItem) {
-  if (item.action === 'STATUS_CHANGED') {
-    const from = item.beforeState?.status ? label(item.beforeState.status) : 'Tạo mới';
-    const to = item.afterState?.status ? label(item.afterState.status) : '—';
-    return `Trạng thái: ${from} → ${to}${item.afterState?.reason ? ` · ${item.afterState.reason}` : ''}`;
-  }
-  if (item.action === 'DOCUMENT_UPLOADED') return `Đã thêm tài liệu: ${item.afterState?.fileName ?? 'Tài liệu'}`;
-  if (item.action === 'DOCUMENT_REPLACED') return `Đã cập nhật tài liệu: ${item.beforeState?.fileName ?? 'Tài liệu'} → ${item.afterState?.fileName ?? 'Tài liệu mới'}`;
-  if (item.action === 'DOCUMENT_SOFT_DELETED') return `Đã xóa tài liệu: ${item.beforeState?.fileName ?? 'Tài liệu'}`;
-  return 'Đã cập nhật thông tin hợp đồng.';
-}
-
 function ContractDetailsDialog({
   contract,
   customer,
@@ -487,7 +477,7 @@ function ContractDetailsDialog({
                   : <ol className="mt-2 divide-y divide-slate-200">
                     {history.map((item) => (
                       <li key={item.id} className="py-3">
-                        <p className="text-sm text-slate-900">{contractHistorySummary(item)}</p>
+                        <p className="text-sm text-slate-900">{loanContractHistorySummary(item)}</p>
                         <p className="mt-1 text-xs text-slate-500">
                           {dateTime(item.createdAt)}{item.changedBy ? ` · ${item.changedBy.displayName}` : ''}
                         </p>

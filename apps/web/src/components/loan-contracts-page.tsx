@@ -13,9 +13,9 @@ import { WorkspaceLayout } from '@/components/workspace-layout';
 import { useCrmSession } from '@/components/crm-session';
 import { downloadFile, request } from '@/lib/crm-api';
 import { formatVndAmount } from '@/lib/currency';
+import { loanContractHistorySummary } from '@/lib/loan-contract-history';
 import {
   LoanContractStatusBadge,
-  loanContractStatusLabel,
   loanContractStatusOptions,
 } from '@/lib/loan-contract-status';
 import { useSearchParams } from 'next/navigation';
@@ -114,18 +114,6 @@ function documentIcon(mimeType: string) {
   if (mimeType.startsWith('image/')) return FileImage;
   if (mimeType === 'application/pdf' || mimeType.includes('wordprocessingml')) return FileText;
   return FileIcon;
-}
-
-function historySummary(item: ContractHistoryItem) {
-  if (item.action === 'STATUS_CHANGED') {
-    const from = item.beforeState?.status ? loanContractStatusLabel(item.beforeState.status) : 'Tạo mới';
-    const to = item.afterState?.status ? loanContractStatusLabel(item.afterState.status) : '—';
-    return `Trạng thái: ${from} → ${to}${item.afterState?.reason ? ` · ${item.afterState.reason}` : ''}`;
-  }
-  if (item.action === 'DOCUMENT_UPLOADED') return `Đã thêm tài liệu: ${item.afterState?.fileName ?? 'Tài liệu'}`;
-  if (item.action === 'DOCUMENT_REPLACED') return `Đã cập nhật tài liệu: ${item.beforeState?.fileName ?? 'Tài liệu'} → ${item.afterState?.fileName ?? 'Tài liệu mới'}`;
-  if (item.action === 'DOCUMENT_SOFT_DELETED') return `Đã xóa mềm tài liệu: ${item.beforeState?.fileName ?? 'Tài liệu'}`;
-  return 'Đã cập nhật thông tin hợp đồng.';
 }
 
 export function LoanContractsPage() {
@@ -767,7 +755,7 @@ function ContractWorkspace({
                     ? <p className="py-4 text-sm text-slate-600">Chưa có thay đổi được ghi nhận.</p>
                     : <ol className="mt-3 space-y-3">
                       {history.map((item) => <li key={item.id} className="border-l-2 border-slate-200 pl-3">
-                        <p className="break-words text-sm text-slate-800">{historySummary(item)}</p>
+                        <p className="break-words text-sm text-slate-800">{loanContractHistorySummary(item)}</p>
                         <p className="mt-1 text-xs text-slate-500">{item.changedBy?.displayName ?? 'Tài khoản đã xóa'}{item.changedBy?.username ? ` · ${item.changedBy.username}` : ''} · {formatDate(item.createdAt)}</p>
                       </li>)}
                     </ol>}

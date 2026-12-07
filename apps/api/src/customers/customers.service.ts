@@ -1502,7 +1502,7 @@ export class CustomersService {
             status: 'PENDING_REVIEW',
           },
         });
-        await tx.loanContractStatusHistory.create({ data: { contractId: contract.id, toStatus: 'PENDING_REVIEW', reason: 'Contract created; pending branch manager review', changedById: actor.id } });
+        await tx.loanContractStatusHistory.create({ data: { contractId: contract.id, toStatus: 'PENDING_REVIEW', reason: 'Tạo hợp đồng mới, chuyển sang trạng thái chờ duyệt.', changedById: actor.id } });
         await this.audit.write(tx, {
           actor, action: 'loan_contract.created', targetType: 'loan_contract', targetId: contract.id, branchId: customer.branchId,
           afterState: { customerId: customer.id, contractNumber: contract.contractNumber, productId: product?.id, formulaVersion: formula?.version }, requestId: requestId(request),
@@ -1574,7 +1574,7 @@ export class CustomersService {
             sourcePayloadHash: payloadHash, idempotencyKeyHash: keyHash, createdById: actor.id, status: 'PENDING_REVIEW',
           }
         });
-        await tx.loanContractStatusHistory.create({ data: { contractId: contract.id, toStatus: 'PENDING_REVIEW', reason: 'External import; pending branch manager review', changedById: actor.id } });
+        await tx.loanContractStatusHistory.create({ data: { contractId: contract.id, toStatus: 'PENDING_REVIEW', reason: 'Tiếp nhận từ hệ thống ngoài, chuyển sang trạng thái chờ duyệt.', changedById: actor.id } });
         await this.audit.write(tx, {
           actor, action: 'loan_contract.external_ingested', targetType: 'loan_contract', targetId: contract.id, branchId: dto.branchId,
           afterState: { sourceSystem: dto.sourceSystem, externalContractId: dto.externalContractId, sourcePayloadHash: payloadHash, customerCreated: exact.length !== 1 }, requestId: requestId(request)
@@ -1604,7 +1604,7 @@ export class CustomersService {
     if (contract.createdById === actor.id && !hasGlobalReview) throw new ForbiddenException({ code: 'CONTRACT_CREATOR_CANNOT_REVIEW' });
     if (!hasGlobalReview && !await this.access.isBranchManager(actor.id, contract.branchId)) throw new ForbiddenException({ code: 'DIRECT_BRANCH_MANAGER_REQUIRED' });
     if (contract.status !== 'PENDING_REVIEW') throw new ConflictException({ code: 'CONTRACT_NOT_PENDING_REVIEW' });
-    return this.changeContractStatus(actor, contract, 'APPROVED', 'Branch manager approved contract', request, { approvedBy: { connect: { id: actor.id } }, approvedAt: new Date() });
+    return this.changeContractStatus(actor, contract, 'APPROVED', 'Hợp đồng đã được duyệt.', request, { approvedBy: { connect: { id: actor.id } }, approvedAt: new Date() });
   }
 
   async rejectContract(actor: ActorContext, contractId: string, reason: string, request?: ActorRequest) {

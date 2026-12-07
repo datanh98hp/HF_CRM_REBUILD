@@ -415,6 +415,15 @@ describe('CustomersService contract approval', () => {
     const result = await service.approveContract(actor, contract.id);
 
     expect(result.status).toBe(LoanContractStatus.APPROVED);
+    expect(tx.loanContractStatusHistory.create).toHaveBeenCalledWith({
+      data: {
+        contractId: contract.id,
+        fromStatus: LoanContractStatus.PENDING_REVIEW,
+        toStatus: LoanContractStatus.APPROVED,
+        reason: 'Hợp đồng đã được duyệt.',
+        changedById: actor.id,
+      },
+    });
     expect(tx.customer.update).toHaveBeenCalledWith({
       where: { id: customer.id },
       data: { status: 'CONVERTED' },

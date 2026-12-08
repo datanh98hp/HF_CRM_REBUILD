@@ -620,7 +620,12 @@ export function ReportsPage({ reportType }: { reportType: ReportType }) {
           </div>
         ) : data ? (
           <>
-            <section aria-label="Chỉ số chính" className="mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border lg:grid-cols-4">
+            <section
+              aria-label="Chỉ số chính"
+              className={`mb-4 grid grid-cols-2 gap-px overflow-hidden rounded-xl border border-border bg-border ${
+                data.metrics.length > 4 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'
+              }`}
+            >
               {data.metrics.map((metric) => (
                 <div className="min-w-0 bg-card p-4 sm:p-5" key={metric.key}>
                   <p className="text-xs font-medium text-muted-foreground">{metric.label}</p>

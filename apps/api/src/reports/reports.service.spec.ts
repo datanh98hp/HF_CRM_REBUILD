@@ -1,5 +1,8 @@
-import { describe, expect, it } from '@jest/globals';
+import { describe, expect, it, jest } from '@jest/globals';
+import { AccessScope } from '../generated/prisma/client.js';
+import type { PrismaService } from '../database/prisma.service.js';
 import {
+  ReportsService,
   assignmentAt,
   createStatusRows,
   disbursementWithinScope,
@@ -7,7 +10,113 @@ import {
   reportEmployeeOptions,
   resolveReportSelection,
 } from './reports.service.js';
-import { ReportPeriod } from './reports.dto.js';
+import { ReportPeriod, ReportType } from './reports.dto.js';
+
+describe('ReportsService customer metrics', () => {
+  it('counts every status change in the selected period and authorized customer scope', async () => {
+    const statusChangeCount = jest.fn(async (..._args: unknown[]) => 3);
+    const prisma = {
+      userRoleGrant: {
+        findMany: jest.fn()
+          .mockImplementationOnce(async () => [{
+            branchId: 'branch-a',
+            role: { permissions: [{ scope: AccessScope.BRANCH }] },
+          }])
+          .mockImplementationOnce(async () => [{
+            branchId: 'branch-a',
+            user: { id: 'adviser-a', displayName: 'Tư vấn A' },
+          }]),
+      },
+      branch: {
+        findMany: jest.fn(async () => [
+          { id: 'branch-a', name: 'Chi nhánh A', parentId: null },
+        ]),
+      },
+      customer: { findMany: jest.fn(async () => []) },
+      customerStatusDefinition: { findMany: jest.fn(async () => []) },
+      customerStatusHistory: { count: statusChangeCount },
+    } as unknown as PrismaService;
+    const service = new ReportsService(prisma);
+
+    const report = await service.getReport(
+      { id: 'manager-a', type: 'STAFF' },
+      ReportType.CUSTOMERS,
+      { period: ReportPeriod.MONTH, offset: 0 },
+    );
+
+    expect(report.metrics.find(({ key }) => key === 'consultations')).toMatchObject({
+      label: 'Lượt tư vấn',
+      value: 3,
+      detail: 'Cập nhật trạng thái trong kỳ',
+    });
+    expect(statusChangeCount).toHaveBeenCalledWith({
+      where: {
+        createdAt: {
+          gte: new Date(report.period.start),
+          lt: new Date(report.period.endExclusive),
+        },
+        customer: {
+          is: {
+            AND: [{ OR: [{ branchId: { in: ['branch-a'] } }] }],
+          },
+        },
+      },
+    });
+  });
+
+  it('limits self-scoped status change counts to updates made by the current user', async () => {
+    const statusChangeCount = jest.fn(async (..._args: unknown[]) => 1);
+    const prisma = {
+      userRoleGrant: {
+        findMany: jest.fn(async () => [{
+          branchId: null,
+          role: { permissions: [{ scope: AccessScope.ASSIGNED }] },
+        }]),
+      },
+      user: {
+        findUniqueOrThrow: jest.fn(async () => ({
+          id: 'adviser-a',
+          displayName: 'Tư vấn A',
+        })),
+      },
+      customer: { findMany: jest.fn(async () => []) },
+      customerStatusDefinition: { findMany: jest.fn(async () => []) },
+      customerStatusHistory: { count: statusChangeCount },
+    } as unknown as PrismaService;
+    const service = new ReportsService(prisma);
+
+    const report = await service.getReport(
+      { id: 'adviser-a', type: 'STAFF' },
+      ReportType.CUSTOMERS,
+      { period: ReportPeriod.MONTH, offset: 0 },
+    );
+
+    expect(report.metrics.find(({ key }) => key === 'consultations')).toMatchObject({
+      value: 1,
+      detail: 'Do bạn cập nhật trong kỳ',
+    });
+    expect(statusChangeCount).toHaveBeenCalledWith({
+      where: {
+        createdAt: {
+          gte: new Date(report.period.start),
+          lt: new Date(report.period.endExclusive),
+        },
+        customer: {
+          is: {
+            AND: [{
+              OR: [{
+                assignments: {
+                  some: { adviserId: 'adviser-a', endedAt: null },
+                },
+              }],
+            }],
+          },
+        },
+        changedById: 'adviser-a',
+      },
+    });
+  });
+});
 
 describe('createStatusRows', () => {
   const labels = {

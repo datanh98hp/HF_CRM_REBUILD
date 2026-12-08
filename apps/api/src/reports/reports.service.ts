@@ -648,16 +648,28 @@ export class ReportsService {
     offset: number,
     bounds: PeriodBounds,
   ) {
+    const scopeWhere = this.customerScope(actor, scope, selection);
+    const statusChangeActorId = selection.adviserId
+      ?? (!scope.all && scope.branchIds.length === 0 ? actor.id : undefined);
     const where: Prisma.CustomerWhereInput = {
-      AND: [this.customerScope(actor, scope, selection), { createdAt: this.dateFilter(bounds) }],
+      AND: [scopeWhere, { createdAt: this.dateFilter(bounds) }],
     };
-    const customers = await this.allPages((cursor) => this.prisma.customer.findMany({
-      where,
-      orderBy: { id: 'asc' },
-      take: PAGE_SIZE,
-      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, branchId: true, status: true, createdAt: true },
-    }));
+    const [customers, statusChangesInPeriod] = await Promise.all([
+      this.allPages((cursor) => this.prisma.customer.findMany({
+        where,
+        orderBy: { id: 'asc' },
+        take: PAGE_SIZE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        select: { id: true, branchId: true, status: true, createdAt: true },
+      })),
+      this.prisma.customerStatusHistory.count({
+        where: {
+          createdAt: this.dateFilter(bounds),
+          customer: { is: scopeWhere },
+          ...(statusChangeActorId ? { changedById: statusChangeActorId } : {}),
+        },
+      }),
+    ]);
     const statusCounts = groupCounts(customers, (row) => row.status);
     const customerStatusDefinitions = await this.prisma.customerStatusDefinition.findMany({
       select: { code: true, name: true },
@@ -677,6 +689,11 @@ export class ReportsService {
       .slice(0, 10);
     const activeCount = customers.filter(({ status }) => ['CONTACTED', 'QUALIFIED', 'IN_PROGRESS'].includes(status)).length;
     const convertedCount = statusCounts.get('CONVERTED') ?? 0;
+    const statusChangeDetail = selection.adviserId
+      ? 'Do tư vấn viên đã chọn cập nhật trong kỳ'
+      : statusChangeActorId
+        ? 'Do bạn cập nhật trong kỳ'
+        : 'Cập nhật trạng thái trong kỳ';
 
     return this.response(
       ReportType.CUSTOMERS,
@@ -686,6 +703,7 @@ export class ReportsService {
       [
         { key: 'new', label: 'Khách hàng mới', value: customers.length, format: 'number', detail: 'Tạo trong kỳ đã chọn' },
         { key: 'active', label: 'Đang tư vấn', value: activeCount, format: 'number', detail: 'Trạng thái hiện tại' },
+        { key: 'consultations', label: 'Lượt tư vấn', value: statusChangesInPeriod, format: 'number', detail: statusChangeDetail },
         { key: 'converted', label: 'Đã chuyển đổi', value: convertedCount, format: 'number', detail: 'Trạng thái hiện tại' },
         { key: 'branches', label: 'Chi nhánh có khách mới', value: branchCounts.size, format: 'number', detail: 'Trong kỳ đã chọn' },
       ],

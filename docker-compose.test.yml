@@ -2,11 +2,18 @@ name: hf-crm-test
 
 services:
   postgres:
+    volumes:
+      - ./data/test/postgres:/var/lib/postgresql/data
     ports: !override
       - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
   redis:
+    volumes:
+      - ./data/test/redis:/data
     ports: !override
       - "127.0.0.1:${REDIS_PORT:-6380}:6379"
+  clamav:
+    volumes:
+      - ./data/test/clamav:/var/lib/clamav
   migrate:
     environment:
       NODE_ENV: test
@@ -20,6 +27,9 @@ services:
       BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       CUSTOMER_OTP_TEST_MODE: ${CUSTOMER_OTP_TEST_MODE:-mock}
+    volumes:
+      - ./data/test/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
+      - ./data/test/customer-import:/app/apps/api/import-customer-files
     depends_on:
       seed:
         condition: service_completed_successfully
@@ -28,6 +38,9 @@ services:
   worker:
     environment:
       NODE_ENV: test
+    volumes:
+      - ./data/test/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
+      - ./data/test/customer-import:/app/apps/api/import-customer-files
     depends_on:
       seed:
         condition: service_completed_successfully
@@ -43,11 +56,5 @@ services:
     environment:
       NODE_ENV: test
       API_BASE_URL: http://api:3001/api/v1
-
-volumes:
-  postgres_data:
-    name: ${TEST_POSTGRES_DATA_VOLUME_NAME:-hf_crm_test_postgres_data}
-  redis_data:
-    name: hf_crm_test_redis_data
-  toolbox_node_modules:
-    name: hf_crm_test_toolbox_node_modules
+    volumes:
+      - ./data/test/toolbox-node-modules:/workspace/node_modules

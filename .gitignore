@@ -14,6 +14,7 @@ npm-debug.log*
 *.tsbuildinfo
 chrome_debug
 backup/
+/data/
 apps/api/src/generated/prisma/
 apps/api/src/Assets/contacts/
 apps/api/src/Assets/contracts/

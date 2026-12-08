@@ -560,6 +560,7 @@ export function TasksPage() {
   const [actionError, setActionError] = useState('');
 
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) ?? null;
+  const activePlans = plans.filter((plan) => plan.status === 'ACTIVE');
   const selectedMetric = selectedPlan?.metrics.find(({ id }) => id === taskDraft.metricId);
   const branchFilteredTasks = useMemo(
     () => tasks.filter((task) => branchFilter === ALL_BRANCHES || task.branchId === branchFilter),
@@ -608,7 +609,7 @@ export function TasksPage() {
           b.periodStart.localeCompare(a.periodStart) || b.id.localeCompare(a.id),
         );
         setPlans(sorted);
-        setSelectedPlanId(sorted.find((plan) => plan.status === 'ACTIVE')?.id ?? sorted[0]?.id ?? '');
+        setSelectedPlanId(sorted.find((plan) => plan.status === 'ACTIVE')?.id ?? '');
       })
       .catch((cause: unknown) => {
         if (active) setPlansError(errorMessage(cause, 'Không thể tải danh sách kế hoạch.'));
@@ -1057,32 +1058,25 @@ export function TasksPage() {
             </p>
           </div>
           <div className="flex w-full min-w-0 flex-col gap-2 sm:w-auto sm:flex-row sm:items-start">
-            {canReadPlans && plans.length > 0 && (
-              <Select value={selectedPlanId} onValueChange={(value) => setSelectedPlanId(value ?? '')}>
-                <SelectTrigger className="h-10 w-full bg-card sm:w-[260px]" aria-label="Chọn kế hoạch">
-                  <CalendarDays aria-hidden="true" className="text-muted-foreground" />
-                  <SelectValue placeholder="Chọn kế hoạch">{plans.find((plan) => plan.id === selectedPlanId)?.name}</SelectValue>
-                </SelectTrigger>
-                <SelectContent>
-                  {plans.map((plan) => (
-                    <SelectItem key={plan.id} value={plan.id}>
-                      {plan.name} · {formatDate(plan.periodStart)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {canManageTasks && (
-              <Button
-                className="min-h-10 w-full sm:w-auto"
-                variant="default"
-                type="button"
-                onClick={openTaskDialog}
-                disabled={!canCreateTask}
-              >
-                <Plus aria-hidden="true" />
-                Tạo task
-              </Button>
+            {canReadPlans && activePlans.length > 0 && (
+              <div className="flex min-w-0 items-center gap-2">
+                <Label id="task-plan-label" className="shrink-0">Kế hoạch</Label>
+                <Select value={selectedPlanId} onValueChange={(value) => setSelectedPlanId(value ?? '')}>
+                  <SelectTrigger className="data-[size=default]:h-auto min-h-10 w-full min-w-0 bg-card whitespace-normal *:data-[slot=select-value]:line-clamp-none sm:w-[min(42vw,520px)]" aria-labelledby="task-plan-label">
+                    <CalendarDays aria-hidden="true" className="text-muted-foreground" />
+                    <SelectValue className="min-w-0 whitespace-normal break-words" placeholder="Chọn kế hoạch">
+                      {plans.find((plan) => plan.id === selectedPlanId)?.name}
+                    </SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    {activePlans.map((plan) => (
+                      <SelectItem key={plan.id} value={plan.id}>
+                        {plan.name} · {formatDate(plan.periodStart)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             )}
           </div>
         </header>
@@ -1111,6 +1105,10 @@ export function TasksPage() {
         ) : plans.length === 0 ? (
           <p className="rounded-xl border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
             Chưa có kế hoạch nào trong phạm vi được cấp quyền.
+          </p>
+        ) : activePlans.length === 0 && !requestedTaskTarget ? (
+          <p className="rounded-xl border border-border bg-card px-4 py-8 text-center text-sm text-muted-foreground">
+            Hiện chưa có kế hoạch nào đang thực hiện.
           </p>
         ) : selectedPlan ? (
           <>

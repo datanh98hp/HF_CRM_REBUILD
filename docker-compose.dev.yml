@@ -1,4 +1,13 @@
 services:
+  postgres:
+    volumes:
+      - ./data/dev/postgres:/var/lib/postgresql/data
+  redis:
+    volumes:
+      - ./data/dev/redis:/data
+  clamav:
+    volumes:
+      - ./data/dev/clamav:/var/lib/clamav
   migrate:
     environment:
       NODE_ENV: development
@@ -9,6 +18,9 @@ services:
   api:
     environment:
       NODE_ENV: development
+    volumes:
+      - ./data/dev/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
+      - ./data/dev/customer-import:/app/apps/api/import-customer-files
     depends_on:
       seed:
         condition: service_completed_successfully
@@ -18,6 +30,9 @@ services:
   worker:
     environment:
       NODE_ENV: development
+    volumes:
+      - ./data/dev/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
+      - ./data/dev/customer-import:/app/apps/api/import-customer-files
     depends_on:
       seed:
         condition: service_completed_successfully
@@ -33,11 +48,5 @@ services:
       - .env.dev
     environment:
       NODE_ENV: development
-
-volumes:
-  postgres_data:
-    name: hf_crm_dev_postgres_data
-  redis_data:
-    name: hf_crm_dev_redis_data
-  toolbox_node_modules:
-    name: hf_crm_dev_toolbox_node_modules
+    volumes:
+      - ./data/dev/toolbox-node-modules:/workspace/node_modules

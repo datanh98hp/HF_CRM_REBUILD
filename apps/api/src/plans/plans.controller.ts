@@ -25,6 +25,12 @@ export class PlansController {
     return this.plans.list(actor, query);
   }
 
+  @RequirePermission('tasks.read')
+  @Get('task-assignees')
+  listTaskAssignees(@CurrentActor() actor: ActorContext) {
+    return this.plans.listTaskAssignees(actor);
+  }
+
   @RequirePermission('plans.read')
   @Get('metric-catalog')
   listMetricCatalog(@CurrentActor() actor: ActorContext) {

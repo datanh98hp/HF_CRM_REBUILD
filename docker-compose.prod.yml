@@ -12,8 +12,8 @@ services:
       API_DOMAIN: ${API_DOMAIN:-api.crm.example.com}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
-      - caddy_data:/data
-      - caddy_config:/config
+      - ./data/prod/caddy/data:/data
+      - ./data/prod/caddy/config:/config
     depends_on:
       api:
         condition: service_healthy
@@ -27,10 +27,20 @@ services:
       start_period: 10s
     restart: unless-stopped
   postgres:
+    volumes:
+      - ./data/prod/postgres:/var/lib/postgresql/data
     ports: !reset []
+  clamav:
+    volumes:
+      - ./data/prod/clamav:/var/lib/clamav
   redis:
+    volumes:
+      - ./data/prod/redis:/data
     ports: !reset []
   api:
+    volumes:
+      - ./data/prod/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
+      - ./data/prod/customer-import:/app/apps/api/import-customer-files
     ports: !reset []
     restart: !reset null
     deploy:
@@ -40,6 +50,9 @@ services:
         delay: 5s
         max_attempts: 5
   worker:
+    volumes:
+      - ./data/prod/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
+      - ./data/prod/customer-import:/app/apps/api/import-customer-files
     restart: !reset null
     deploy:
       replicas: ${WORKER_REPLICAS:-2}
@@ -54,13 +67,5 @@ services:
       - .env.prod
     environment:
       NODE_ENV: production
-
-volumes:
-  caddy_data:
-  caddy_config:
-  postgres_data:
-    name: hf_crm_prod_postgres_data
-  redis_data:
-    name: hf_crm_prod_redis_data
-  toolbox_node_modules:
-    name: hf_crm_prod_toolbox_node_modules
+    volumes:
+      - ./data/prod/toolbox-node-modules:/workspace/node_modules

@@ -69,7 +69,7 @@ For production mode on a local machine, use `.env.prod.local` and the production
 - `npm run docker:prod-local:logs`
 - `npm run docker:prod-local:down`
 
-Production-local uses `NODE_ENV=production`, the production Docker images/config, named production-local volumes, 2 API replicas, 2 worker replicas and Caddy load balancing. The `up` script runs the Compose `migrate` service before starting API and worker containers, applying committed migrations. It listens on `https://localhost`; Caddy routes `/api/*`, `/health`, `/ready` and `/api/docs*` to the API replicas, and all other paths to the web container. Port `80` redirects to HTTPS on `443`.
+Production-local uses `NODE_ENV=production`, the production Docker images/config, bind-mounted data under `./data/prod-local/`, 2 API replicas, 2 worker replicas and Caddy load balancing. The `up` script runs the Compose `migrate` service before starting API and worker containers, applying committed migrations. It listens on `https://localhost`; Caddy routes `/api/*`, `/health`, `/ready` and `/api/docs*` to the API replicas, and all other paths to the web container. Port `80` redirects to HTTPS on `443`.
 
 TLS termination is provided inside the Caddy container. The web and API containers communicate with Caddy over HTTP on the private Docker network; PostgreSQL, Redis, web and API ports are not published in the production overlays. Public production Caddy publishes ports `80/443` and obtains certificates for the configured domains.
 
@@ -93,11 +93,11 @@ Run and manage each stack with the matching npm scripts:
 - Test: `npm run docker:test:up`, `npm run docker:test:ps`, `npm run docker:test:logs`, `npm run docker:test:down`.
 - Production: `npm run docker:prod:up`, `npm run docker:prod:seed`, `npm run docker:prod:ps`, `npm run docker:prod:logs`, `npm run docker:prod:down`.
 
-Each command reads only its matching `.env.*` file. Copy the corresponding `.env.*.example` before running it. The npm `docker:*` scripts and the wrapper's `up`/`down`/`ps`/`logs` actions execute Docker Compose on the host to manage containers.
+Each command reads only its matching `.env.*` file. Copy the corresponding `.env.*.example` before running it. PostgreSQL, Redis, ClamAV signatures, customer-import files, task evidence and toolbox `node_modules` are bind-mounted under `./data/<environment>/` (`dev`, `test`, `prod` or `prod-local`); production Caddy data and config are stored under `./data/<environment>/caddy/`. This keeps each environment's data separate. If switching an existing environment from named volumes, back up and copy their contents into the matching `./data/<environment>/` directories before its first `up`; Compose does not migrate volume contents automatically. The npm `docker:*` scripts and the wrapper's `up`/`down`/`ps`/`logs` actions execute Docker Compose on the host to manage containers.
 
 Run the bounded authenticated customer-list load test only against the isolated test stack with `npm run perf:test --workspace @finance-crm/api`. It defaults to 100 virtual users, 20 requests per second, and 60 seconds; virtual users share the test-admin token. It is restricted to `127.0.0.1:3002` and does not modify customer data.
 
-These use distinct Docker volumes; stop a stack with the same `--env-file` and `-f` arguments followed by `down`. Do not add `-v` unless deleting that environment's database is intended.
+These use distinct host data directories; stop a stack with the same `--env-file` and `-f` arguments followed by `down`. Stopping a stack preserves its data under `./data/`.
 
 The Bash wrapper supports both Compose lifecycle commands and running an npm script inside the toolbox container:
 

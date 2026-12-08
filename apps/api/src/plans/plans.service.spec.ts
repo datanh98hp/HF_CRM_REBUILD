@@ -118,6 +118,7 @@ describe('PlansService', () => {
       assertResourceAccess: jest.fn(async () => undefined),
       assertPermission: jest.fn(async () => undefined),
       hasPermission: jest.fn(async () => true),
+      hasResourceAccess: jest.fn(async () => true),
     };
     audit = { write: jest.fn(async () => undefined) };
     service = new PlansService(prisma, access, audit);
@@ -376,6 +377,40 @@ describe('PlansService', () => {
     }));
   });
 
+  it('lists distinct assignees only for plans and tasks the actor can read', async () => {
+    prisma.plan.findMany.mockResolvedValue([planRecord()]);
+    prisma.taskAssignment.findMany.mockResolvedValue([
+      {
+        assigneeId: 'visible-assignee',
+        assignee: { id: 'visible-assignee', username: 'visible', displayName: 'Visible User' },
+        task: { planId: 'plan-id', branchId },
+      },
+      {
+        assigneeId: 'visible-assignee',
+        assignee: { id: 'visible-assignee', username: 'visible', displayName: 'Visible User' },
+        task: { planId: 'plan-id', branchId },
+      },
+      {
+        assigneeId: 'hidden-assignee',
+        assignee: { id: 'hidden-assignee', username: 'hidden', displayName: 'Hidden User' },
+        task: { planId: 'plan-id', branchId },
+      },
+    ]);
+    access.hasResourceAccess.mockImplementation(async (
+      _userId: string,
+      _permission: string,
+      _scope: AccessScope | undefined,
+      resource: { assigneeId?: string | null },
+    ) => resource.assigneeId !== 'hidden-assignee');
+
+    await expect(service.listTaskAssignees(actor)).resolves.toEqual([
+      { id: 'visible-assignee', username: 'visible', displayName: 'Visible User', planIds: ['plan-id'] },
+    ]);
+    expect(prisma.taskAssignment.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { task: { planId: { in: ['plan-id'] } } },
+    }));
+    expect(access.hasResourceAccess).toHaveBeenCalledTimes(2);
+  });
 
   it('updates dates, status and branch associations atomically with an audit event', async () => {
     prisma.plan.findFirst.mockResolvedValueOnce({

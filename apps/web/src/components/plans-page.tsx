@@ -6,6 +6,7 @@ import { Check, Pencil, Plus, RotateCw, Send, Trash2, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Combobox } from "@/components/ui/combobox";
 import {
   Dialog,
   DialogContent,
@@ -64,6 +65,13 @@ type Plan = {
   approvals: PlanApproval[];
 };
 
+type PlanTaskAssignee = {
+  id: string;
+  username: string;
+  displayName: string;
+  planIds: string[];
+};
+
 type CatalogItem = {
   id: string;
   name: string;
@@ -74,6 +82,7 @@ type MetricDraft = { catalogId: string; target: string };
 type ApprovalDecision = "APPROVED" | "REJECTED";
 
 const emptyMetric = (): MetricDraft => ({ catalogId: "", target: "" });
+const ALL_PLAN_FILTER_VALUE = "__all_plans__";
 
 const statusLabels: Record<string, string> = {
   DRAFT: "Bản nháp",
@@ -159,7 +168,16 @@ export function PlansPage() {
     ),
   );
   const canReadBranches = can("branches.read");
+  const canReadTasks = can("tasks.read");
   const canManageBranches = can("branches.manage");
+  const hasGlobalAdminAccess = Boolean(
+    staff?.roles.some(
+      (role) => ["ADMIN", "OPERATOR"].includes(role.key) && role.scope.global,
+    ),
+  );
+  const showPlanBranchFilter = hasGlobalAdminAccess;
+  const showPlanAssigneeFilter =
+    hasGlobalAdminAccess || Boolean(staff?.roles.some((role) => role.key === "MANAGE"));
   const accessToken = session?.accessToken;
   const [plans, setPlans] = useState<Plan[]>([]);
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(null);
@@ -168,6 +186,15 @@ export function PlansPage() {
   const [loadingPlans, setLoadingPlans] = useState(true);
   const [plansError, setPlansError] = useState("");
   const [plansRequestVersion, setPlansRequestVersion] = useState(0);
+  const [planSearch, setPlanSearch] = useState("");
+  const [planAssigneeFilter, setPlanAssigneeFilter] = useState(ALL_PLAN_FILTER_VALUE);
+  const [planBranchFilter, setPlanBranchFilter] = useState(ALL_PLAN_FILTER_VALUE);
+  const [planPeriodStartFilter, setPlanPeriodStartFilter] = useState("");
+  const [planPeriodEndFilter, setPlanPeriodEndFilter] = useState("");
+  const [taskAssignees, setTaskAssignees] = useState<PlanTaskAssignee[]>([]);
+  const [loadingTaskAssignees, setLoadingTaskAssignees] = useState(false);
+  const [taskAssigneesError, setTaskAssigneesError] = useState("");
+  const [taskAssigneesRequestVersion, setTaskAssigneesRequestVersion] = useState(0);
   const [catalogItems, setCatalogItems] = useState<CatalogItem[]>([]);
   const [loadingCatalog, setLoadingCatalog] = useState(false);
   const [catalogError, setCatalogError] = useState("");
@@ -215,12 +242,70 @@ export function PlansPage() {
     [catalogItems],
   );
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) ?? null;
+  const planBranches = useMemo(() => {
+    const uniqueBranches = new Map<string, Pick<BranchOption, "id" | "code" | "name">>();
+    for (const plan of plans) {
+      for (const branch of plan.branches) uniqueBranches.set(branch.id, branch);
+    }
+    return [...uniqueBranches.values()].sort((left, right) =>
+      left.name.localeCompare(right.name, "vi"),
+    );
+  }, [plans]);
+  const selectedBranchLabel =
+    planBranchFilter === ALL_PLAN_FILTER_VALUE
+      ? "Tất cả chi nhánh"
+      : planBranches.find((branch) => branch.id === planBranchFilter)?.name ??
+        "Chi nhánh không còn khả dụng";
+  const invalidPlanPeriodRange = Boolean(
+    planPeriodStartFilter &&
+    planPeriodEndFilter &&
+    planPeriodStartFilter > planPeriodEndFilter,
+  );
+  const filteredPlans = useMemo(() => {
+    if (invalidPlanPeriodRange) return [];
+    const normalizedSearch = planSearch.trim().toLocaleLowerCase("vi");
+    const selectedAssignee = taskAssignees.find(
+      (assignee) => assignee.id === planAssigneeFilter,
+    );
+    return plans.filter((plan) =>
+      (!normalizedSearch || plan.name.toLocaleLowerCase("vi").includes(normalizedSearch)) &&
+      (!showPlanAssigneeFilter ||
+        planAssigneeFilter === ALL_PLAN_FILTER_VALUE ||
+        Boolean(selectedAssignee?.planIds.includes(plan.id))) &&
+      (!showPlanBranchFilter ||
+        planBranchFilter === ALL_PLAN_FILTER_VALUE ||
+        plan.branches.some((branch) => branch.id === planBranchFilter)) &&
+      (!planPeriodStartFilter || plan.periodEnd.slice(0, 10) >= planPeriodStartFilter) &&
+      (!planPeriodEndFilter || plan.periodStart.slice(0, 10) <= planPeriodEndFilter),
+    );
+  }, [
+    invalidPlanPeriodRange,
+    planAssigneeFilter,
+    planBranchFilter,
+    planPeriodEndFilter,
+    planPeriodStartFilter,
+    planSearch,
+    plans,
+    showPlanAssigneeFilter,
+    showPlanBranchFilter,
+    taskAssignees,
+  ]);
   const selectedBranchIds =
     selectedPlan?.branches.map((branch) => branch.id) ?? [];
   const addableBranches = activeBranches.filter(
     (branch) => !editBranchIds.includes(branch.id),
   );
   const showPlanSkeleton = useDelayedLoading(loadingPlans);
+
+  useEffect(() => {
+    if (filteredPlans.length === 0) {
+      if (selectedPlanId) setSelectedPlanId(null);
+      return;
+    }
+    if (!filteredPlans.some((plan) => plan.id === selectedPlanId)) {
+      setSelectedPlanId(filteredPlans[0].id);
+    }
+  }, [filteredPlans, selectedPlanId]);
 
   useEffect(() => {
     setRequestedPlanId(new URLSearchParams(window.location.search).get("planId"));
@@ -239,7 +324,7 @@ export function PlansPage() {
     }
 
     setLoadingPlans(true);
-    void request<Plan[]>("/plans", {}, accessToken)
+    void request<Plan[]>("/plans?take=100", {}, accessToken)
       .then((nextPlans) => {
         if (!active) return;
         const sortedPlans = sortPlans(nextPlans);
@@ -263,6 +348,51 @@ export function PlansPage() {
       active = false;
     };
   }, [accessToken, canReadPlans, plansRequestVersion]);
+
+  useEffect(() => {
+    let active = true;
+    setTaskAssignees([]);
+    setTaskAssigneesError("");
+    if (
+      !accessToken ||
+      !canReadPlans ||
+      !showPlanAssigneeFilter ||
+      !canReadTasks
+    ) {
+      setLoadingTaskAssignees(false);
+      return () => {
+        active = false;
+      };
+    }
+
+    setLoadingTaskAssignees(true);
+    void request<PlanTaskAssignee[]>("/plans/task-assignees", {}, accessToken)
+      .then((nextAssignees) => {
+        if (active) setTaskAssignees(nextAssignees);
+      })
+      .catch((cause) => {
+        if (active) {
+          setTaskAssigneesError(
+            cause instanceof Error
+              ? cause.message
+              : "Không thể tải danh sách người thực hiện.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setLoadingTaskAssignees(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [
+    accessToken,
+    canReadPlans,
+    canReadTasks,
+    showPlanAssigneeFilter,
+    taskAssigneesRequestVersion,
+  ]);
 
   useEffect(() => {
     if (requestedPlanId && plans.some((plan) => plan.id === requestedPlanId)) {
@@ -1358,12 +1488,141 @@ export function PlansPage() {
           </span>
         )}
 
+        <Card className="w-full min-w-0 gap-4 p-4 sm:p-5">
+          <CardHeader className="grid-cols-1 grid-rows-1 p-0">
+            <CardTitle className="text-base">Tìm kiếm và lọc kế hoạch</CardTitle>
+          </CardHeader>
+          <CardContent
+            className={`grid min-w-0 grid-cols-1 gap-3 p-0 sm:grid-cols-2 ${
+              showPlanBranchFilter || showPlanAssigneeFilter
+                ? "xl:grid-cols-4"
+                : "xl:grid-cols-3"
+            } xl:items-end`}
+          >
+            <div className="grid min-w-0 gap-2">
+              <Label htmlFor="plan-search">Tên kế hoạch</Label>
+              <p className="text-sm font-medium leading-none"></p>
+              <Input
+                id="plan-search"
+                type="search"
+                value={planSearch}
+                onChange={(event) => setPlanSearch(event.target.value)}
+                placeholder="Tìm theo tên kế hoạch"
+                className="h-11 bg-card md:h-10"
+              />
+            </div>
+            {showPlanAssigneeFilter && (
+              <div className="grid min-w-0 gap-2">
+                <Label htmlFor="plan-assignee-filter">Người thực hiện</Label>
+                <Combobox
+                  ariaLabel="Người thực hiện"
+                  className="w-full"
+                  disabled={!canReadTasks || loadingTaskAssignees || Boolean(taskAssigneesError)}
+                  emptyMessage="Không tìm thấy người thực hiện."
+                  id="plan-assignee-filter"
+                  onValueChange={(value) =>
+                    setPlanAssigneeFilter(value || ALL_PLAN_FILTER_VALUE)
+                  }
+                  options={taskAssignees.map((assignee) => ({
+                    value: assignee.id,
+                    label: `${assignee.displayName} · @${assignee.username}`,
+                  }))}
+                  placeholder="Tất cả người thực hiện"
+                  searchPlaceholder="Tìm người thực hiện"
+                  value={
+                    planAssigneeFilter === ALL_PLAN_FILTER_VALUE
+                      ? ""
+                      : planAssigneeFilter
+                  }
+                />
+              </div>
+            )}
+            {showPlanBranchFilter && (
+              <div className="grid min-w-0 gap-2">
+                <Label htmlFor="plan-branch-filter">Chi nhánh</Label>
+                <Select
+                  value={planBranchFilter}
+                  onValueChange={(value) => setPlanBranchFilter(value ?? ALL_PLAN_FILTER_VALUE)}
+                >
+                  <SelectTrigger
+                    id="plan-branch-filter"
+                    className="h-11 w-full bg-card text-base md:h-10 md:text-sm data-[size=default]:h-11 md:data-[size=default]:h-10"
+                  >
+                    <SelectValue>{selectedBranchLabel}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value={ALL_PLAN_FILTER_VALUE}>Tất cả chi nhánh</SelectItem>
+                    {planBranches.map((branch) => (
+                      <SelectItem key={branch.id} value={branch.id}>{branch.name}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            )}
+            <div className="grid min-w-0 gap-2 sm:col-span-2 sm:w-1/2 xl:col-span-1 xl:w-full">
+              <p className="text-sm font-medium leading-none">Khoảng thời gian</p>
+              <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2">
+                <div className="grid min-w-0 gap-1">
+                  <Label htmlFor="plan-period-start-filter" className="text-xs text-muted-foreground">Từ ngày</Label>
+                  <Input
+                    id="plan-period-start-filter"
+                    type="date"
+                    aria-label="Khoảng thời gian từ ngày"
+                    aria-invalid={invalidPlanPeriodRange}
+                    max={planPeriodEndFilter || undefined}
+                    value={planPeriodStartFilter}
+                    onChange={(event) => setPlanPeriodStartFilter(event.target.value)}
+                    className="h-11 min-w-0 bg-card md:h-10"
+                  />
+                </div>
+                <div className="grid min-w-0 gap-1">
+                  <Label htmlFor="plan-period-end-filter" className="text-xs text-muted-foreground">Đến ngày</Label>
+                  <Input
+                    id="plan-period-end-filter"
+                    type="date"
+                    aria-label="Khoảng thời gian đến ngày"
+                    aria-invalid={invalidPlanPeriodRange}
+                    min={planPeriodStartFilter || undefined}
+                    value={planPeriodEndFilter}
+                    onChange={(event) => setPlanPeriodEndFilter(event.target.value)}
+                    className="h-11 min-w-0 bg-card md:h-10"
+                  />
+                </div>
+              </div>
+            </div>
+          </CardContent>
+          {invalidPlanPeriodRange && (
+            <p className="text-sm text-destructive" role="alert">
+              Ngày bắt đầu không được sau ngày kết thúc.
+            </p>
+          )}
+          {showPlanAssigneeFilter && taskAssigneesError && (
+            <div className="flex flex-wrap items-center justify-between gap-2" role="alert">
+              <p className="text-sm text-destructive">{taskAssigneesError}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setTaskAssigneesRequestVersion((version) => version + 1)}
+              >
+                <RotateCw data-icon="inline-start" />
+                Tải lại người thực hiện
+              </Button>
+            </div>
+          )}
+          {showPlanAssigneeFilter && !canReadTasks && (
+            <p className="text-sm text-muted-foreground">
+              Cần quyền xem công việc để lọc theo người thực hiện.
+            </p>
+          )}
+        </Card>
+
         <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(260px,0.82fr)_minmax(0,1.18fr)]">
           <Card className="min-w-0 gap-0 overflow-hidden py-0">
             <CardHeader className="flex grid-cols-[1fr_auto] items-center gap-2 border-b px-4 py-4">
               <CardTitle className="text-base">Kế hoạch</CardTitle>
               <span className="text-sm text-muted-foreground">
-                {loadingPlans ? "" : canReadPlans ? plans.length : "—"}
+                {loadingPlans ? "" : canReadPlans ? filteredPlans.length : "—"}
               </span>
             </CardHeader>
             {showPlanSkeleton ? (
@@ -1413,9 +1672,13 @@ export function PlansPage() {
               <p className="py-6 text-center text-sm text-muted-foreground">
                 Chưa có kế hoạch nào trong phạm vi này.
               </p>
+            ) : filteredPlans.length === 0 ? (
+              <p className="px-4 py-6 text-center text-sm text-muted-foreground">
+                Không tìm thấy kế hoạch phù hợp với bộ lọc.
+              </p>
             ) : (
               <CardContent className="max-h-none divide-y overflow-y-auto p-0 lg:max-h-[min(68vh,680px)]">
-                {plans.map((plan) => (
+                {filteredPlans.map((plan) => (
                   <button
                     key={plan.id}
                     type="button"

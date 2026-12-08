@@ -234,6 +234,51 @@ export class PlansService {
     });
   }
 
+  async listTaskAssignees(actor: ActorContext) {
+    const plans = await this.list(actor, { take: 100 });
+    if (!plans.length) return [];
+
+    const assignments = await this.prisma.taskAssignment.findMany({
+      where: { task: { planId: { in: plans.map((plan) => plan.id) } } },
+      select: {
+        assigneeId: true,
+        assignee: { select: { id: true, username: true, displayName: true } },
+        task: { select: { planId: true, branchId: true } },
+      },
+    });
+    const assignees = new Map<string, {
+      id: string;
+      username: string;
+      displayName: string;
+      planIds: Set<string>;
+    }>();
+    const taskReadAccess = new Map<string, boolean>();
+
+    for (const assignment of assignments) {
+      const accessKey = `${assignment.assigneeId}:${assignment.task.branchId}`;
+      let canReadTask = taskReadAccess.get(accessKey);
+      if (canReadTask === undefined) {
+        canReadTask = await this.access.hasResourceAccess(actor.id, 'tasks.read', undefined, {
+          assigneeId: assignment.assigneeId,
+          branchId: assignment.task.branchId,
+        });
+        taskReadAccess.set(accessKey, canReadTask);
+      }
+      if (!canReadTask) continue;
+
+      const assignee = assignees.get(assignment.assigneeId) ?? {
+        ...assignment.assignee,
+        planIds: new Set<string>(),
+      };
+      assignee.planIds.add(assignment.task.planId);
+      assignees.set(assignment.assigneeId, assignee);
+    }
+
+    return [...assignees.values()]
+      .map((assignee) => ({ ...assignee, planIds: [...assignee.planIds] }))
+      .sort((left, right) => left.displayName.localeCompare(right.displayName, 'vi'));
+  }
+
   async create(actor: ActorContext, dto: CreatePlanDto, request?: ActorRequest) {
     this.assertStaff(actor);
     const periodStart = new Date(dto.periodStart);

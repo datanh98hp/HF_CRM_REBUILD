@@ -227,9 +227,14 @@ thứ mình định viết, không thấy thứ trình duyệt vẽ ra.
    - **Mở từng ảnh chụp ra xem**, soi theo mười hai phép thử (`principles.md`). Script chỉ đo
      được thứ đo được: "hôm nay đậm hơn ngày đang chọn", "nút Hôm nay tách khỏi ‹ ›" chỉ
      mắt mới thấy.
-   - Không mở được trang (không có dev server, không chạy được trình duyệt) thì lúc giao
-     nói một dòng: *"Mình chưa mở được trang thật vì …, chưa rà ở màn hẹp."* Không im lặng
-     coi như đã rà.
+   - Nếu route trả `401 Unauthorized` hoặc bị chuyển sang trang đăng nhập, probe chưa kiểm
+     tra màn cần dựng. Dừng lại và dùng `ask_user` hỏi người dùng chọn: **bỏ qua probe và tiếp
+     tục các kiểm tra khác**, ghi rõ route chưa được xác minh; hoặc **tiếp tục sau khi đăng
+     nhập hợp lệ** rồi chạy lại probe. Không tự vượt xác thực, tạo session giả, hay yêu cầu
+     người dùng gửi mật khẩu/token. Chỉ tiếp tục sau khi có phiên được cấp quyền.
+   - Không mở được trang vì không có dev server hoặc không chạy được trình duyệt (không phải
+     trường hợp `401` ở trên) thì lúc giao nói một dòng: *"Mình chưa mở được trang thật vì …,
+     chưa rà ở màn hẹp."* Không im lặng coi như đã rà.
 
 Rồi làm sáu việc trên trang thật (sửa tạm dữ liệu giả để thử, thử xong trả lại):
 

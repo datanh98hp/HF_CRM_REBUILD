@@ -45,7 +45,7 @@ services:
     command: ["npm", "run", "db:migrate:deploy", "--workspace", "@finance-crm/api"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD_URLENCODED:?Set POSTGRES_PASSWORD_URLENCODED in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
     depends_on:
       postgres:
         condition: service_healthy
@@ -59,7 +59,7 @@ services:
     command: ["npm", "run", "db:seed", "--workspace", "@finance-crm/api"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD_URLENCODED:?Set POSTGRES_PASSWORD_URLENCODED in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
       BOOTSTRAP_ADMIN_USERNAME: ${BOOTSTRAP_ADMIN_USERNAME:-}
       BOOTSTRAP_ADMIN_DISPLAY_NAME: ${BOOTSTRAP_ADMIN_DISPLAY_NAME:-}
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
@@ -77,23 +77,23 @@ services:
     environment:
       NODE_ENV: production
       API_PORT: "3001"
-      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD_URLENCODED:?Set POSTGRES_PASSWORD_URLENCODED in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
       REDIS_URL: redis://redis:6379
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
       AUTH_ACCESS_TOKEN_SECRET: ${AUTH_ACCESS_TOKEN_SECRET:?Set AUTH_ACCESS_TOKEN_SECRET in .env}
       AUTH_ACCESS_TOKEN_TTL_SECONDS: ${AUTH_ACCESS_TOKEN_TTL_SECONDS:-900}
       AUTH_REFRESH_TOKEN_TTL_DAYS: ${AUTH_REFRESH_TOKEN_TTL_DAYS:-30}
       WEB_ORIGINS: "${WEB_ORIGINS:-http://localhost:3000,http://127.0.0.1:300}"
-      CONTRACT_DOCUMENT_DIRECTORY: ${CONTRACT_DOCUMENT_DIRECTORY:-/app/apps/api/src/Assets/contacts}
-      CONTRACT_DOCUMENT_LEGACY_DIRECTORY: ${CONTRACT_DOCUMENT_LEGACY_DIRECTORY:-/app/contracts}
+      CONTRACT_DOCUMENT_DIRECTORY: /app/data/storage/contracts-docs
+      CONTRACT_DOCUMENT_LEGACY_DIRECTORY: /app/data/storage/legacy-contracts
       MINIO_ENDPOINT: ${MINIO_ENDPOINT:-}
       MINIO_ACCESS_KEY: ${MINIO_ACCESS_KEY:-}
       MINIO_SECRET_KEY: ${MINIO_SECRET_KEY:-}
       MINIO_BUCKET: ${MINIO_BUCKET:-}
       MINIO_REGION: ${MINIO_REGION:-us-east-1}
       MINIO_PREFIX: ${MINIO_PREFIX:-contracts}
-      TASK_EVIDENCE_DIRECTORY: ${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
-      CUSTOMER_IMPORT_TEMP_DIR: /app/apps/api/import-customer-files
+      TASK_EVIDENCE_DIRECTORY: /app/data/storage/task-evidence
+      CUSTOMER_IMPORT_TEMP_DIR: /app/data/storage/customer-import
       CUSTOMER_IMPORT_SCANNER_HOST: clamav
       CUSTOMER_IMPORT_SCANNER_PORT: "3310"
       CUSTOMER_IMPORT_SCANNER_TIMEOUT_MS: ${CUSTOMER_IMPORT_SCANNER_TIMEOUT_MS:-120000}
@@ -101,10 +101,10 @@ services:
       - default
       - import_scanner
     volumes:
-      - ${CONTRACT_DOCUMENT_HOST:-./apps/api/src/Assets/contacts}:/app/apps/api/src/Assets/contacts
-      - ${CONTRACT_DOCUMENT_LEGACY_HOST:-./apps/api/src/Assets/contracts}:/app/contracts
-      - task_evidence_data:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
-      - customer_import_files:/app/apps/api/import-customer-files
+      - ./data/dev/storage/contracts-docs:/app/data/storage/contracts-docs
+      - ./data/dev/storage/legacy-contracts:/app/data/storage/legacy-contracts
+      - ./data/dev/storage/task-evidence:/app/data/storage/task-evidence
+      - ./data/dev/storage/customer-import:/app/data/storage/customer-import
     depends_on:
       postgres:
         condition: service_healthy
@@ -131,13 +131,13 @@ services:
     command: ["node", "apps/api/dist/src/worker.js"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
+      DATABASE_URL: postgresql://${POSTGRES_USER:?Set POSTGRES_USER in .env}:${POSTGRES_PASSWORD_URLENCODED:?Set POSTGRES_PASSWORD_URLENCODED in .env}@postgres:5432/${POSTGRES_DB:?Set POSTGRES_DB in .env}?schema=public
       REDIS_URL: redis://redis:6379
       WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-5}
       AUTH_ACCESS_TOKEN_SECRET: ${AUTH_ACCESS_TOKEN_SECRET:?Set AUTH_ACCESS_TOKEN_SECRET in .env}
       AUTH_ACCESS_TOKEN_TTL_SECONDS: ${AUTH_ACCESS_TOKEN_TTL_SECONDS:-900}
       AUTH_REFRESH_TOKEN_TTL_DAYS: ${AUTH_REFRESH_TOKEN_TTL_DAYS:-30}
-      CUSTOMER_IMPORT_TEMP_DIR: /app/apps/api/import-customer-files
+      CUSTOMER_IMPORT_TEMP_DIR: /app/data/storage/customer-import
       CUSTOMER_IMPORT_SCANNER_HOST: clamav
       CUSTOMER_IMPORT_SCANNER_PORT: "3310"
       CUSTOMER_IMPORT_SCANNER_TIMEOUT_MS: ${CUSTOMER_IMPORT_SCANNER_TIMEOUT_MS:-120000}
@@ -147,13 +147,13 @@ services:
       MINIO_BUCKET: ${MINIO_BUCKET:-}
       MINIO_REGION: ${MINIO_REGION:-us-east-1}
       MINIO_PREFIX: ${MINIO_PREFIX:-contracts}
-      TASK_EVIDENCE_DIRECTORY: ${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
+      TASK_EVIDENCE_DIRECTORY: /app/data/storage/task-evidence
     networks:
       - default
       - import_scanner
     volumes:
-      - task_evidence_data:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
-      - customer_import_files:/app/apps/api/import-customer-files
+      - ./data/dev/storage/task-evidence:/app/data/storage/task-evidence
+      - ./data/dev/storage/customer-import:/app/data/storage/customer-import
     depends_on:
       postgres:
         condition: service_healthy
@@ -201,11 +201,9 @@ services:
     init: true
 
 volumes:
+  clamav_database:
   postgres_data:
   redis_data:
-  clamav_database:
-  customer_import_files:
-  task_evidence_data:
   toolbox_node_modules:
 
 networks:

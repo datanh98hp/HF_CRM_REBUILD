@@ -30,17 +30,16 @@ services:
     volumes:
       - ./data/prod/postgres:/var/lib/postgresql/data
     ports: !reset []
-  clamav:
-    volumes:
-      - ./data/prod/clamav:/var/lib/clamav
   redis:
     volumes:
       - ./data/prod/redis:/data
     ports: !reset []
   api:
     volumes:
-      - ./data/prod/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
-      - ./data/prod/customer-import:/app/apps/api/import-customer-files
+      - ./data/prod/storage/contracts-docs:/app/data/storage/contracts-docs
+      - ./data/prod/storage/legacy-contracts:/app/data/storage/legacy-contracts
+      - ./data/prod/storage/task-evidence:/app/data/storage/task-evidence
+      - ./data/prod/storage/customer-import:/app/data/storage/customer-import
     ports: !reset []
     restart: !reset null
     deploy:
@@ -51,8 +50,8 @@ services:
         max_attempts: 5
   worker:
     volumes:
-      - ./data/prod/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
-      - ./data/prod/customer-import:/app/apps/api/import-customer-files
+      - ./data/prod/storage/task-evidence:/app/data/storage/task-evidence
+      - ./data/prod/storage/customer-import:/app/data/storage/customer-import
     restart: !reset null
     deploy:
       replicas: ${WORKER_REPLICAS:-2}

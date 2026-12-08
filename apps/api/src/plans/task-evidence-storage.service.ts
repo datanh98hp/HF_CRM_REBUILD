@@ -16,7 +16,7 @@ import {
 } from '../customer-imports/clamav-scanner.service.js';
 
 const STORAGE_KEY_PATTERN = /^[\da-f-]{36}\.(jpeg|jpg|pdf|png)$/;
-const DEFAULT_DOCUMENT_DIRECTORY = '/tmp/contracts';
+const DEFAULT_EVIDENCE_DIRECTORY = '/app/data/storage/task-evidence';
 
 function isMissingObject(error: unknown): boolean {
   return typeof error === 'object' && error !== null && 'name' in error &&
@@ -70,7 +70,7 @@ export class TaskEvidenceStorageService {
 
     this.directory = resolve(
       process.env.TASK_EVIDENCE_DIRECTORY?.trim()
-        || join(process.env.CONTRACT_DOCUMENT_DIRECTORY?.trim() || DEFAULT_DOCUMENT_DIRECTORY, 'task-evidence'),
+        || DEFAULT_EVIDENCE_DIRECTORY,
     );
   }
 

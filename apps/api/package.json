@@ -20,6 +20,7 @@
     "perf:test": "node --env-file=../../.env.test scripts/load-test.mjs",
     "backup:db": "node scripts/backup-postgres.mjs",
     "restore:db": "node scripts/restore-postgres.mjs",
+    "backup:bundle": "node scripts/backup-bundle.mjs",
     "test:backup-crypto": "node --test scripts/backup-crypto.spec.mjs",
     "test:watch": "node --experimental-vm-modules ../../node_modules/jest/bin/jest.js --watch"
   },

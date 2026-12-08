@@ -4,7 +4,7 @@ set -euo pipefail
 usage() {
   cat <<'EOF'
 Usage:
-  bash scripts/backup-restore.sh backup <dev|test|prod|prod-local>
+  bash scripts/backup-restore.sh backup <dev|test|prod|prod-local> [--db-only]
   bash scripts/backup-restore.sh restore <dev|test|prod|prod-local> \
     <backup-file-in-repo-backup>
 
@@ -12,8 +12,8 @@ The matching PostgreSQL Compose service must already be running.
 Restore automatically replaces all data in that environment's configured
 database; there is no confirmation prompt. Choose the environment carefully.
 The existing database is preserved until the backup has been fully restored
-to a temporary database.
-Only PostgreSQL is included. Uploaded files/object storage are not included.
+to a temporary database. Default bundles include local contract/task files.
+MinIO/S3 must be backed up separately; --db-only creates a database-only dump.
 
 Examples:
   bash scripts/backup-restore.sh backup dev
@@ -68,10 +68,16 @@ cd "$repo_root"
 
 case "$operation" in
   backup)
-    if [[ $# -ne 2 ]]; then
-      fail "Backup accepts only an environment."
+    if [[ $# -eq 3 && $3 == "--db-only" ]]; then
+      exec node apps/api/scripts/backup-postgres.mjs \
+        --environment "$environment" \
+        --project-name "$project_name"
     fi
-    exec node apps/api/scripts/backup-postgres.mjs \
+    if [[ $# -ne 2 ]]; then
+      fail "Backup accepts an environment and optional --db-only."
+    fi
+    exec node apps/api/scripts/backup-bundle.mjs \
+      --operation backup \
       --environment "$environment" \
       --project-name "$project_name"
     ;;
@@ -79,7 +85,8 @@ case "$operation" in
     if [[ $# -ne 3 ]]; then
       fail "Restore requires exactly one backup file."
     fi
-    exec node apps/api/scripts/restore-postgres.mjs \
+    exec node apps/api/scripts/backup-bundle.mjs \
+      --operation restore \
       --environment "$environment" \
       --project-name "$project_name" \
       --file "$3"

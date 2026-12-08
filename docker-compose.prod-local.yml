@@ -26,18 +26,17 @@ services:
     volumes:
       - ./data/prod-local/redis:/data
     ports: !reset []
-  clamav:
-    volumes:
-      - ./data/prod-local/clamav:/var/lib/clamav
   api:
     volumes:
-      - ./data/prod-local/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
-      - ./data/prod-local/customer-import:/app/apps/api/import-customer-files
+      - ./data/prod-local/storage/contracts-docs:/app/data/storage/contracts-docs
+      - ./data/prod-local/storage/legacy-contracts:/app/data/storage/legacy-contracts
+      - ./data/prod-local/storage/task-evidence:/app/data/storage/task-evidence
+      - ./data/prod-local/storage/customer-import:/app/data/storage/customer-import
     ports: !reset []
   worker:
     volumes:
-      - ./data/prod-local/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
-      - ./data/prod-local/customer-import:/app/apps/api/import-customer-files
+      - ./data/prod-local/storage/task-evidence:/app/data/storage/task-evidence
+      - ./data/prod-local/storage/customer-import:/app/data/storage/customer-import
   web:
     build:
       args:

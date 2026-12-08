@@ -93,7 +93,9 @@ Run and manage each stack with the matching npm scripts:
 - Test: `npm run docker:test:up`, `npm run docker:test:ps`, `npm run docker:test:logs`, `npm run docker:test:down`.
 - Production: `npm run docker:prod:up`, `npm run docker:prod:seed`, `npm run docker:prod:ps`, `npm run docker:prod:logs`, `npm run docker:prod:down`.
 
-Each command reads only its matching `.env.*` file. Copy the corresponding `.env.*.example` before running it. PostgreSQL, Redis, ClamAV signatures, customer-import files, task evidence and toolbox `node_modules` are bind-mounted under `./data/<environment>/` (`dev`, `test`, `prod` or `prod-local`); production Caddy data and config are stored under `./data/<environment>/caddy/`. This keeps each environment's data separate. If switching an existing environment from named volumes, back up and copy their contents into the matching `./data/<environment>/` directories before its first `up`; Compose does not migrate volume contents automatically. The npm `docker:*` scripts and the wrapper's `up`/`down`/`ps`/`logs` actions execute Docker Compose on the host to manage containers.
+Each command reads only its matching `.env.*` file. Copy the corresponding `.env.*.example` before running it. PostgreSQL, Redis and toolbox `node_modules` are stored under `./data/<environment>/`; production Caddy data and config use `./data/<environment>/caddy/`. ClamAV signatures use the Docker named volume `clamav_database`, separate from `./data`. API/worker files use `./data/<environment>/storage/`: `customer-import`, `task-evidence`, `contracts-docs`, and `legacy-contracts` for existing document compatibility. Compose overlays choose the environment-specific host paths directly; no storage directory environment variables are needed. Before recreating containers, copy existing uploads from their old mounts (including `./apps/contracts` and the old task-evidence/import directories) into the matching `./data/<environment>/storage/` folders; Compose does not move data between bind mounts. The npm `docker:*` scripts and wrapper lifecycle actions execute Docker Compose on the host.
+
+Set `POSTGRES_PASSWORD_URLENCODED` to the URL-encoded form of `POSTGRES_PASSWORD` in each environment file; Compose uses it in Prisma's PostgreSQL connection URL. Keep `POSTGRES_PASSWORD` unchanged for PostgreSQL initialization. For example, encode `@` as `%40`.
 
 Run the bounded authenticated customer-list load test only against the isolated test stack with `npm run perf:test --workspace @finance-crm/api`. It defaults to 100 virtual users, 20 requests per second, and 60 seconds; virtual users share the test-admin token. It is restricted to `127.0.0.1:3002` and does not modify customer data.
 
@@ -133,16 +135,16 @@ This imports the local Caddy root certificate into the machine-wide Windows Trus
 
 ### PostgreSQL backup and restore
 
-Run `bash scripts/backup-restore.sh backup dev` (replace `dev` with `test`, `prod`, or `prod-local` as needed) to create an AES-256-GCM encrypted PostgreSQL dump under the ignored repository `backup/` directory. The corresponding PostgreSQL Compose service must already be running. The script does not start or stop services and does not back up uploaded files or object storage.
+Run `bash scripts/backup-restore.sh backup dev` (replace `dev` with `test`, `prod`, or `prod-local` as needed) to create one AES-256-GCM encrypted bundle under the ignored repository `backup/` directory. It contains a PostgreSQL custom dump plus all local backend storage under `./data/<environment>/storage/` (contract documents, task evidence and import staging). The script requires the matching Compose stack to be running and briefly stops API/worker while it captures the database and files, then restarts them. PostgreSQL itself remains online for `pg_dump`. If MinIO/S3 is configured, the command refuses to produce a potentially incomplete local bundle; back up the matching object bucket separately first. Add `--db-only` to use the previous PostgreSQL-only backup.
 
-Restore automatically applies the backup to the database configured for the selected environment, replacing all of its current data without an interactive confirmation. The script restores into a temporary database before switching. If activation fails, it attempts to return the original database to its configured name and reports recovery database names if rollback also fails. Existing connections are terminated during the brief database switch; choose the environment carefully.
+Restore replaces the selected environment's database and local contract/task-evidence directories without an interactive confirmation. It verifies the encrypted bundle, environment/database identity, and expected storage paths; restores PostgreSQL into a temporary database; stops API/worker; snapshots existing files for rollback; restores the files; then activates the staged database. Existing DB connections are terminated during activation. Choose the environment carefully and preserve the bundle/key off-host. MinIO/S3 files require a separate approved object-store restore procedure.
 
 ```bash
 bash scripts/backup-restore.sh restore dev \
-  backup/finance-crm-dev-2026-12-04T14-30-00-000Z.dump.enc
+  backup/finance-crm-dev-2026-12-08T14-30-00-000Z.bundle.enc
 ```
 
-Replace the sample backup filename with the actual file under `backup/`.
+Replace the sample backup filename with the actual `.bundle.enc` file under `backup/`.
 
 The script selects the Compose project for each environment (`hf_crm`, `hf-crm-test`, `hf-crm-prod`, `hf-crm-prod-local`); set `COMPOSE_PROJECT_NAME` only when intentionally using a custom project. If the test stack uses a custom PostgreSQL volume, export the same `TEST_POSTGRES_DATA_VOLUME_NAME` used when starting it. Backups remain on this host until separately copied to approved off-site storage.
 

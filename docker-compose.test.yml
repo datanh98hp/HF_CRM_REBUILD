@@ -11,9 +11,6 @@ services:
       - ./data/test/redis:/data
     ports: !override
       - "127.0.0.1:${REDIS_PORT:-6380}:6379"
-  clamav:
-    volumes:
-      - ./data/test/clamav:/var/lib/clamav
   migrate:
     environment:
       NODE_ENV: test
@@ -28,8 +25,10 @@ services:
       BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       CUSTOMER_OTP_TEST_MODE: ${CUSTOMER_OTP_TEST_MODE:-mock}
     volumes:
-      - ./data/test/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
-      - ./data/test/customer-import:/app/apps/api/import-customer-files
+      - ./data/test/storage/contracts-docs:/app/data/storage/contracts-docs
+      - ./data/test/storage/legacy-contracts:/app/data/storage/legacy-contracts
+      - ./data/test/storage/task-evidence:/app/data/storage/task-evidence
+      - ./data/test/storage/customer-import:/app/data/storage/customer-import
     depends_on:
       seed:
         condition: service_completed_successfully
@@ -39,8 +38,8 @@ services:
     environment:
       NODE_ENV: test
     volumes:
-      - ./data/test/task-evidence:${TASK_EVIDENCE_DIRECTORY:-/app/task-evidence}
-      - ./data/test/customer-import:/app/apps/api/import-customer-files
+      - ./data/test/storage/task-evidence:/app/data/storage/task-evidence
+      - ./data/test/storage/customer-import:/app/data/storage/customer-import
     depends_on:
       seed:
         condition: service_completed_successfully

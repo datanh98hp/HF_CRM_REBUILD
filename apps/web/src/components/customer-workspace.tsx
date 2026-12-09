@@ -213,6 +213,7 @@ function customerStatusBadgeClass(status: string, definitions: CustomerStatusDef
 const matchReasonLabels: Record<string, string> = {
   PHONE: 'Trùng số điện thoại',
   EMAIL: 'Trùng email',
+  NAME: 'Tương đồng họ tên',
   NAME_AND_DATE_OF_BIRTH: 'Trùng họ tên và ngày sinh',
 };
 

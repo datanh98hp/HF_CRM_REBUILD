@@ -736,10 +736,11 @@ function LoanProductsWorkspace({
               <table className="w-full table-fixed text-left">
                 <thead className="border-b border-slate-200 bg-slate-50 text-xs font-medium text-slate-600">
                   <tr>
-                    <th scope="col" className="w-[36%] px-4 py-3">Tên sản phẩm</th>
+                    <th scope="col" className="w-[30%] px-4 py-3">Tên sản phẩm</th>
+                    <th scope="col" className="w-[15%] px-4 py-3">Trạng thái</th>
                     <th scope="col" className="w-[14%] px-4 py-3 text-right">Lãi suất năm</th>
-                    <th scope="col" className="w-[20%] px-4 py-3">Nguồn</th>
-                    <th scope="col" className="w-[30%] px-4 py-3">Loại</th>
+                    <th scope="col" className="w-[17%] px-4 py-3">Nguồn</th>
+                    <th scope="col" className="w-[24%] px-4 py-3">Loại</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 text-sm">
@@ -753,9 +754,12 @@ function LoanProductsWorkspace({
                           className="flex w-full min-w-0 text-left"
                         >
                           <span className="min-w-0">
-                            <span className="block break-words font-medium text-slate-950">{product.name}</span>
+                            <span className="line-clamp-2 break-words text-pretty font-medium text-slate-950">{product.name}</span>
                           </span>
                         </button>
+                      </td>
+                      <td className="px-4 py-3">
+                        <Badge variant={statusVariants[product.status]}>{statusLabels[product.status]}</Badge>
                       </td>
                       <td className="px-4 py-3 text-right tabular-nums">{formatInterestRate(product.annualInterestRate)}</td>
                       <td className="break-words px-4 py-3">{product.source || '—'}</td>
@@ -780,10 +784,11 @@ function LoanProductsWorkspace({
                     onClick={() => { setSelectedId(product.id); setEditorMode(null); setDeleteConfirmOpen(false); if (isMobileLayout) setMobileDetailOpen(true); }}
                     className={`w-full px-4 py-3 text-left hover:bg-teal-50 sm:px-5 ${selectedId === product.id ? 'bg-teal-50' : ''}`}
                   >
-                    <span className="flex min-w-0 items-center">
-                      <span className="min-w-0">
-                        <span className="block break-words font-medium text-slate-950">{product.name}</span>
+                    <span className="flex min-w-0 flex-wrap items-start justify-between gap-2">
+                      <span className="min-w-0 flex-1">
+                        <span className="line-clamp-2 break-words text-pretty font-medium text-slate-950">{product.name}</span>
                       </span>
+                      <Badge variant={statusVariants[product.status]}>{statusLabels[product.status]}</Badge>
                     </span>
                     <span className="mt-3 grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 text-sm">
                       <span className="min-w-0"><span className="block text-xs text-slate-500">Lãi suất năm</span><span className="tabular-nums">{formatInterestRate(product.annualInterestRate)}</span></span>

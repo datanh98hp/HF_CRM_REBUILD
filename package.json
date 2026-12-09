@@ -39,7 +39,6 @@
     "test:backup-crypto": "npm run test:backup-crypto --workspace @finance-crm/api",
     "typecheck": "npm run db:generate --workspace @finance-crm/api && npm run typecheck --workspace @finance-crm/api && npm run typecheck --workspace @finance-crm/web",
     "test": "npm run test --workspace @finance-crm/api",
-    "test:integration:p0-4": "npm run test:integration:p0-4 --workspace @finance-crm/api",
     "build": "npm run db:generate --workspace @finance-crm/api && npm run build --workspace @finance-crm/api && npm run build --workspace @finance-crm/web"
   }
 }

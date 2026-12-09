@@ -447,7 +447,7 @@ async function seedCustomerRelations(tx, customers, branch, adviser, createdById
         id: '8a5b2c10-1d67-4f91-a006-000000000001',
         customerId: customers[0].id,
         candidateCustomerId: customers[1].id,
-        matchReasons: { normalizedName: true },
+        matchReasons: ['NAME'],
         status: DuplicateReviewStatus.OPEN,
       },
     });

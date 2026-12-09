@@ -104,6 +104,9 @@ describe('CustomersService contract approval', () => {
       customerStatusHistory: {
         findMany: jest.fn(async () => []),
       },
+      duplicateCandidate: {
+        findMany: jest.fn(async () => []),
+      },
       loanContract: {
         findUnique: jest.fn(async () => ({ ...contract, customer })),
         findMany: jest.fn(async () => []),
@@ -212,6 +215,32 @@ describe('CustomersService contract approval', () => {
 
     expect(result.map((item) => item.id)).toEqual(['page-customer-3', 'page-customer-4']);
     expect(access.hasResourceAccess).toHaveBeenCalledTimes(5);
+  });
+
+  it('normalizes legacy duplicate match reasons before returning candidates', async () => {
+    prisma.duplicateCandidate.findMany.mockResolvedValue([
+      {
+        id: 'legacy-candidate',
+        matchReasons: { normalizedName: true },
+        candidateCustomer: { id: 'candidate-customer-id' },
+      },
+      {
+        id: 'current-candidate',
+        matchReasons: ['PHONE', 12, 'EMAIL', 'PHONE'],
+        candidateCustomer: { id: 'another-customer-id' },
+      },
+    ]);
+
+    await expect(service.duplicateCandidates(actor, customer.id)).resolves.toEqual([
+      expect.objectContaining({
+        id: 'legacy-candidate',
+        matchReasons: ['NAME'],
+      }),
+      expect.objectContaining({
+        id: 'current-candidate',
+        matchReasons: ['PHONE', 'EMAIL'],
+      }),
+    ]);
   });
 
   it('soft-deletes a customer for a global ADMIN and retains related records', async () => {

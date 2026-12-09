@@ -71,6 +71,18 @@ function requestId(request?: ActorRequest): string | null {
   return Array.isArray(value) ? value[0] ?? null : value ?? null;
 }
 
+function serializeDuplicateMatchReasons(value: Prisma.JsonValue): string[] {
+  if (Array.isArray(value)) {
+    return [...new Set(value.filter((reason): reason is string => typeof reason === 'string'))];
+  }
+  if (value && typeof value === 'object') {
+    return Object.entries(value)
+      .filter(([reason, matched]) => reason === 'normalizedName' && matched === true)
+      .map(() => 'NAME');
+  }
+  return [];
+}
+
 type ContractUploadFile = {
   originalname: string;
   mimetype: string;
@@ -635,10 +647,14 @@ export class CustomersService {
     const customer = await this.customerOrThrow(customerId);
     this.assertStaff(actor);
     await this.assertCustomerAccess(actor, 'customers.read', customer);
-    return this.prisma.duplicateCandidate.findMany({
+    const candidates = await this.prisma.duplicateCandidate.findMany({
       where: { customerId, isCurrent: true, candidateCustomer: { deletedAt: null } }, orderBy: { updatedAt: 'desc' },
       include: { candidateCustomer: { select: { id: true, fullName: true, phone: true, email: true, dateOfBirth: true, branchId: true } } },
     });
+    return candidates.map((candidate) => ({
+      ...candidate,
+      matchReasons: serializeDuplicateMatchReasons(candidate.matchReasons),
+    }));
   }
 
   async resolveDuplicate(actor: ActorContext, customerId: string, candidateId: string, dto: ResolveDuplicateDto, request?: ActorRequest) {

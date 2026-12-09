@@ -1,5 +1,5 @@
-import { randomBytes } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import { access, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +60,15 @@ function replicaCount(raw, key) {
 async function main() {
   await ensureLocalEnvironment();
   const envContents = await readFile(envPath, 'utf8');
+  const validation = spawnSync('node', ['scripts/validate-compose-data.mjs', 'prod-local'], {
+    cwd: repoRoot,
+    stdio: 'inherit',
+  });
+  if (validation.error) throw validation.error;
+  if (validation.status !== 0) {
+    process.exitCode = validation.status ?? 1;
+    return;
+  }
   const apiReplicas = replicaCount(readEnvValue(envContents, 'API_REPLICAS', '2'), 'API_REPLICAS');
   const workerReplicas = replicaCount(readEnvValue(envContents, 'WORKER_REPLICAS', '2'), 'WORKER_REPLICAS');
   const args = [

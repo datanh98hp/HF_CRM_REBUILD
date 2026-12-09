@@ -39,6 +39,7 @@ export function CustomersPage() {
         canReviewDuplicates={can('customers.duplicates.review')}
         canReadUsers={can('users.read')}
         canReadBranches={can('branches.read')}
+        canViewCustomerBranch={Boolean(staff?.roles.some((role) => role.key === 'ADMIN' || role.key === 'OPERATOR'))}
         canManageRequests={can('loan-requests.manage')}
         canManageContracts={can('loan-contracts.manage')}
         canReviewContracts={can('loan-contracts.review')}

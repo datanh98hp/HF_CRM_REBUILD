@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { ForbiddenException } from '@nestjs/common';
-import { AccessScope, LoanContractStatus, Prisma } from '../generated/prisma/client.js';
+import { TextDecoder } from 'node:util';
+import { AccessScope, LoanContractStatus, LoanProductStatus, Prisma } from '../generated/prisma/client.js';
 import { CustomersService } from './customers.service.js';
 
 describe('CustomersService contract approval', () => {
@@ -113,6 +114,7 @@ describe('CustomersService contract approval', () => {
       },
       loanContractStatusHistory: { findMany: jest.fn(async () => []) },
       loanContractChangeHistory: { findMany: jest.fn(async () => []) },
+      loanContractDocument: { findMany: jest.fn(async () => []) },
       $transaction: jest.fn(async (callback: (transaction: any) => Promise<unknown>) => callback(tx)),
     };
     access = {
@@ -409,6 +411,31 @@ describe('CustomersService contract approval', () => {
       where: expect.objectContaining({
         OR: [{ branchId: contract.branchId }, { branchId: null }],
       }),
+    }));
+  });
+
+  it('limits staff without product-management permission to active loan products', async () => {
+    access.hasPermission.mockImplementation(async (_userId: string, permission: string) => permission === 'loan-products.read');
+
+    await service.listLoanProducts(actor, { status: LoanProductStatus.INACTIVE });
+
+    expect(prisma.loanProduct.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        deletedAt: null,
+        status: LoanProductStatus.ACTIVE,
+      }),
+    }));
+  });
+
+  it('keeps all loan-product statuses visible to product managers', async () => {
+    access.hasPermission.mockImplementation(async (_userId: string, permission: string) => (
+      permission === 'loan-products.read' || permission === 'loan-products.manage'
+    ));
+
+    await service.listLoanProducts(actor, {});
+
+    expect(prisma.loanProduct.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { deletedAt: null },
     }));
   });
 
@@ -776,6 +803,23 @@ describe('CustomersService contract approval', () => {
       response: { code: 'LOAN_CONTRACT_DOCUMENT_NAME_TOO_LONG' },
     });
     expect(documentStorage.put).toHaveBeenCalledTimes(1);
+  });
+
+  it('repairs previously misdecoded Vietnamese document names in the document list', async () => {
+    const fileName = 'Mẫu HD Dịch Vụ CTY H- Finance.docx';
+    const legacyFileName = new TextDecoder('latin1').decode(Buffer.from(fileName, 'utf8'));
+    prisma.loanContractDocument.findMany.mockResolvedValue([{
+      id: 'document-id',
+      fileName: legacyFileName,
+      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      sizeBytes: 123,
+      createdAt: new Date('2026-12-09T00:00:00.000Z'),
+      uploadedBy: { displayName: 'Admin', username: 'admin' },
+    }]);
+
+    await expect(service.listContractDocuments(actor, contract.id)).resolves.toEqual([
+      expect.objectContaining({ fileName }),
+    ]);
   });
 
   it('denies document uploads without contract-management scope, even with customer-management access', async () => {

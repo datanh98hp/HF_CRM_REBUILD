@@ -78,6 +78,10 @@ compose() {
   docker compose "${compose_args[@]}" "$@"
 }
 
+validate_compose_data() {
+  node scripts/validate-compose-data.mjs "$environment"
+}
+
 read_env_value() {
   local key=$1
   local value
@@ -159,9 +163,11 @@ run_app_script() {
 
   case "$script_name" in
     dev:api:container|dev:worker:container|db:seed:container|db:migrate:dev:container|db:migrate:deploy:container)
+      validate_compose_data
       compose up -d postgres redis
       ;;
     test:integration:container)
+      validate_compose_data
       compose up -d api
       ;;
   esac
@@ -192,12 +198,17 @@ exec npm run "$script" -- "$@"'
 
 case "$action" in
   up)
+    validate_compose_data
     if [[ "$environment" == "prod-local" ]]; then
-      api_replicas=$(read_env_value API_REPLICAS)
-      worker_replicas=$(read_env_value WORKER_REPLICAS)
-      api_replicas=${api_replicas:-2}
-      worker_replicas=${worker_replicas:-2}
-      compose up --build --scale "api=$api_replicas" --scale "worker=$worker_replicas" -d "$@"
+      if [[ $# -eq 0 ]]; then
+        api_replicas=$(read_env_value API_REPLICAS)
+        worker_replicas=$(read_env_value WORKER_REPLICAS)
+        api_replicas=${api_replicas:-2}
+        worker_replicas=${worker_replicas:-2}
+        compose up --build --scale "api=$api_replicas" --scale "worker=$worker_replicas" -d
+      else
+        compose up --build -d "$@"
+      fi
     else
       compose up --build -d "$@"
     fi
@@ -212,6 +223,7 @@ case "$action" in
     compose logs --follow "$@"
     ;;
   seed)
+    validate_compose_data
     compose --profile ops run --rm seed
     ;;
   app)

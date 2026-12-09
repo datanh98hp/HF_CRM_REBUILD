@@ -15,7 +15,7 @@ services:
     environment:
       NODE_ENV: test
   seed:
-    profiles: !override []
+    profiles: !override ["ops"]
     environment:
       NODE_ENV: test
   api:
@@ -29,8 +29,14 @@ services:
       - ./data/test/storage/legacy-contracts:/app/data/storage/legacy-contracts
       - ./data/test/storage/task-evidence:/app/data/storage/task-evidence
       - ./data/test/storage/customer-import:/app/data/storage/customer-import
-    depends_on:
-      seed:
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clamav:
+        condition: service_started
+      migrate:
         condition: service_completed_successfully
     ports: !override
       - "127.0.0.1:${API_PORT:-3002}:3001"
@@ -40,8 +46,14 @@ services:
     volumes:
       - ./data/test/storage/task-evidence:/app/data/storage/task-evidence
       - ./data/test/storage/customer-import:/app/data/storage/customer-import
-    depends_on:
-      seed:
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      clamav:
+        condition: service_started
+      migrate:
         condition: service_completed_successfully
   web:
     build:

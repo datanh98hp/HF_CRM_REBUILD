@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/select';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ChevronLeft, ChevronRight, Download, History, Trash2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Download, FileText, History, Trash2, Upload, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { AccordionItem } from '@/components/ui/accordion';
 import { Toast } from '@/components/ui/toast';
@@ -182,6 +182,7 @@ type Props = {
   canReviewDuplicates: boolean;
   canReadUsers: boolean;
   canReadBranches: boolean;
+  canViewCustomerBranch: boolean;
   canManageRequests: boolean;
   canManageContracts: boolean;
   canReviewContracts: boolean;
@@ -216,6 +217,8 @@ const matchReasonLabels: Record<string, string> = {
   NAME: 'Tương đồng họ tên',
   NAME_AND_DATE_OF_BIRTH: 'Trùng họ tên và ngày sinh',
 };
+const contractDocumentAccept = '.docx,.pdf,.png,.jpg,.jpeg';
+const contractDocumentMaxBytes = 25 * 1024 * 1024;
 
 function label(value: string) {
   return statusLabels[value] ?? loanContractStatusLabel(value);
@@ -508,6 +511,7 @@ export function CustomerWorkspace({
   canReviewDuplicates,
   canReadUsers,
   canReadBranches,
+  canViewCustomerBranch,
   canManageRequests,
   canManageContracts,
   canReviewContracts,
@@ -581,6 +585,7 @@ export function CustomerWorkspace({
   const [contractProductId, setContractProductId] = useState('');
   const [contractLoanRequestId, setContractLoanRequestId] = useState('');
   const [contractLoanAmount, setContractLoanAmount] = useState('');
+  const [contractDocument, setContractDocument] = useState<File | null>(null);
   const [formulaVariables, setFormulaVariables] = useState<FormulaInputDefinition[]>([]);
   const [formulaInputs, setFormulaInputs] = useState<Record<string, string>>({});
   const [formulaInputsLoading, setFormulaInputsLoading] = useState(false);
@@ -619,6 +624,15 @@ export function CustomerWorkspace({
   const requestTermError = loanTermError(requestTermMonths, selectedRequestProduct);
   const contractAmountError = loanAmountError(contractLoanAmount, contractProduct);
   const contractTermError = loanTermError(termMonths, contractProduct);
+  const contractDocumentError = contractDocument
+    ? contractDocument.size === 0
+      ? 'Tệp đang trống. Hãy chọn một tệp khác.'
+      : contractDocument.size > contractDocumentMaxBytes
+        ? 'Tệp vượt quá giới hạn 25 MB.'
+        : !/\.(docx|pdf|png|jpe?g)$/i.test(contractDocument.name)
+          ? 'Chỉ chấp nhận tệp DOCX, PDF, PNG hoặc JPG.'
+          : ''
+    : '';
   const formulaInputErrors = Object.fromEntries(formulaVariables.map((variable) => [
     variable.key,
     formulaInputError(formulaInputs[variable.key] ?? '', variable),
@@ -1354,6 +1368,10 @@ export function CustomerWorkspace({
     event.preventDefault();
     if (!selected) return;
     if (contractAmountError || contractTermError || (contractProduct && hasFormulaInputErrors)) return;
+    if (contractDocumentError) {
+      setError(contractDocumentError);
+      return;
+    }
     setError('');
     setNotice('');
     setSaving(true);
@@ -1388,10 +1406,25 @@ export function CustomerWorkspace({
       setContractProductId('');
       setContractLoanRequestId('');
       setContractLoanAmount('');
+      setContractDocument(null);
       setFormulaVariables([]);
       setFormulaInputs({});
       setLoanCalculation(null);
-      setNotice('Đã tạo hợp đồng chờ duyệt.');
+      if (contractDocument) {
+        const formData = new FormData();
+        formData.append('file', contractDocument);
+        try {
+          await request<ContractDocument>(`/loan-contracts/${created.id}/documents`, {
+            method: 'POST',
+            body: formData,
+          }, accessToken);
+          setNotice('Đã tạo hợp đồng chờ duyệt và đính kèm tài liệu.');
+        } catch (uploadError) {
+          setError(`Hợp đồng đã được tạo, nhưng không thể tải tài liệu lên: ${errorMessage(uploadError, 'Vui lòng mở chi tiết hợp đồng để thử tải lại.')}`);
+        }
+      } else {
+        setNotice('Đã tạo hợp đồng chờ duyệt.');
+      }
     } catch (err) {
       setError(errorMessage(err, 'Không thể tạo hợp đồng.'));
     } finally {
@@ -1449,7 +1482,7 @@ export function CustomerWorkspace({
       </Dialog>
 
       <section
-        className={`mb-4 grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2 ${canReadBranches ? (canManageCustomers ? 'xl:grid-cols-5' : 'xl:grid-cols-4') : (canManageCustomers ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}`}
+        className={`mb-4 grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2 ${canReadBranches && canViewCustomerBranch ? (canManageCustomers ? 'xl:grid-cols-5' : 'xl:grid-cols-4') : (canManageCustomers ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}`}
         aria-label="Tìm kiếm và lọc khách hàng"
       >
         <div className="relative grid min-w-0 content-start gap-1 sm:col-span-2 xl:col-span-2">
@@ -1480,7 +1513,7 @@ export function CustomerWorkspace({
             </SelectContent>
           </Select>
         </div>
-        {canReadBranches && (
+        {canReadBranches && canViewCustomerBranch && (
           <div className="grid min-w-0 gap-1">
             <span id="customer-branch-filter-label" className="text-sm font-medium text-slate-800">Chi nhánh</span>
             <Select value={branchFilter} itemToStringLabel={(value) => value === 'ALL'
@@ -1637,7 +1670,7 @@ export function CustomerWorkspace({
                         {canAssignCustomers && <th className="w-12 px-4 py-3">
                           <input type="checkbox" aria-label="Chọn tất cả khách hàng trên trang này" checked={paginatedCustomers.length > 0 && paginatedCustomers.every((customer) => bulkSelectedCustomers.has(customer.id))} onChange={(event) => toggleCurrentPageSelection(event.target.checked)} className="size-4 accent-teal-700" />
                         </th>}
-                        <th className="px-4 py-3">Khách hàng</th><th className="px-4 py-3">Liên hệ</th><th className="px-4 py-3">Chi nhánh</th><th className="px-4 py-3">Trạng thái</th><th className="px-4 py-3">Số hợp đồng</th>
+                        <th className="px-4 py-3">Khách hàng</th><th className="px-4 py-3">Liên hệ</th>{canViewCustomerBranch && <th className="px-4 py-3">Chi nhánh</th>}<th className="px-4 py-3">Trạng thái</th><th className="px-4 py-3">Số hợp đồng</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -1667,7 +1700,7 @@ export function CustomerWorkspace({
                             <p className="mt-0.5 text-xs text-slate-500">{customer.email ?? 'Chưa có email'}</p>
                           </td>
                           <td className="px-4 py-3 tabular-nums text-slate-700">{customer.phone}</td>
-                          <td className="px-4 py-3 text-slate-700">{customer.branchName ?? branches.find((branch) => branch.id === customer.branchId)?.name ?? '—'}</td>
+                          {canViewCustomerBranch && <td className="px-4 py-3 text-slate-700">{customer.branchName ?? branches.find((branch) => branch.id === customer.branchId)?.name ?? '—'}</td>}
                           <td className="px-4 py-3">
                             <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(customer.status, customerStatusDefinitions)}`}>
                               {customerStatusName(customer.status, customerStatusDefinitions)}
@@ -2172,7 +2205,10 @@ export function CustomerWorkspace({
                   <section className="border-t border-slate-200 pt-4" aria-labelledby="contracts-heading">
                     <div className="flex items-center justify-between gap-3">
                       <h3 id="contracts-heading" className="font-semibold text-slate-950">Hợp đồng</h3>
-                      {canManageContracts && <button type="button" onClick={() => setShowContractForm((value) => !value)} className="text-sm font-semibold text-teal-700 hover:underline">{showContractForm ? 'Đóng biểu mẫu' : 'Tạo hợp đồng'}</button>}
+                      {canManageContracts && <button type="button" onClick={() => {
+                        if (showContractForm) setContractDocument(null);
+                        setShowContractForm(!showContractForm);
+                      }} className="text-sm font-semibold text-teal-700 hover:underline">{showContractForm ? 'Đóng biểu mẫu' : 'Tạo hợp đồng'}</button>}
                     </div>
                     {showContractForm && <form onSubmit={createContract} className="mt-3 grid gap-2 rounded-lg border border-slate-200 p-3">
                       {requests.length > 0 && <label className="grid gap-1 text-xs font-medium text-slate-700">Tạo từ yêu cầu vay
@@ -2239,7 +2275,44 @@ export function CustomerWorkspace({
                         <label className="sr-only" htmlFor="term-months">Kỳ hạn tháng</label>
                         <input id="term-months" value={termMonths} onChange={(event) => { setTermMonths(event.target.value); setLoanCalculation(null); }} type="number" min="1" max="1200" placeholder="Kỳ hạn (tháng)" className={inputClass} />
                       </>}
-                      <button disabled={saving || Boolean(contractProduct && (formulaInputsLoading || formulaInputsError || !currentLoanCalculation))} className={secondaryButtonClass}>Tạo hợp đồng chờ duyệt</button>
+                      <div className="grid gap-1">
+                        <span className="text-xs font-medium text-slate-700">Tài liệu liên quan <span className="font-normal text-slate-500">(không bắt buộc)</span></span>
+                        <label className="flex cursor-pointer flex-col items-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-center transition-colors hover:bg-slate-100">
+                          <input
+                            type="file"
+                            accept={contractDocumentAccept}
+                            disabled={saving}
+                            className="sr-only"
+                            aria-label="Chọn tài liệu liên quan đến hợp đồng"
+                            onChange={(event) => {
+                              const file = event.currentTarget.files?.[0] ?? null;
+                              setError('');
+                              setContractDocument(file);
+                              event.currentTarget.value = '';
+                            }}
+                          />
+                          <Upload aria-hidden="true" className="size-5 text-slate-500" />
+                          <span className="mt-1 text-sm font-medium text-slate-800">{contractDocument ? 'Chọn tệp khác' : 'Chọn tài liệu đính kèm'}</span>
+                          <span className="mt-1 text-xs text-slate-500">DOCX, PDF, PNG hoặc JPG · tối đa 25 MB</span>
+                        </label>
+                        {contractDocument && <div className="flex min-w-0 items-center gap-2 border-b border-slate-200 py-2">
+                          <FileText aria-hidden="true" className="size-5 shrink-0 text-slate-500" />
+                          <span className="min-w-0 flex-1 truncate text-sm font-medium text-slate-800" title={contractDocument.name.length > 40 ? contractDocument.name : undefined}>{contractDocument.name}</span>
+                          <span className="shrink-0 text-xs text-slate-500">{formatContractFileSize(contractDocument.size)}</span>
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() => {
+                              setError('');
+                              setContractDocument(null);
+                            }}
+                            aria-label={`Bỏ tệp ${contractDocument.name}`}
+                            className="inline-flex size-8 shrink-0 items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-900"
+                          ><X aria-hidden="true" className="size-4" /></button>
+                        </div>}
+                        {contractDocumentError && <p role="alert" className="text-xs text-red-600">{contractDocumentError}</p>}
+                      </div>
+                      <button disabled={saving || Boolean(contractDocumentError) || Boolean(contractProduct && (formulaInputsLoading || formulaInputsError || !currentLoanCalculation))} className={secondaryButtonClass}>Tạo hợp đồng chờ duyệt</button>
                     </form>}
                     {contracts.length
                       ? <ul className="mt-2 space-y-2">

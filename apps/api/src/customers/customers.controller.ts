@@ -303,7 +303,7 @@ export class CustomersController {
 
   @RequirePermission('loan-contracts.manage')
   @Post('loan-contracts/:contractId/documents')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024 } }))
+  @UseInterceptors(FileInterceptor('file', { defParamCharset: 'utf8', limits: { fileSize: 25 * 1024 * 1024 } }))
   uploadContractDocument(
     @CurrentActor() actor: ActorContext,
     @Param('contractId', ParseUUIDPipe) contractId: string,
@@ -315,7 +315,7 @@ export class CustomersController {
 
   @RequirePermission('loan-contracts.manage')
   @Put('loan-contracts/:contractId/documents/:documentId')
-  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: 25 * 1024 * 1024 } }))
+  @UseInterceptors(FileInterceptor('file', { defParamCharset: 'utf8', limits: { fileSize: 25 * 1024 * 1024 } }))
   replaceContractDocument(
     @CurrentActor() actor: ActorContext,
     @Param('contractId', ParseUUIDPipe) contractId: string,

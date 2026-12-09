@@ -71,6 +71,34 @@ function requestId(request?: ActorRequest): string | null {
   return Array.isArray(value) ? value[0] ?? null : value ?? null;
 }
 
+const WINDOWS_1252_HIGH_CHARACTERS = [
+  '\u20ac', '\u0081', '\u201a', '\u0192', '\u201e', '\u2026', '\u2020', '\u2021',
+  '\u02c6', '\u2030', '\u0160', '\u2039', '\u0152', '\u008d', '\u017d', '\u008f',
+  '\u0090', '\u2018', '\u2019', '\u201c', '\u201d', '\u2022', '\u2013', '\u2014',
+  '\u02dc', '\u2122', '\u0161', '\u203a', '\u0153', '\u009d', '\u017e', '\u0178',
+];
+
+function decodeLegacyMultipartFileName(fileName: string): string {
+  if (!/(?:Ã|Â|áº|á»|â€)/u.test(fileName)) return fileName;
+
+  const bytes: number[] = [];
+  for (const character of fileName) {
+    const codePoint = character.codePointAt(0);
+    if (codePoint === undefined) return fileName;
+    if (codePoint <= 0xff) {
+      bytes.push(codePoint);
+      continue;
+    }
+
+    const highCharacterIndex = WINDOWS_1252_HIGH_CHARACTERS.indexOf(character);
+    if (highCharacterIndex < 0) return fileName;
+    bytes.push(highCharacterIndex + 0x80);
+  }
+
+  const decoded = Buffer.from(bytes).toString('utf8');
+  return decoded.includes('\uFFFD') ? fileName : decoded;
+}
+
 function serializeDuplicateMatchReasons(value: Prisma.JsonValue): string[] {
   if (Array.isArray(value)) {
     return [...new Set(value.filter((reason): reason is string => typeof reason === 'string'))];
@@ -700,6 +728,7 @@ export class CustomersService {
 
   async listLoanProducts(actor: ActorContext, query: LoanProductListQueryDto) {
     this.assertStaff(actor);
+    const canManageProducts = await this.access.hasPermission(actor.id, 'loan-products.manage');
     if (query.branchId) {
       await this.access.assertPermission(actor.id, 'loan-products.read', undefined, query.branchId);
     }
@@ -707,7 +736,9 @@ export class CustomersService {
       where: {
         deletedAt: null,
         ...(query.branchId ? { OR: [{ branchId: query.branchId }, { branchId: null }] } : {}),
-        ...(query.status ? { status: query.status } : {}),
+        ...(!canManageProducts
+          ? { status: LoanProductStatus.ACTIVE }
+          : query.status ? { status: query.status } : {}),
       },
       include: { branch: { select: { id: true, code: true, name: true } } },
       orderBy: [{ name: 'asc' }, { code: 'asc' }],
@@ -1198,7 +1229,7 @@ export class CustomersService {
     });
     return documents.map((document) => ({
       id: document.id,
-      fileName: document.fileName,
+      fileName: decodeLegacyMultipartFileName(document.fileName),
       mimeType: document.mimeType,
       sizeBytes: document.sizeBytes,
       createdAt: document.createdAt,
@@ -1365,7 +1396,7 @@ export class CustomersService {
     });
     if (!document) throw new NotFoundException({ code: 'LOAN_CONTRACT_DOCUMENT_NOT_FOUND' });
     const stream = await this.documentStorage.read(document.storageKey);
-    return { stream, fileName: document.fileName, mimeType: document.mimeType };
+    return { stream, fileName: decodeLegacyMultipartFileName(document.fileName), mimeType: document.mimeType };
   }
 
   async getContractHistory(actor: ActorContext, contractId: string) {

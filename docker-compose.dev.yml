@@ -9,24 +9,18 @@ services:
     environment:
       NODE_ENV: development
   seed:
-    profiles: !override []
+    profiles: !override ["ops"]
     environment:
       NODE_ENV: development
   api:
     environment:
       NODE_ENV: development
-    depends_on:
-      seed:
-        condition: service_completed_successfully
     ports: !override
       - "127.0.0.1:${API_PORT:-3001}:3001"
       - "${LAN_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-3001}:3001"
   worker:
     environment:
       NODE_ENV: development
-    depends_on:
-      seed:
-        condition: service_completed_successfully
   web:
     build:
       args:

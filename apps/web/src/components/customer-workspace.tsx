@@ -15,6 +15,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { AccordionItem } from '@/components/ui/accordion';
 import { Toast } from '@/components/ui/toast';
 import { Button } from '@/components/ui/button';
+import { ExpandableText } from '@/components/expandable-text';
 import {
   Dialog,
   DialogContent,
@@ -22,6 +23,7 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DialogTrigger,
 } from '@/components/ui/dialog';
 import { downloadFile } from '@/lib/crm-api';
 import { customerStatusColorClass } from '@/lib/customer-status-styles';
@@ -299,54 +301,6 @@ function dateTime(value: string) {
     minute: '2-digit',
     timeZone: 'Asia/Ho_Chi_Minh',
   }).format(new Date(value));
-}
-
-function ExpandableRequestText({ id, text, className }: { id: string; text: string; className?: string }) {
-  const textRef = useRef<HTMLParagraphElement>(null);
-  const [expanded, setExpanded] = useState(false);
-  const [canExpand, setCanExpand] = useState(false);
-
-  useEffect(() => {
-    setExpanded(false);
-  }, [text]);
-
-  useEffect(() => {
-    const element = textRef.current;
-    if (!element) return;
-
-    const updateOverflow = () => {
-      if (!expanded) setCanExpand(element.scrollHeight > element.clientHeight + 1);
-    };
-    updateOverflow();
-    const observer = new ResizeObserver(updateOverflow);
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, [expanded, text]);
-
-  return (
-    <div className="min-w-0">
-      <p
-        ref={textRef}
-        id={id}
-        className={`break-words text-pretty whitespace-pre-wrap ${className ?? ''} ${expanded ? '' : 'line-clamp-2'}`}
-      >
-        {text}
-      </p>
-      {canExpand && (
-        <Button
-          type="button"
-          variant="link"
-          size="xs"
-          className="mt-1 h-auto p-0"
-          aria-controls={id}
-          aria-expanded={expanded}
-          onClick={() => setExpanded((current) => !current)}
-        >
-          {expanded ? 'Thu gọn' : 'Mở rộng'}
-        </Button>
-      )}
-    </div>
-  );
 }
 
 function mergeConsecutiveStatusNotes(entries: CustomerStatusHistoryItem[]) {
@@ -641,6 +595,8 @@ export function CustomerWorkspace({
   const [requestProductId, setRequestProductId] = useState('');
   const [requestAmount, setRequestAmount] = useState('');
   const [requestTermMonths, setRequestTermMonths] = useState('');
+  const [showRequestForm, setShowRequestForm] = useState(false);
+  const [requestFormError, setRequestFormError] = useState('');
   const [showContractForm, setShowContractForm] = useState(false);
   const [contractNumber, setContractNumber] = useState('');
   const [packageName, setPackageName] = useState('');
@@ -1345,7 +1301,7 @@ export function CustomerWorkspace({
     event.preventDefault();
     if (!selected) return;
     if (requestAmountError || requestTermError) return;
-    setError('');
+    setRequestFormError('');
     setNotice('');
     setSaving(true);
     try {
@@ -1353,7 +1309,8 @@ export function CustomerWorkspace({
         method: 'POST',
         body: JSON.stringify({
           customerId: selected.id,
-          ...(requestProductId ? { productId: requestProductId } : { topic: topic.trim() }),
+          ...(requestProductId ? { productId: requestProductId } : {}),
+          ...(topic.trim() ? { topic: topic.trim() } : {}),
           ...(requestAmount ? { requestedAmount: requestAmount } : {}),
           ...(requestTermMonths ? { requestedTermMonths: Number(requestTermMonths) } : {}),
           notes: notes.trim() || undefined,
@@ -1365,9 +1322,10 @@ export function CustomerWorkspace({
       setRequestProductId('');
       setRequestAmount('');
       setRequestTermMonths('');
+      setShowRequestForm(false);
       setNotice('Đã ghi nhận yêu cầu vay; yêu cầu này không đồng nghĩa với phê duyệt khoản vay.');
     } catch (err) {
-      setError(errorMessage(err, 'Không thể tạo yêu cầu vay.'));
+      setRequestFormError(errorMessage(err, 'Không thể tạo yêu cầu vay.'));
     } finally {
       setSaving(false);
     }
@@ -1852,36 +1810,25 @@ export function CustomerWorkspace({
         >
           {selected
             ? <>
-              <div className="relative grid min-w-0 gap-3 border-b border-slate-200 pb-4">
-                <div className="min-w-0 pr-12 xl:pr-0">
+              <div className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-start gap-3 border-b border-slate-200 pb-4">
+                <div className="min-w-0">
                   <p className="text-xs font-semibold tracking-[0.12em] text-teal-700">HỒ SƠ KHÁCH HÀNG</p>
                   <h2 id="customer-detail-heading" className="mt-1 break-words text-xl font-semibold text-slate-950">{selected.fullName}</h2>
                   <p className="mt-1 grid min-w-0 gap-0.5 text-sm text-slate-600">
                     <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]">{selected.phone}</span>
                     <span className="min-w-0 [overflow-wrap:anywhere]">{selected.email ?? 'Chưa có email'}</span>
                   </p>
-                  <div className="mt-3 rounded-lg border border-slate-200 p-3" aria-labelledby="customer-phone-qr-heading">
-                    <h3 id="customer-phone-qr-heading" className="text-sm font-semibold text-slate-900">Mã QR gọi điện</h3>
-                    {selectedPhoneTelUri ? (
-                      <div className="mt-3 grid justify-items-center gap-3">
-                        <QRCodeSVG
-                          value={selectedPhoneTelUri}
-                          size={154}
-                          level="M"
-                          marginSize={4}
-                          title={`Mã QR gọi đến ${selected.phone}`}
-                        />
-                        <p className="max-w-[35ch] text-center text-sm text-slate-600">
-                          Quét mã bằng camera để mở ứng dụng gọi điện, sau đó xác nhận cuộc gọi.
-                        </p>
-                      </div>
-                    ) : (
-                      <p className="mt-2 text-sm text-red-700" role="alert">
-                        Không thể tạo mã QR vì số điện thoại không đúng định dạng.
-                      </p>
-                    )}
-                  </div>
                 </div>
+                {selectedPhoneTelUri && (
+                  <QRCodeSVG
+                    value={selectedPhoneTelUri}
+                    size={96}
+                    level="M"
+                    marginSize={4}
+                    title={`Mã QR gọi đến ${selected.phone}`}
+                    className="mr-10 mt-1 size-20 xl:mr-0 xl:size-24"
+                  />
+                )}
                 <button
                   ref={mobileDetailCloseRef}
                   type="button"
@@ -1891,7 +1838,13 @@ export function CustomerWorkspace({
                 >
                   <X aria-hidden="true" className="size-4" />
                 </button>
-                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                {selectedPhoneTelUri && (
+                  <p className="col-span-2 text-xs text-slate-600">
+                    Quét mã bằng camera để mở ứng dụng gọi điện, sau đó xác nhận cuộc gọi.
+                  </p>
+                )}
+                {!selectedPhoneTelUri && <p className="col-span-2 text-sm text-red-700" role="alert">Không thể tạo mã QR vì số điện thoại không đúng định dạng.</p>}
+                <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2">
                   <span className={`inline-flex max-w-full rounded-full border px-2.5 py-1 text-xs font-semibold [overflow-wrap:anywhere] ${customerStatusBadgeClass(selected.status, customerStatusDefinitions)}`}>
                     {customerStatusName(selected.status, customerStatusDefinitions)}
                   </span>
@@ -2227,67 +2180,89 @@ export function CustomerWorkspace({
                   )}
 
                   <div className="border-t border-slate-200 pt-4">
-                    <AccordionItem title={`Yêu cầu vay (${requests.length})`} headingLevel={4}>
-                    {requests.length
-                      ? <ul className="mt-2 space-y-2">
-                        {requests.map((item) => <li className="rounded-lg bg-slate-50 p-3 text-sm" key={item.id}>
-                          <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <ExpandableRequestText id={`loan-request-topic-${item.id}`} text={item.topic} className="font-medium text-slate-900" />
-                              <ExpandableRequestText id={`loan-request-notes-${item.id}`} text={item.notes ?? 'Không có ghi chú'} className="mt-1 text-slate-600" />
+                    <Dialog
+                      open={canManageRequests && showRequestForm}
+                      onOpenChange={(open) => {
+                        setShowRequestForm(open);
+                        if (open) setRequestFormError('');
+                      }}
+                      disablePointerDismissal
+                    >
+                      <AccordionItem
+                        title={`Yêu cầu vay (${requests.length})`}
+                        headingLevel={4}
+                        headerAction={canManageRequests
+                          ? <DialogTrigger render={<Button type="button" variant="outline">Tạo yêu cầu</Button>} />
+                          : undefined}
+                      >
+                        {requests.length
+                          ? <ul className="mt-2 space-y-2">
+                            {requests.map((item) => <li className="rounded-lg bg-slate-50 p-3 text-sm" key={item.id}>
+                              <div className="min-w-0">
+                                <ExpandableText id={`loan-request-topic-${item.id}`} text={item.topic} className="font-medium text-slate-900" />
+                                <ExpandableText id={`loan-request-notes-${item.id}`} text={item.notes ?? 'Không có ghi chú'} className="mt-1 text-slate-600" />
+                              </div>
+                              {(item.requestedAmount || item.requestedTermMonths) && <p className="mt-2 tabular-nums text-slate-600">{item.requestedAmount ? `${formatMoney(item.requestedAmount)} ₫` : 'Chưa có số tiền'}{item.requestedTermMonths ? ` · ${item.requestedTermMonths} tháng` : ''}</p>}
+                              <p className="mt-2 text-xs text-slate-500">{item.source === 'CUSTOMER' ? 'Khách hàng gửi' : 'Nhân viên ghi nhận'} · {date(item.createdAt)}</p>
+                              <div className="mt-2 flex justify-end">
+                                {canManageRequests
+                                  ? <>
+                                    <label className="sr-only" htmlFor={`request-status-${item.id}`}>Trạng thái yêu cầu {item.topic}</label>
+                                    <select id={`request-status-${item.id}`} value={item.status} disabled={saving} onChange={(event) => void updateRequestStatus(item.id, event.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700">
+                                      {['OPEN', 'CLOSED', 'CANCELLED'].map((status) => <option value={status} key={status}>{label(status)}</option>)}
+                                    </select>
+                                  </>
+                                  : <span className="h-fit rounded-full bg-white px-2 py-1 text-xs text-slate-700">{label(item.status)}</span>}
+                              </div>
+                            </li>)}
+                          </ul>
+                          : <p className="mt-2 text-sm text-slate-600">Chưa có yêu cầu vay.</p>}
+                      </AccordionItem>
+                      {canManageRequests && (
+                        <DialogContent className="max-h-[85dvh] sm:max-w-lg" closeLabel="Đóng">
+                          <DialogHeader>
+                            <DialogTitle>Tạo yêu cầu vay</DialogTitle>
+                          </DialogHeader>
+                          <form onSubmit={createRequest} className="grid gap-3">
+                            {canReadLoanProducts && <label className="grid gap-1 text-xs font-medium text-slate-700">Sản phẩm gói vay
+                              <Select value={requestProductId || 'NO_PRODUCT'} onValueChange={(value) => {
+                                if (typeof value !== 'string') return;
+                                setRequestProductId(value === 'NO_PRODUCT' ? '' : value);
+                                setRequestAmount('');
+                                setRequestTermMonths('');
+                              }}>
+                                <SelectTrigger aria-label="Chọn sản phẩm vay" className="w-full bg-white"><SelectValue placeholder="Không chọn sản phẩm">{selectedRequestProduct?.name ?? 'Không chọn sản phẩm'}</SelectValue></SelectTrigger>
+                                <SelectContent align="start">
+                                  <SelectItem value="NO_PRODUCT">Không chọn sản phẩm</SelectItem>
+                                  {activeLoanProducts.map((product) => <SelectItem key={product.id} value={product.id} label={product.name}>{product.name} · {product.code}</SelectItem>)}
+                                </SelectContent>
+                              </Select>
+                            </label>}
+                            <label className="grid gap-1 text-xs font-medium text-slate-700">Số tiền mong muốn (₫)
+                              <input value={requestAmount} onChange={(event) => setRequestAmount(event.target.value)} type="number" min={selectedRequestProduct?.minAmount ?? '0'} max={selectedRequestProduct?.maxAmount ?? undefined} step="0.01" required={Boolean(selectedRequestProduct)} aria-invalid={Boolean(requestAmountError)} aria-describedby="request-amount-bounds request-amount-error" className={inputClass} />
+                              <span id="request-amount-bounds" className="font-normal">{selectedRequestProduct ? formatLoanAmountBounds(selectedRequestProduct.minAmount, selectedRequestProduct.maxAmount) : 'Không bắt buộc nếu chưa chọn sản phẩm vay.'}</span>
+                              <span id="request-amount-error" role="alert" className="min-h-4 font-normal text-xs text-red-600">{requestAmountError}</span>
+                            </label>
+                            <label className="grid gap-1 text-xs font-medium text-slate-700">Kỳ hạn mong muốn (tháng)
+                              <input value={requestTermMonths} onChange={(event) => setRequestTermMonths(event.target.value)} type="number" min={selectedRequestProduct?.minTermMonths ?? 1} max={selectedRequestProduct?.maxTermMonths ?? 180} step="1" required={Boolean(selectedRequestProduct)} aria-invalid={Boolean(requestTermError)} aria-describedby="request-term-bounds request-term-error" className={inputClass} />
+                              <span id="request-term-bounds" className="font-normal">{selectedRequestProduct ? `${selectedRequestProduct.minTermMonths}–${selectedRequestProduct.maxTermMonths} tháng` : '1–180 tháng; không bắt buộc nếu chưa chọn sản phẩm.'}</span>
+                              <span id="request-term-error" role="alert" className="min-h-4 font-normal text-xs text-red-600">{requestTermError}</span>
+                            </label>
+                            <label className="grid gap-1 text-xs font-medium text-slate-700">Nội dung yêu cầu vay
+                              <textarea id="loan-topic" value={topic} onChange={(event) => setTopic(event.target.value)} required={!requestProductId} minLength={2} maxLength={200} rows={3} placeholder="Mô tả nhu cầu vay" className={`${inputClass} min-h-20`} />
+                            </label>
+                            <label className="grid gap-1 text-xs font-medium text-slate-700">Ghi chú (không bắt buộc)
+                              <textarea id="loan-notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={4000} placeholder="Nhập ghi chú nếu có" className={`${inputClass} min-h-20`} />
+                            </label>
+                            {requestFormError && <p role="alert" className="text-sm text-red-700">{requestFormError}</p>}
+                            <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
+                              <Button type="button" variant="outline" onClick={() => setShowRequestForm(false)}>Hủy</Button>
+                              <Button type="submit" disabled={saving} variant="default">{saving ? 'Đang ghi nhận…' : 'Ghi nhận yêu cầu'}</Button>
                             </div>
-                            {canManageRequests
-                              ? <label className="sr-only" htmlFor={`request-status-${item.id}`}>Trạng thái yêu cầu {item.topic}</label>
-                              : null}
-                            {canManageRequests
-                              ? <select id={`request-status-${item.id}`} value={item.status} disabled={saving} onChange={(event) => void updateRequestStatus(item.id, event.target.value)} className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs text-slate-700">
-                                {['OPEN', 'CLOSED', 'CANCELLED'].map((status) => <option value={status} key={status}>{label(status)}</option>)}
-                              </select>
-                              : <span className="h-fit rounded-full bg-white px-2 py-1 text-xs text-slate-700">{label(item.status)}</span>}
-                          </div>
-                          {(item.requestedAmount || item.requestedTermMonths) && <p className="mt-2 tabular-nums text-slate-600">{item.requestedAmount ? `${formatMoney(item.requestedAmount)} ₫` : 'Chưa có số tiền'}{item.requestedTermMonths ? ` · ${item.requestedTermMonths} tháng` : ''}</p>}
-                          <p className="mt-2 text-xs text-slate-500">{item.source === 'CUSTOMER' ? 'Khách hàng gửi' : 'Nhân viên ghi nhận'} · {date(item.createdAt)}</p>
-                        </li>)}
-                      </ul>
-                      : <p className="mt-2 text-sm text-slate-600">Chưa có yêu cầu vay.</p>}
-                    {canManageRequests && <form onSubmit={createRequest} className="mt-3 grid gap-2">
-                      {canReadLoanProducts && <label className="grid gap-1 text-xs font-medium text-slate-700">Sản phẩm gói vay
-                        <Select value={requestProductId || 'NO_PRODUCT'} onValueChange={(value) => {
-                          if (typeof value !== 'string') return;
-                          setRequestProductId(value === 'NO_PRODUCT' ? '' : value);
-                          setRequestAmount('');
-                          setRequestTermMonths('');
-                        }}>
-                          <SelectTrigger aria-label="Chọn sản phẩm vay" className="w-full bg-white"><SelectValue placeholder="Không chọn sản phẩm">{selectedRequestProduct?.name ?? 'Không chọn sản phẩm'}</SelectValue></SelectTrigger>
-                          <SelectContent align="start">
-                            <SelectItem value="NO_PRODUCT">Không chọn sản phẩm</SelectItem>
-                            {activeLoanProducts.map((product) => <SelectItem key={product.id} value={product.id} label={product.name}>{product.name} · {product.code}</SelectItem>)}
-                          </SelectContent>
-                        </Select>
-                      </label>}
-                      <div className="grid gap-2">
-                        <label className="grid gap-1 text-xs font-medium text-slate-700">Số tiền mong muốn (₫)
-                          <input value={requestAmount} onChange={(event) => setRequestAmount(event.target.value)} type="number" min={selectedRequestProduct?.minAmount ?? '0'} max={selectedRequestProduct?.maxAmount ?? undefined} step="0.01" required={Boolean(selectedRequestProduct)} aria-invalid={Boolean(requestAmountError)} aria-describedby="request-amount-bounds request-amount-error" className={inputClass} />
-                          <span id="request-amount-bounds" className="font-normal">{selectedRequestProduct ? formatLoanAmountBounds(selectedRequestProduct.minAmount, selectedRequestProduct.maxAmount) : 'Không bắt buộc nếu chưa chọn sản phẩm vay.'}</span>
-                          <span id="request-amount-error" role="alert" className="min-h-4 font-normal text-xs text-red-600">{requestAmountError}</span>
-                        </label>
-                        <label className="grid gap-1 text-xs font-medium text-slate-700">Kỳ hạn mong muốn (tháng)
-                          <input value={requestTermMonths} onChange={(event) => setRequestTermMonths(event.target.value)} type="number" min={selectedRequestProduct?.minTermMonths ?? 1} max={selectedRequestProduct?.maxTermMonths ?? 180} step="1" required={Boolean(selectedRequestProduct)} aria-invalid={Boolean(requestTermError)} aria-describedby="request-term-bounds request-term-error" className={inputClass} />
-                          <span id="request-term-bounds" className="font-normal">{selectedRequestProduct ? `${selectedRequestProduct.minTermMonths}–${selectedRequestProduct.maxTermMonths} tháng` : '1–180 tháng; không bắt buộc nếu chưa chọn sản phẩm.'}</span>
-                          <span id="request-term-error" role="alert" className="min-h-4 font-normal text-xs text-red-600">{requestTermError}</span>
-                        </label>
-                      </div>
-                      {!selectedRequestProduct && <>
-                        <label className="grid gap-1 text-xs font-medium text-slate-700">Nội dung yêu cầu vay
-                          <textarea id="loan-topic" value={topic} onChange={(event) => setTopic(event.target.value)} required={!requestProductId} minLength={2} maxLength={200} rows={3} placeholder="Mô tả nhu cầu vay" className={`${inputClass} min-h-20`} />
-                        </label>
-                      </>}
-                      <label className="grid gap-1 text-xs font-medium text-slate-700">Ghi chú (không bắt buộc)
-                        <textarea id="loan-notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={4000} placeholder="Nhập ghi chú nếu có" className={`${inputClass} min-h-20`} />
-                      </label>
-                      <button disabled={saving} className={secondaryButtonClass}>Ghi nhận yêu cầu</button>
-                    </form>}
-                    </AccordionItem>
+                          </form>
+                        </DialogContent>
+                      )}
+                    </Dialog>
                   </div>
 
                   <section className="border-t border-slate-200 pt-4" aria-labelledby="contracts-heading">

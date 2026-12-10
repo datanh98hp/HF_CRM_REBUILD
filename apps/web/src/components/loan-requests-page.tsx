@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useCrmSession } from '@/components/crm-session';
 import { WorkspaceLayout } from '@/components/workspace-layout';
+import { ExpandableText } from '@/components/expandable-text';
 import { request } from '@/lib/crm-api';
 import { formatVndAmount } from '@/lib/currency';
 
@@ -294,7 +295,14 @@ function LoanRequestsWorkspace({
                   <div className="flex min-w-0 items-start justify-between gap-3">
                     <div className="min-w-0">
                       <h3 className="truncate text-sm font-semibold text-slate-900" title={item.customerName}>{item.customerName || 'Khách hàng'}</h3>
-                      <p className="mt-1 line-clamp-2 break-words text-xs leading-4 text-slate-600" title={productOrTopic}>{productOrTopic}</p>
+                      <p className="text-sm text-slate-600 italic font-semibold">Yêu cầu:</p>
+                      <ExpandableText id={`loan-request-topic-${item.id}`} text={productOrTopic} className="mt-1 text-xs leading-4 text-slate-600" />
+                      {item.notes && ( 
+                        <div className="mt-1">
+                          <p className="text-sm text-slate-600 italic font-semibold">Ghi chú: </p>
+                          <ExpandableText id={`loan-request-notes-${item.id}`} text={`${item.notes}`} className="mt-1 text-xs leading-4 text-slate-600" />
+                        </div>
+                        )}
                     </div>
                     <Badge className={statusBadgeClasses[item.status]}>{statusLabels[item.status]}</Badge>
                   </div>

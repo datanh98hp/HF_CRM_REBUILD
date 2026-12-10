@@ -393,7 +393,7 @@ model CustomerStatusHistory {
   customerId  String         @db.Uuid
   fromStatus  String         @db.VarChar(64)
   toStatus    String         @db.VarChar(64)
-  reason      String         @db.VarChar(1000)
+  reason      String         @db.Text
   changedById String?        @db.Uuid
   changedByCustomerId String? @db.Uuid
   createdAt   DateTime       @default(now()) @db.Timestamptz(3)

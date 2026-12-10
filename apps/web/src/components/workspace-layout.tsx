@@ -6,13 +6,14 @@ import { AppShell } from '@/components/app-shell';
 import { useCrmSession } from '@/components/crm-session';
 import type { PermissionScope } from '@/components/crm-session';
 
-type Section = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
+type Section = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
 const sectionPaths: Record<Exclude<Section, null>, string> = {
   customers: '/customers',
   'customer-import': '/customers/import',
   'customer-statuses': '/customers/statuses',
   products: '/loan-products',
   contracts: '/loan-contracts',
+  'loan-requests': '/loan-requests',
   users: '/staff',
   branches: '/branches',
   roles: '/roles',
@@ -86,6 +87,7 @@ export function WorkspaceLayout({
       canReadTasks={can('tasks.read')}
       canAccessProducts={can('loan-products.read')}
       canAccessContracts={can('loan-contracts.read')}
+      canReadLoanRequests={can('loan-requests.read')}
       canReadReports={can('reports.read')}
       busy={busy}
       onNavigate={(section) => {

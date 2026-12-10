@@ -653,15 +653,19 @@ function LoanProductsWorkspace({
                 className="absolute right-2 bottom-1 grid size-8 place-items-center rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-800"
               ><X aria-hidden="true" className="size-4" /></button>}
             </div>
-            <div className="grid min-w-0 content-start gap-1.5">
+            <div className="grid min-w-0 content-start gap-1.5 xl:col-span-2">
               <span id={`${productFilterId}-type-label`} className="text-sm font-medium text-slate-800">Loại sản phẩm</span>
               <Select value={loanTypeFilter} itemToStringLabel={(value) => value === 'ALL'
                 ? 'Tất cả loại'
                 : typeof value === 'string' ? value : ''} onValueChange={(value) => {
                 if (typeof value === 'string') { setLoanTypeFilter(value); setProductPage(1); }
               }}>
-                <SelectTrigger aria-labelledby={`${productFilterId}-type-label`} className="w-full bg-white data-[size=default]:h-11 md:data-[size=default]:h-10">
-                  <SelectValue placeholder="Tất cả loại" />
+                <SelectTrigger
+                  aria-labelledby={`${productFilterId}-type-label`}
+                  title={loanTypeFilter === 'ALL' ? 'Tất cả loại' : loanTypeFilter}
+                  className="w-full min-w-0 bg-white data-[size=default]:h-11 md:data-[size=default]:h-10 *:data-[slot=select-value]:line-clamp-none"
+                >
+                  <SelectValue className="min-w-0 overflow-x-auto whitespace-nowrap scrollbar-clean" placeholder="Tất cả loại" />
                 </SelectTrigger>
                 <SelectContent align="start">
                   <SelectItem value="ALL" label="Tất cả loại">Tất cả loại</SelectItem>
@@ -669,15 +673,19 @@ function LoanProductsWorkspace({
                 </SelectContent>
               </Select>
             </div>
-            <div className="grid min-w-0 content-start gap-1.5">
+            <div className="grid min-w-0 content-start gap-1.5 xl:col-span-2">
               <span id={`${productFilterId}-source-label`} className="text-sm font-medium text-slate-800">Nguồn</span>
               <Select value={sourceFilter} itemToStringLabel={(value) => value === 'ALL'
                 ? 'Tất cả nguồn'
                 : typeof value === 'string' ? value : ''} onValueChange={(value) => {
                 if (typeof value === 'string') { setSourceFilter(value); setProductPage(1); }
               }}>
-                <SelectTrigger aria-labelledby={`${productFilterId}-source-label`} className="w-full bg-white data-[size=default]:h-11 md:data-[size=default]:h-10">
-                  <SelectValue placeholder="Tất cả nguồn" />
+                <SelectTrigger
+                  aria-labelledby={`${productFilterId}-source-label`}
+                  title={sourceFilter === 'ALL' ? 'Tất cả nguồn' : sourceFilter}
+                  className="w-full min-w-0 bg-white data-[size=default]:h-11 md:data-[size=default]:h-10 *:data-[slot=select-value]:line-clamp-none"
+                >
+                  <SelectValue className="min-w-0 overflow-x-auto whitespace-nowrap scrollbar-clean" placeholder="Tất cả nguồn" />
                 </SelectTrigger>
                 <SelectContent align="start">
                   <SelectItem value="ALL" label="Tất cả nguồn">Tất cả nguồn</SelectItem>

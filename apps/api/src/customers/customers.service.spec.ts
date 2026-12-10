@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { ForbiddenException } from '@nestjs/common';
 import { TextDecoder } from 'node:util';
-import { AccessScope, LoanContractStatus, LoanProductStatus, Prisma } from '../generated/prisma/client.js';
+import { AccessScope, LoanContractStatus, LoanProductStatus, LoanRequestSource, LoanRequestStatus, Prisma } from '../generated/prisma/client.js';
 import { CustomersService } from './customers.service.js';
 
 describe('CustomersService contract approval', () => {
@@ -84,7 +84,11 @@ describe('CustomersService contract approval', () => {
         update: jest.fn(async ({ data }: any) => ({ ...customer, ...data })),
         updateMany: jest.fn(async () => ({ count: 1 })),
       },
-      customerStatusHistory: { create: jest.fn(async () => undefined) },
+      customerStatusHistory: {
+        findFirst: jest.fn(async () => null),
+        create: jest.fn(async () => undefined),
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
     };
     prisma = {
       customer: {
@@ -111,6 +115,10 @@ describe('CustomersService contract approval', () => {
       loanContract: {
         findUnique: jest.fn(async () => ({ ...contract, customer })),
         findMany: jest.fn(async () => []),
+      },
+      loanRequest: {
+        findMany: jest.fn(async () => []),
+        count: jest.fn(async () => 0),
       },
       loanContractStatusHistory: { findMany: jest.fn(async () => []) },
       loanContractChangeHistory: { findMany: jest.fn(async () => []) },
@@ -163,6 +171,127 @@ describe('CustomersService contract approval', () => {
       where: expect.objectContaining({ branchId: contract.branchId, deletedAt: null }),
       include: expect.objectContaining({ _count: { select: { contracts: true } } }),
     }));
+  });
+
+  it('searches and paginates loan requests for users with global read access', async () => {
+    const createdAt = new Date('2026-12-01T00:00:00.000Z');
+    const row = {
+      id: 'loan-request-id',
+      customerId: customer.id,
+      branchId: customer.branchId,
+      productId: 'loan-product-id',
+      requestedAmount: new Prisma.Decimal('1284500000'),
+      requestedTermMonths: 60,
+      source: 'ADVISING',
+      topic: 'Vay bổ sung vốn lưu động',
+      notes: null,
+      status: 'OPEN',
+      createdAt,
+      updatedAt: createdAt,
+      customer: {
+        ...customer,
+        fullName: 'Nguyễn Thị Phương Thảo',
+        phone: '0901234567',
+        assignments: [],
+      },
+      product: { name: 'Sản phẩm vốn lưu động' },
+    };
+    access.hasPermission.mockImplementation(async (_userId: string, permission: string, scope: AccessScope) => (
+      (permission === 'loan-requests.read' && scope === AccessScope.ALL)
+      || (permission === 'loan-requests.manage' && (!scope || scope === AccessScope.ALL))
+    ));
+    prisma.loanRequest.count.mockResolvedValue(8);
+    prisma.loanRequest.findMany.mockResolvedValue([row]);
+
+    await expect(service.listLoanRequests(actor, {
+      page: 2,
+      pageSize: 5,
+      search: '090 123 4567',
+      status: LoanRequestStatus.OPEN,
+      source: LoanRequestSource.ADVISING,
+    })).resolves.toEqual({
+      items: [{
+        id: row.id,
+        customerId: row.customerId,
+        branchId: row.branchId,
+        productId: row.productId,
+        requestedAmount: '1284500000.00',
+        requestedTermMonths: 60,
+        source: row.source,
+        topic: row.topic,
+        notes: null,
+        status: row.status,
+        createdAt,
+        updatedAt: createdAt,
+        customerName: 'Nguyễn Thị Phương Thảo',
+        customerPhone: '0901234567',
+        productName: 'Sản phẩm vốn lưu động',
+        canManageStatus: true,
+      }],
+      page: 2,
+      pageSize: 5,
+      total: 8,
+    });
+    expect(prisma.loanRequest.count).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        status: 'OPEN',
+        source: 'ADVISING',
+        OR: expect.arrayContaining([
+          { topic: { contains: '090 123 4567', mode: 'insensitive' } },
+          { customer: { is: { fullName: { contains: '090 123 4567', mode: 'insensitive' } } } },
+          { customer: { is: { phoneNormalized: { contains: '0901234567' } } } },
+        ]),
+      }),
+    }));
+    expect(prisma.loanRequest.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      skip: 5,
+      take: 5,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    }));
+  });
+
+  it('requires loan-request read permission before listing requests across customers', async () => {
+    access.assertPermission.mockRejectedValue(new ForbiddenException());
+
+    await expect(service.listLoanRequests(actor, {})).rejects.toBeInstanceOf(ForbiddenException);
+    expect(prisma.loanRequest.findMany).not.toHaveBeenCalled();
+  });
+
+  it('paginates only accessible loan requests and reports the visible total', async () => {
+    const rows = ['hidden', 'visible-1', 'visible-2'].map((ownerId, index) => ({
+      id: `request-${index}`,
+      customerId: `customer-${index}`,
+      branchId: customer.branchId,
+      productId: null,
+      requestedAmount: null,
+      requestedTermMonths: null,
+      source: 'CUSTOMER',
+      topic: `Request ${index}`,
+      notes: null,
+      status: 'OPEN',
+      createdAt: new Date(`2026-12-0${3 - index}T00:00:00.000Z`),
+      updatedAt: new Date(`2026-12-0${3 - index}T00:00:00.000Z`),
+      customer: {
+        ...customer,
+        id: `customer-${index}`,
+        createdById: ownerId,
+        fullName: `Customer ${index}`,
+        phone: '0901234567',
+        assignments: [],
+      },
+      product: null,
+    }));
+    access.hasResourceAccess.mockImplementation(async (_userId: string, _permission: string, _scope: AccessScope, resource: { ownerId?: string | null }) => resource.ownerId !== 'hidden');
+    prisma.loanRequest.findMany.mockResolvedValue(rows);
+
+    await expect(service.listLoanRequests(actor, { page: 2, pageSize: 1 })).resolves.toMatchObject({
+      items: [{ id: 'request-2', customerName: 'Customer 2' }],
+      page: 2,
+      pageSize: 1,
+      total: 2,
+    });
+    expect(prisma.loanRequest.count).not.toHaveBeenCalled();
+    expect(access.hasResourceAccess).toHaveBeenCalledTimes(3);
   });
 
   it('uses a database offset for direct page navigation with global read access', async () => {
@@ -341,6 +470,92 @@ describe('CustomersService contract approval', () => {
       action: 'customer.status.changed',
       reason: undefined,
     }));
+  });
+
+  it('records a note without changing the customer status', async () => {
+    const reason = 'Đã bổ sung ghi chú tư vấn';
+
+    await service.changeStatus(actor, customer.id, { status: customer.status, reason });
+
+    expect(tx.customer.update).not.toHaveBeenCalled();
+    expect(tx.customerStatusHistory.create).toHaveBeenCalledWith({
+      data: {
+        customerId: customer.id,
+        fromStatus: customer.status,
+        toStatus: customer.status,
+        reason,
+        changedById: actor.id,
+      },
+    });
+    expect(audit.write).toHaveBeenCalledWith(tx, expect.objectContaining({
+      actor,
+      action: 'customer.status.note_added',
+      targetType: 'customer',
+      targetId: customer.id,
+      branchId: customer.branchId,
+      reason,
+      beforeState: { status: customer.status },
+      afterState: { status: customer.status },
+    }));
+  });
+
+  it('appends a same-status note to the latest history entry and refreshes its timestamp', async () => {
+    const previousEntry = {
+      id: 'note-history-id',
+      fromStatus: 'NEW',
+      toStatus: customer.status,
+      reason: 'Ghi chú trước',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    };
+    tx.customerStatusHistory.findFirst.mockResolvedValue(previousEntry);
+
+    await service.changeStatus(actor, customer.id, {
+      status: customer.status,
+      reason: 'Ghi chú mới',
+    });
+
+    expect(tx.customerStatusHistory.updateMany).toHaveBeenCalledWith({
+      where: { id: previousEntry.id, reason: previousEntry.reason },
+      data: {
+        reason: 'Ghi chú trước\nGhi chú mới',
+        createdAt: expect.any(Date),
+        changedById: actor.id,
+        changedByCustomerId: null,
+      },
+    });
+    const updatedEntry = tx.customerStatusHistory.updateMany.mock.calls[0][0].data;
+    expect(updatedEntry.createdAt.getTime()).toBeGreaterThan(previousEntry.createdAt.getTime());
+    expect(tx.customerStatusHistory.create).not.toHaveBeenCalled();
+    expect(audit.write).toHaveBeenCalledWith(tx, expect.objectContaining({
+      action: 'customer.status.note_updated',
+      reason: 'Ghi chú mới',
+    }));
+  });
+
+  it('does not overwrite a note changed concurrently', async () => {
+    tx.customerStatusHistory.findFirst.mockResolvedValue({
+      id: 'note-history-id',
+      fromStatus: customer.status,
+      toStatus: customer.status,
+      reason: 'Ghi chú trước',
+      createdAt: new Date('2026-01-01T00:00:00.000Z'),
+    });
+    tx.customerStatusHistory.updateMany.mockResolvedValue({ count: 0 });
+
+    await expect(service.changeStatus(actor, customer.id, {
+      status: customer.status,
+      reason: 'Ghi chú mới',
+    })).rejects.toMatchObject({
+      response: { code: 'CUSTOMER_STATUS_NOTE_CONCURRENT_UPDATE' },
+    });
+    expect(audit.write).not.toHaveBeenCalled();
+  });
+
+  it('rejects an unchanged customer status when no note is provided', async () => {
+    await expect(service.changeStatus(actor, customer.id, { status: customer.status }))
+      .rejects.toMatchObject({ response: { code: 'CUSTOMER_STATUS_UNCHANGED' } });
+
+    expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 
   it('paginates customer status history without dropping older entries', async () => {

@@ -8,6 +8,7 @@ import {
   CheckSquare,
   ChevronDown,
   ChevronRight,
+  ClipboardList,
   FileCheck2,
   FileSpreadsheet,
   GitBranch,
@@ -28,7 +29,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { NotificationCenter } from '@/components/notification-center';
 
-type AccessSection = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
+type AccessSection = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
 type ShellProps = {
   children: ReactNode;
   activeSection: AccessSection;
@@ -46,6 +47,7 @@ type ShellProps = {
   canReadTasks: boolean;
   canAccessProducts: boolean;
   canAccessContracts: boolean;
+  canReadLoanRequests: boolean;
   canReadReports: boolean;
   busy: boolean;
   onNavigate: (section: AccessSection) => void;
@@ -83,6 +85,7 @@ export function AppShell({
   canReadTasks,
   canAccessProducts,
   canAccessContracts,
+  canReadLoanRequests,
   canReadReports,
   busy,
   onNavigate,
@@ -132,6 +135,7 @@ export function AppShell({
       items: [
         ...(canAccessProducts ? [{ key: 'products', label: 'Sản phẩm vay', icon: PackageSearch, section: 'products' as const }] : []),
         ...(canAccessContracts ? [{ key: 'contracts', label: 'Quản lý Hợp đồng', icon: FileCheck2, section: 'contracts' as const }] : []),
+        ...(canReadLoanRequests ? [{ key: 'loan-requests', label: 'Yêu cầu vay', icon: ClipboardList, section: 'loan-requests' as const }] : []),
       ],
     },
     {
@@ -182,6 +186,8 @@ export function AppShell({
       ? 'Quản lý trạng thái khách hàng'
     : activeSection === 'contracts'
       ? 'Quản lý Hợp đồng'
+    : activeSection === 'loan-requests'
+      ? 'Yêu cầu vay'
     : activeSection === 'users'
       ? 'Nhân viên'
       : activeSection === 'branches'

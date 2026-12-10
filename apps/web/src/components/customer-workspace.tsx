@@ -91,6 +91,7 @@ type LoanRequest = {
   source?: string;
   createdAt: string;
 };
+type LoanRequestPage = { items: LoanRequest[] };
 type Contract = {
   id: string;
   customerId: string;
@@ -298,6 +299,69 @@ function dateTime(value: string) {
     minute: '2-digit',
     timeZone: 'Asia/Ho_Chi_Minh',
   }).format(new Date(value));
+}
+
+function ExpandableRequestText({ id, text, className }: { id: string; text: string; className?: string }) {
+  const textRef = useRef<HTMLParagraphElement>(null);
+  const [expanded, setExpanded] = useState(false);
+  const [canExpand, setCanExpand] = useState(false);
+
+  useEffect(() => {
+    setExpanded(false);
+  }, [text]);
+
+  useEffect(() => {
+    const element = textRef.current;
+    if (!element) return;
+
+    const updateOverflow = () => {
+      if (!expanded) setCanExpand(element.scrollHeight > element.clientHeight + 1);
+    };
+    updateOverflow();
+    const observer = new ResizeObserver(updateOverflow);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [expanded, text]);
+
+  return (
+    <div className="min-w-0">
+      <p
+        ref={textRef}
+        id={id}
+        className={`break-words text-pretty whitespace-pre-wrap ${className ?? ''} ${expanded ? '' : 'line-clamp-2'}`}
+      >
+        {text}
+      </p>
+      {canExpand && (
+        <Button
+          type="button"
+          variant="link"
+          size="xs"
+          className="mt-1 h-auto p-0"
+          aria-controls={id}
+          aria-expanded={expanded}
+          onClick={() => setExpanded((current) => !current)}
+        >
+          {expanded ? 'Thu gọn' : 'Mở rộng'}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function mergeConsecutiveStatusNotes(entries: CustomerStatusHistoryItem[]) {
+  const merged: CustomerStatusHistoryItem[] = [];
+  for (const entry of [...entries].reverse()) {
+    const previous = merged.at(-1);
+    if (entry.fromStatus === entry.toStatus && previous?.toStatus === entry.toStatus) {
+      previous.reason = [previous.reason.trimEnd(), entry.reason].filter(Boolean).join('\n');
+      previous.changedAt = entry.changedAt;
+      previous.changedBy = entry.changedBy;
+    } else {
+      merged.push({ ...entry });
+    }
+  }
+  return merged.reverse();
 }
 
 function formatDateOfBirth(value: string | null) {
@@ -815,7 +879,7 @@ export function CustomerWorkspace({
     try {
       const [detail, loanRequests, loanContracts, customerAssignments, duplicateCandidates] = await Promise.all([
         request<Customer>(`/customers/${customer.id}`, {}, accessToken),
-        request<LoanRequest[]>(`/loan-requests?customerId=${customer.id}`, {}, accessToken),
+        request<LoanRequestPage>(`/loan-requests?customerId=${customer.id}&pageSize=100`, {}, accessToken),
         request<{ items: Contract[] }>(`/loan-contracts?customerId=${customer.id}`, {}, accessToken),
         request<Assignment[]>(`/customers/${customer.id}/assignments`, {}, accessToken),
         canReviewDuplicates
@@ -828,7 +892,7 @@ export function CustomerWorkspace({
         ? { ...item, primaryAdviserId: detail.primaryAdviserId, primaryAssignedAt: detail.primaryAssignedAt }
         : item));
       setStatusDraft(detail.status);
-      setRequests(loanRequests);
+      setRequests(loanRequests.items);
       setContracts(loanContracts.items);
       setAssignments(customerAssignments);
       setDuplicates(duplicateCandidates);
@@ -1135,6 +1199,9 @@ export function CustomerWorkspace({
   async function changeStatus(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
+    const statusChanged = statusDraft !== selected.status;
+    const reason = statusReason.trim();
+    if (!statusChanged && reason.length < 2) return;
     const selectionVersionAtSubmit = selectionVersion.current;
     setError('');
     setNotice('');
@@ -1144,16 +1211,18 @@ export function CustomerWorkspace({
         method: 'POST',
         body: JSON.stringify({
           status: statusDraft,
-          ...(statusReason.trim() ? { reason: statusReason.trim() } : {}),
+          ...(reason ? { reason } : {}),
         }),
       }, accessToken);
-      setSelected(updated);
-      setCustomers((current) => current.map((item) => item.id === updated.id ? { ...item, status: updated.status, updatedAt: updated.updatedAt } : item));
-      refreshCustomerPage();
+      if (statusChanged) {
+        setSelected(updated);
+        setCustomers((current) => current.map((item) => item.id === updated.id ? { ...item, status: updated.status, updatedAt: updated.updatedAt } : item));
+        refreshCustomerPage();
+      }
       setShowStatusForm(false);
       setStatusReason('');
       await loadCustomerStatusHistory(selected.id, selectionVersionAtSubmit);
-      setNotice('Đã cập nhật trạng thái khách hàng.');
+      setNotice(statusChanged ? 'Đã cập nhật trạng thái khách hàng.' : 'Đã cập nhật ghi chú trạng thái khách hàng.');
     } catch (err) {
       setError(errorMessage(err, 'Không thể cập nhật trạng thái.'));
     } finally {
@@ -1284,7 +1353,9 @@ export function CustomerWorkspace({
         method: 'POST',
         body: JSON.stringify({
           customerId: selected.id,
-          ...(requestProductId ? { productId: requestProductId, requestedAmount: requestAmount, requestedTermMonths: Number(requestTermMonths) } : { topic: topic.trim() }),
+          ...(requestProductId ? { productId: requestProductId } : { topic: topic.trim() }),
+          ...(requestAmount ? { requestedAmount: requestAmount } : {}),
+          ...(requestTermMonths ? { requestedTermMonths: Number(requestTermMonths) } : {}),
           notes: notes.trim() || undefined,
         }),
       }, accessToken);
@@ -1450,6 +1521,7 @@ export function CustomerWorkspace({
 
   const inputClass = 'h-10 w-full rounded-lg border border-input bg-background px-3 text-sm text-foreground focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50';
   const secondaryButtonClass = buttonVariants({ variant: 'outline', size: 'default' });
+  const displayedStatusHistory = mergeConsecutiveStatusNotes(statusHistory);
 
   return (
     <main className="w-full min-w-0">
@@ -1988,16 +2060,18 @@ export function CustomerWorkspace({
                           {customerStatusName(statusDraft, customerStatusDefinitions)}
                         </span>
                       </div> */}
-                      <label className="grid gap-1 text-sm font-medium text-slate-800">Lý do (không bắt buộc)
-                        <textarea value={statusReason} onChange={(event) => setStatusReason(event.target.value)} maxLength={1000} rows={2} className={inputClass} />
+                      <label className="grid gap-1 text-sm font-medium text-slate-800">Ghi chú (không bắt buộc)
+                        <textarea value={statusReason} onChange={(event) => setStatusReason(event.target.value)} minLength={2} maxLength={1000} rows={2} className={inputClass} />
                       </label>
-                      <button disabled={saving || statusDraft === selected.status} className={secondaryButtonClass}>Lưu trạng thái</button>
+                      <button disabled={saving || (statusDraft === selected.status && statusReason.trim().length < 2)} className={secondaryButtonClass}>
+                        {statusDraft === selected.status ? 'Lưu ghi chú' : 'Lưu trạng thái'}
+                      </button>
                     </form>}
                     <div className="mt-4">
                       <AccordionItem
                         title={
-                          statusHistory.length > 0
-                            ? `Lịch sử trạng thái và ghi chú (${statusHistory.length}${statusHistoryCursor ? '+' : ''} cập nhật)`
+                          displayedStatusHistory.length > 0
+                            ? `Lịch sử trạng thái và ghi chú (${displayedStatusHistory.length}${statusHistoryCursor ? '+' : ''} cập nhật)`
                             : 'Lịch sử trạng thái và ghi chú'
                         }
                         headingLevel={4}
@@ -2006,9 +2080,9 @@ export function CustomerWorkspace({
                           <p className="mt-3 text-sm text-slate-600" role="status">Đang tải lịch sử cập nhật…</p>
                         ) : statusHistory.length > 0 ? (
                           <ol className="mt-3 text-sm" aria-label="Các lần thay đổi trạng thái khách hàng">
-                            {statusHistory.map((entry, index) => (
+                            {displayedStatusHistory.map((entry, index) => (
                               <li className="relative flex gap-3 pb-5 last:pb-0" key={entry.id}>
-                                {index < statusHistory.length - 1 && (
+                                {index < displayedStatusHistory.length - 1 && (
                                   <span className="absolute bottom-1 left-[15px] top-8 w-0.5 bg-slate-200" aria-hidden="true" />
                                 )}
                                 <span className="relative grid size-8 shrink-0 place-items-center rounded-full bg-slate-100 text-slate-600">
@@ -2017,19 +2091,27 @@ export function CustomerWorkspace({
                                 <div className="min-w-0 flex-1 pt-1.5">
                                   <div className="flex flex-col gap-0.5 sm:flex-row sm:items-baseline sm:justify-between sm:gap-4">
                                     <div className="flex flex-wrap items-center gap-1.5">
-                                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.fromStatus, customerStatusDefinitions)}`}>
-                                        {customerStatusName(entry.fromStatus, customerStatusDefinitions)}
-                                      </span>
-                                      <span className="text-slate-400" aria-hidden="true">→</span>
-                                      <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.toStatus, customerStatusDefinitions)}`}>
-                                        {customerStatusName(entry.toStatus, customerStatusDefinitions)}
-                                      </span>
+                                      {entry.fromStatus === entry.toStatus ? (
+                                        <span className="text-xs font-medium text-slate-600">
+                                          Ghi chú · {customerStatusName(entry.toStatus, customerStatusDefinitions)}
+                                        </span>
+                                      ) : (
+                                        <>
+                                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.fromStatus, customerStatusDefinitions)}`}>
+                                            {customerStatusName(entry.fromStatus, customerStatusDefinitions)}
+                                          </span>
+                                          <span className="text-slate-400" aria-hidden="true">→</span>
+                                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.toStatus, customerStatusDefinitions)}`}>
+                                            {customerStatusName(entry.toStatus, customerStatusDefinitions)}
+                                          </span>
+                                        </>
+                                      )}
                                     </div>
                                     <time className="shrink-0 text-xs tabular-nums text-slate-500 sm:whitespace-nowrap" dateTime={entry.changedAt}>
                                       {dateTime(entry.changedAt)}
                                     </time>
                                   </div>
-                                  {entry.reason && <p className="mt-1 break-words text-pretty text-slate-700">Ghi chú: {entry.reason}</p>}
+                                  {entry.reason && <p className="mt-1 whitespace-pre-line break-words text-pretty text-slate-700">Ghi chú: {entry.reason}</p>}
                                   <p className="mt-1 text-xs text-slate-500">
                                     {entry.changedBy ?? 'Không xác định người cập nhật'}
                                   </p>
@@ -2150,7 +2232,10 @@ export function CustomerWorkspace({
                       ? <ul className="mt-2 space-y-2">
                         {requests.map((item) => <li className="rounded-lg bg-slate-50 p-3 text-sm" key={item.id}>
                           <div className="flex flex-wrap items-start justify-between gap-2">
-                            <div><p className="font-medium text-slate-900">{item.topic}</p><p className="mt-1 text-slate-600">{item.notes ?? 'Không có ghi chú'}</p></div>
+                            <div className="min-w-0">
+                              <ExpandableRequestText id={`loan-request-topic-${item.id}`} text={item.topic} className="font-medium text-slate-900" />
+                              <ExpandableRequestText id={`loan-request-notes-${item.id}`} text={item.notes ?? 'Không có ghi chú'} className="mt-1 text-slate-600" />
+                            </div>
                             {canManageRequests
                               ? <label className="sr-only" htmlFor={`request-status-${item.id}`}>Trạng thái yêu cầu {item.topic}</label>
                               : null}
@@ -2180,23 +2265,26 @@ export function CustomerWorkspace({
                           </SelectContent>
                         </Select>
                       </label>}
-                      {selectedRequestProduct ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                      <div className="grid gap-2">
                         <label className="grid gap-1 text-xs font-medium text-slate-700">Số tiền mong muốn (₫)
-                          <input value={requestAmount} onChange={(event) => setRequestAmount(event.target.value)} type="number" min={selectedRequestProduct.minAmount ?? undefined} max={selectedRequestProduct.maxAmount ?? undefined} step="0.01" required aria-invalid={Boolean(requestAmountError)} aria-describedby="request-amount-bounds request-amount-error" className={inputClass} />
-                          <span id="request-amount-bounds" className="font-normal">{formatLoanAmountBounds(selectedRequestProduct.minAmount, selectedRequestProduct.maxAmount)}</span>
+                          <input value={requestAmount} onChange={(event) => setRequestAmount(event.target.value)} type="number" min={selectedRequestProduct?.minAmount ?? '0'} max={selectedRequestProduct?.maxAmount ?? undefined} step="0.01" required={Boolean(selectedRequestProduct)} aria-invalid={Boolean(requestAmountError)} aria-describedby="request-amount-bounds request-amount-error" className={inputClass} />
+                          <span id="request-amount-bounds" className="font-normal">{selectedRequestProduct ? formatLoanAmountBounds(selectedRequestProduct.minAmount, selectedRequestProduct.maxAmount) : 'Không bắt buộc nếu chưa chọn sản phẩm vay.'}</span>
                           <span id="request-amount-error" role="alert" className="min-h-4 font-normal text-xs text-red-600">{requestAmountError}</span>
                         </label>
                         <label className="grid gap-1 text-xs font-medium text-slate-700">Kỳ hạn mong muốn (tháng)
-                          <input value={requestTermMonths} onChange={(event) => setRequestTermMonths(event.target.value)} type="number" min={selectedRequestProduct.minTermMonths} max={selectedRequestProduct.maxTermMonths} step="1" required aria-invalid={Boolean(requestTermError)} aria-describedby="request-term-bounds request-term-error" className={inputClass} />
-                          <span id="request-term-bounds" className="font-normal">{selectedRequestProduct.minTermMonths}–{selectedRequestProduct.maxTermMonths} tháng</span>
+                          <input value={requestTermMonths} onChange={(event) => setRequestTermMonths(event.target.value)} type="number" min={selectedRequestProduct?.minTermMonths ?? 1} max={selectedRequestProduct?.maxTermMonths ?? 180} step="1" required={Boolean(selectedRequestProduct)} aria-invalid={Boolean(requestTermError)} aria-describedby="request-term-bounds request-term-error" className={inputClass} />
+                          <span id="request-term-bounds" className="font-normal">{selectedRequestProduct ? `${selectedRequestProduct.minTermMonths}–${selectedRequestProduct.maxTermMonths} tháng` : '1–180 tháng; không bắt buộc nếu chưa chọn sản phẩm.'}</span>
                           <span id="request-term-error" role="alert" className="min-h-4 font-normal text-xs text-red-600">{requestTermError}</span>
                         </label>
-                      </div> : <>
-                        <label className="sr-only" htmlFor="loan-topic">Nội dung yêu cầu vay</label>
-                        <input id="loan-topic" value={topic} onChange={(event) => setTopic(event.target.value)} required={!requestProductId} minLength={2} maxLength={200} placeholder="Nội dung yêu cầu vay" className={inputClass} />
+                      </div>
+                      {!selectedRequestProduct && <>
+                        <label className="grid gap-1 text-xs font-medium text-slate-700">Nội dung yêu cầu vay
+                          <textarea id="loan-topic" value={topic} onChange={(event) => setTopic(event.target.value)} required={!requestProductId} minLength={2} maxLength={200} rows={3} placeholder="Mô tả nhu cầu vay" className={`${inputClass} min-h-20`} />
+                        </label>
                       </>}
-                      <label className="sr-only" htmlFor="loan-notes">Ghi chú yêu cầu vay</label>
-                      <textarea id="loan-notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={4000} placeholder="Ghi chú (không bắt buộc)" className={`${inputClass} min-h-20`} />
+                      <label className="grid gap-1 text-xs font-medium text-slate-700">Ghi chú (không bắt buộc)
+                        <textarea id="loan-notes" value={notes} onChange={(event) => setNotes(event.target.value)} maxLength={4000} placeholder="Nhập ghi chú nếu có" className={`${inputClass} min-h-20`} />
+                      </label>
                       <button disabled={saving} className={secondaryButtonClass}>Ghi nhận yêu cầu</button>
                     </form>}
                     </AccordionItem>

@@ -38,6 +38,7 @@ import {
   CustomerListQueryDto,
   LoanProductFormulaHistoryQueryDto,
   LoanProductListQueryDto,
+  LoanRequestListQueryDto,
   ResolveDuplicateDto,
   ReorderCustomerStatusesDto,
   SetLoanProductFormulaDto,
@@ -253,8 +254,8 @@ export class CustomersController {
 
   @Authenticated()
   @Get('loan-requests')
-  listLoanRequests(@CurrentActor() actor: ActorContext, @Query('customerId', new ParseUUIDPipe({ optional: true })) customerId?: string) {
-    return this.customers.listLoanRequests(actor, customerId);
+  listLoanRequests(@CurrentActor() actor: ActorContext, @Query() query: LoanRequestListQueryDto) {
+    return this.customers.listLoanRequests(actor, query);
   }
 
   @Authenticated()

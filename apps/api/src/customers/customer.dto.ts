@@ -391,6 +391,26 @@ export class ContractListQueryDto {
   pageSize?: number;
 }
 
+export class LoanRequestListQueryDto {
+  @IsOptional() @IsUUID()
+  customerId?: string;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(1) @Max(1_000_000)
+  page?: number;
+
+  @IsOptional() @Type(() => Number) @IsInt() @Min(5) @Max(100)
+  pageSize?: number;
+
+  @IsOptional() @IsEnum(LoanRequestStatus)
+  status?: LoanRequestStatus;
+
+  @IsOptional() @IsEnum(LoanRequestSource)
+  source?: LoanRequestSource;
+
+  @IsOptional() @IsString() @Length(1, 120)
+  search?: string;
+}
+
 export class LoanProductListQueryDto {
   @IsOptional() @IsUUID()
   branchId?: string;

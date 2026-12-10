@@ -36,6 +36,7 @@ import {
   CalculateLoanProductDto,
   CustomerListQueryDto,
   LoanProductListQueryDto,
+  LoanRequestListQueryDto,
   ResolveDuplicateDto,
   ReorderCustomerStatusesDto,
   SetLoanProductFormulaDto,
@@ -59,6 +60,12 @@ import {
 type CustomerRecord = Prisma.CustomerGetPayload<{
   include: { assignments: { where: { endedAt: null }; select: { adviserId: true; assignedAt: true } } };
 }>;
+type CustomerAccessRecord = {
+  id: string;
+  createdById: string | null;
+  branchId: string;
+  assignments: { adviserId: string }[];
+};
 type CustomerListRecord = Prisma.CustomerGetPayload<{
   include: {
     assignments: { where: { endedAt: null }; select: { adviserId: true; assignedAt: true } };
@@ -360,8 +367,47 @@ export class CustomersService {
     const customer = await this.customerOrThrow(customerId);
     this.assertStaff(actor);
     await this.assertCustomerAccess(actor, 'customers.manage', customer);
-    if (customer.status === dto.status) throw new BadRequestException({ code: 'CUSTOMER_STATUS_UNCHANGED' });
+    const statusChanged = customer.status !== dto.status;
+    if (!statusChanged && !reason) throw new BadRequestException({ code: 'CUSTOMER_STATUS_UNCHANGED' });
     return this.prisma.$transaction(async (tx) => {
+      if (!statusChanged) {
+        const latestEntry = await tx.customerStatusHistory.findFirst({
+          where: { customerId },
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+        });
+        const isAppendingNote = latestEntry?.toStatus === customer.status;
+        const updatedReason = isAppendingNote
+          ? [latestEntry.reason.trimEnd(), reason].filter(Boolean).join('\n')
+          : reason;
+
+        if (isAppendingNote && latestEntry) {
+          const result = await tx.customerStatusHistory.updateMany({
+            where: { id: latestEntry.id, reason: latestEntry.reason },
+            data: {
+              reason: updatedReason,
+              createdAt: new Date(),
+              changedById: actor.id,
+              changedByCustomerId: null,
+            },
+          });
+          if (result.count !== 1) {
+            throw new ConflictException({ code: 'CUSTOMER_STATUS_NOTE_CONCURRENT_UPDATE' });
+          }
+        } else {
+          await tx.customerStatusHistory.create({
+            data: { customerId, fromStatus: customer.status, toStatus: customer.status, reason, changedById: actor.id },
+          });
+        }
+        await this.audit.write(tx, {
+          actor,
+          action: isAppendingNote ? 'customer.status.note_updated' : 'customer.status.note_added',
+          targetType: 'customer',
+          targetId: customerId,
+          branchId: customer.branchId,
+          reason, beforeState: { status: customer.status }, afterState: { status: customer.status }, requestId: requestId(request),
+        });
+        return customer;
+      }
       const definition = await tx.customerStatusDefinition.findUnique({ where: { code: dto.status } });
       if (!definition) throw new BadRequestException({ code: 'CUSTOMER_STATUS_NOT_FOUND' });
       if (!definition.isActive) throw new ConflictException({ code: 'CUSTOMER_STATUS_INACTIVE' });
@@ -713,17 +759,134 @@ export class CustomersService {
     });
   }
 
-  async listLoanRequests(actor: ActorContext, customerId?: string) {
+  async listLoanRequests(actor: ActorContext, query: LoanRequestListQueryDto) {
     this.assertStaff(actor);
-    const rows = await this.prisma.loanRequest.findMany({
-      where: customerId ? { customerId } : undefined, orderBy: { createdAt: 'desc' }, take: 100,
-      include: { customer: { include: { assignments: { where: { endedAt: null } } } } },
-    });
-    const output = [];
-    for (const row of rows) {
-      if (await this.canReadLoanRequest(actor, row.customer)) output.push(this.serializeLoanRequest(row));
+    if (!query.customerId) {
+      await this.access.assertPermission(actor.id, 'loan-requests.read');
     }
-    return output;
+    const page = query.page ?? 1;
+    const pageSize = query.pageSize ?? 10;
+    const offset = (page - 1) * pageSize;
+    if (!Number.isSafeInteger(offset)) throw new BadRequestException({ code: 'LOAN_REQUEST_PAGE_OUT_OF_RANGE' });
+
+    const search = query.search?.trim();
+    const normalizedPhoneSearch = search ? normalizeVietnamesePhoneSearch(search) : '';
+    const where: Prisma.LoanRequestWhereInput = {
+      ...(query.customerId ? { customerId: query.customerId } : {}),
+      ...(query.status ? { status: query.status } : {}),
+      ...(query.source ? { source: query.source } : {}),
+      ...(search ? {
+        OR: [
+          { topic: { contains: search, mode: 'insensitive' } },
+          { customer: { is: { fullName: { contains: search, mode: 'insensitive' } } } },
+          ...(normalizedPhoneSearch ? [
+            { customer: { is: { phoneNormalized: { contains: normalizedPhoneSearch } } } },
+          ] : []),
+        ],
+      } : {}),
+    };
+    const orderBy: Prisma.LoanRequestOrderByWithRelationInput[] = [
+      { createdAt: 'desc' },
+      { id: 'desc' },
+    ];
+    const include = {
+      customer: {
+        select: {
+          id: true,
+          fullName: true,
+          phone: true,
+          createdById: true,
+          branchId: true,
+          assignments: { where: { endedAt: null }, select: { adviserId: true } },
+        },
+      },
+      product: { select: { name: true } },
+    } satisfies Prisma.LoanRequestInclude;
+    const hasGlobalRead = await this.access.hasPermission(actor.id, 'loan-requests.read', AccessScope.ALL);
+    const hasManagePermission = await this.access.hasPermission(actor.id, 'loan-requests.manage');
+    const hasManagedBranches = hasManagePermission && await this.access.hasManagedBranches(actor.id);
+    const hasGlobalManage = hasManagePermission
+      && await this.access.hasPermission(actor.id, 'loan-requests.manage', AccessScope.ALL);
+    const items = [];
+    let total = 0;
+    const manageAccessByCustomer = new Map<string, Promise<boolean>>();
+    const branchManagerById = new Map<string, Promise<boolean>>();
+    const canManageStatus = (customer: CustomerAccessRecord) => {
+      let access = manageAccessByCustomer.get(customer.id);
+      if (!access) {
+        access = (async () => {
+          if (!hasManagePermission) return false;
+          if (hasGlobalManage) return true;
+          if (hasManagedBranches) {
+            let isBranchManager = branchManagerById.get(customer.branchId);
+            if (!isBranchManager) {
+              isBranchManager = this.access.isBranchManager(actor.id, customer.branchId);
+              branchManagerById.set(customer.branchId, isBranchManager);
+            }
+            if (!(await isBranchManager)) return false;
+          }
+          return this.canAccessCustomer(actor, 'loan-requests.manage', customer);
+        })();
+        manageAccessByCustomer.set(customer.id, access);
+      }
+      return access;
+    };
+
+    if (hasGlobalRead) {
+      const [count, rows] = await Promise.all([
+        this.prisma.loanRequest.count({ where }),
+        this.prisma.loanRequest.findMany({ where, orderBy, skip: offset, take: pageSize, include }),
+      ]);
+      total = count;
+      for (const row of rows) {
+        items.push({
+          ...this.serializeLoanRequest(row),
+          customerName: row.customer.fullName,
+          customerPhone: row.customer.phone,
+          productName: row.product?.name ?? null,
+          canManageStatus: await canManageStatus(row.customer),
+        });
+      }
+    } else {
+      const accessibleCustomers = new Map<string, boolean>();
+      let cursor: string | undefined;
+      const pageEnd = offset + pageSize;
+      while (true) {
+        const rows = await this.prisma.loanRequest.findMany({
+          where,
+          orderBy,
+          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+          take: 100,
+          include,
+        });
+        if (rows.length === 0) break;
+
+        for (const row of rows) {
+          let canRead = accessibleCustomers.get(row.customerId);
+          if (canRead === undefined) {
+            canRead = await this.canReadLoanRequest(actor, row.customer);
+            accessibleCustomers.set(row.customerId, canRead);
+          }
+          if (!canRead) continue;
+
+          if (total >= offset && total < pageEnd) {
+            items.push({
+              ...this.serializeLoanRequest(row),
+              customerName: row.customer.fullName,
+              customerPhone: row.customer.phone,
+              productName: row.product?.name ?? null,
+              canManageStatus: await canManageStatus(row.customer),
+            });
+          }
+          total += 1;
+        }
+
+        cursor = rows[rows.length - 1].id;
+        if (rows.length < 100) break;
+      }
+    }
+
+    return { items, page, pageSize, total };
   }
 
   async listLoanProducts(actor: ActorContext, query: LoanProductListQueryDto) {
@@ -2041,7 +2204,11 @@ export class CustomersService {
     await this.assertCustomerAccess(actor, 'customers.read', customer);
   }
 
-  private async canAccessCustomer(actor: ActorContext, permission: string, customer: CustomerRecord): Promise<boolean> {
+  private async canAccessCustomer(
+    actor: ActorContext,
+    permission: string,
+    customer: CustomerAccessRecord,
+  ): Promise<boolean> {
     return this.access.hasResourceAccess(actor.id, permission, undefined, this.customerResource(customer));
   }
 
@@ -2054,7 +2221,10 @@ export class CustomersService {
     await this.access.assertResourceAccess(actor.id, permission, undefined, this.customerResource(customer));
   }
 
-  private async canReadLoanRequest(actor: ActorContext, customer: CustomerRecord): Promise<boolean> {
+  private async canReadLoanRequest(
+    actor: ActorContext,
+    customer: CustomerAccessRecord,
+  ): Promise<boolean> {
     return this.canAccessCustomer(actor, 'loan-requests.read', customer);
   }
 
@@ -2062,7 +2232,7 @@ export class CustomersService {
     return this.canAccessCustomer(actor, 'loan-contracts.read', customer);
   }
 
-  private customerResource(customer: CustomerRecord) {
+  private customerResource(customer: CustomerAccessRecord) {
     return { ownerId: customer.createdById, assigneeId: customer.assignments[0]?.adviserId ?? null, branchId: customer.branchId };
   }
 

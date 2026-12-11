@@ -20,4 +20,9 @@ describe('Vietnamese phone normalization', () => {
     expect(normalizeVietnamesePhoneSearch('+84 912 345 678')).toBe('0912345678');
     expect(normalizeVietnamesePhoneSearch('customer')).toBe('');
   });
+
+  it('does not interpret digits embedded in a name as a phone search', () => {
+    expect(normalizeVietnamesePhoneSearch('Hoàng Ngọc Ánh (mẫu 008)')).toBe('');
+    expect(normalizeVietnamesePhoneSearch('090-123')).toBe('090123');
+  });
 });

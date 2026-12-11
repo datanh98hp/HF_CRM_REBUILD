@@ -183,8 +183,8 @@ export class CreateLoanContractDto {
   @IsOptional() @IsUUID()
   loanRequestId?: string;
 
-  @IsString() @Length(2, 120)
-  contractNumber!: string;
+  @IsOptional() @IsString() @Length(2, 120)
+  contractNumber?: string;
 
   @IsOptional() @IsString() @Length(2, 200)
   packageName?: string;
@@ -200,6 +200,26 @@ export class CreateLoanContractDto {
 
   @IsOptional() @IsObject()
   formulaInputs?: Record<string, unknown>;
+}
+
+export class UpdateLoanContractDto {
+  @IsInt() @Min(1)
+  version!: number;
+
+  @IsOptional() @IsString() @Length(2, 120)
+  contractNumber?: string;
+
+  @IsOptional() @IsString() @Length(2, 200)
+  packageName?: string;
+
+  @IsOptional() @IsString() @Length(2, 120)
+  loanType?: string;
+
+  @IsOptional() @IsInt() @Min(1) @Max(1200)
+  termMonths?: number | null;
+
+  @IsOptional() @IsString() @Matches(/^\d+(?:\.\d{1,2})?$/)
+  loanAmount?: string | null;
 }
 
 export class CreateLoanProductDto {

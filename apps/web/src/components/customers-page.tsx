@@ -42,6 +42,9 @@ export function CustomersPage() {
         canViewCustomerBranch={Boolean(staff?.roles.some((role) => role.key === 'ADMIN' || role.key === 'OPERATOR'))}
         canManageRequests={can('loan-requests.manage')}
         canManageContracts={can('loan-contracts.manage')}
+        canManageContractDocuments={Boolean(
+          staff?.roles.some((role) => ['ADMIN', 'OPERATOR'].includes(role.key) && role.scope.global),
+        )}
         canReviewContracts={can('loan-contracts.review')}
         canReadLoanProducts={can('loan-products.read') || can('loan-products.manage')}
       />

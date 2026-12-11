@@ -17,7 +17,9 @@ export function normalizeVietnamesePhone(value: string): string {
 }
 
 export function normalizeVietnamesePhoneSearch(value: string): string {
-  const compact = value.trim().replace(/[\s().-]/g, '');
+  const trimmed = value.trim();
+  if (!trimmed || !/^[+\d\s().-]+$/.test(trimmed)) return '';
+  const compact = trimmed.replace(/[\s().-]/g, '');
   try {
     return normalizeVietnamesePhone(compact);
   } catch {

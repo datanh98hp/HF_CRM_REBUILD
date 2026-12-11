@@ -31,6 +31,7 @@ import {
   CreateCustomerDto,
   CreateCustomerStatusDto,
   CreateLoanContractDto,
+  UpdateLoanContractDto,
   CreateLoanProductDto,
   CreateLoanRequestDto,
   CalculateLoanProductDto,
@@ -302,7 +303,7 @@ export class CustomersController {
     });
   }
 
-  @RequirePermission('loan-contracts.manage')
+  @Authenticated()
   @Post('loan-contracts/:contractId/documents')
   @UseInterceptors(FileInterceptor('file', { defParamCharset: 'utf8', limits: { fileSize: 25 * 1024 * 1024 } }))
   uploadContractDocument(
@@ -314,7 +315,7 @@ export class CustomersController {
     return this.customers.uploadContractDocument(actor, contractId, file, request);
   }
 
-  @RequirePermission('loan-contracts.manage')
+  @Authenticated()
   @Put('loan-contracts/:contractId/documents/:documentId')
   @UseInterceptors(FileInterceptor('file', { defParamCharset: 'utf8', limits: { fileSize: 25 * 1024 * 1024 } }))
   replaceContractDocument(
@@ -327,7 +328,7 @@ export class CustomersController {
     return this.customers.replaceContractDocument(actor, contractId, documentId, file, request);
   }
 
-  @RequirePermission('loan-contracts.manage')
+  @Authenticated()
   @Delete('loan-contracts/:contractId/documents/:documentId')
   deleteContractDocument(
     @CurrentActor() actor: ActorContext,
@@ -342,6 +343,17 @@ export class CustomersController {
   @Post('loan-contracts')
   createLoanContract(@CurrentActor() actor: ActorContext, @Body() dto: CreateLoanContractDto, @Req() request: ActorRequest) {
     return this.customers.createLoanContract(actor, dto, request);
+  }
+
+  @RequirePermission('loan-contracts.manage')
+  @Patch('loan-contracts/:contractId')
+  updateLoanContract(
+    @CurrentActor() actor: ActorContext,
+    @Param('contractId', ParseUUIDPipe) contractId: string,
+    @Body() dto: UpdateLoanContractDto,
+    @Req() request: ActorRequest,
+  ) {
+    return this.customers.updateLoanContract(actor, contractId, dto, request);
   }
 
   @RequirePermission('loan-contracts.ingest')

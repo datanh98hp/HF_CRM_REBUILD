@@ -24,6 +24,7 @@ import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { request } from '@/lib/crm-api';
 import { formatVndAmount } from '@/lib/currency';
+import { loanTypeOptions } from '@/lib/loan-type-options';
 
 type ApiRequest = <T>(path: string, options?: RequestInit, accessToken?: string) => Promise<T>;
 type Branch = { id: string; code: string; name: string; status: string };
@@ -107,13 +108,6 @@ function loanTypeBadgeColor(value: string) {
   return loanTypeBadgeColors[hash % loanTypeBadgeColors.length];
 }
 
-const loanTypeOptions = [
-  'Gói hỗ trợ ngắn hạn',
-  'Gói sản phẩm trung, dài hạn',
-  'Gói hỗ trợ mua sắm tiêu dùng',
-  'Gói hỗ trợ thế chấp bất động sản',
-  'Vay thế chấp mua xe ô tô',
-] as const;
 const emptyProductForm: ProductForm = {
   branchId: '', code: '', name: '', loanType: '', source: '', description: '', sourceUrl: '', thumbnailUrl: '',
   minTermMonths: '', maxTermMonths: '', minAmount: '', maxAmount: '', annualInterestRate: '',

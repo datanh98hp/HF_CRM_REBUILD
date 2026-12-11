@@ -41,6 +41,7 @@ import {
   ReorderCustomerStatusesDto,
   SetLoanProductFormulaDto,
   SetLoanProductStatusDto,
+  UpdateLoanContractDto,
   UpdateLoanProductDto,
   UpdateCustomerDto,
   UpdateCustomerStatusDto,
@@ -77,6 +78,28 @@ function requestId(request?: ActorRequest): string | null {
   const value = request?.headers['x-request-id'];
   return Array.isArray(value) ? value[0] ?? null : value ?? null;
 }
+
+function contractDateCode(now = new Date()): string {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now);
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((item) => item.type === type)?.value ?? '';
+  return `${part('day')}_${part('month')}_${part('year')}_${part('hour')}_${part('minute')}`;
+}
+
+const customContractLoanTypes = new Set([
+  'Gói hỗ trợ mua sắm tiêu dùng',
+  'Gói hỗ trợ ngắn hạn',
+  'Gói hỗ trợ thế chấp bất động sản',
+  'Gói sản phẩm trung, dài hạn',
+  'Vay thế chấp mua xe ô tô',
+]);
 
 const WINDOWS_1252_HIGH_CHARACTERS = [
   '\u20ac', '\u0081', '\u201a', '\u0192', '\u201e', '\u2026', '\u2020', '\u2021',
@@ -149,6 +172,7 @@ export class CustomersService {
     if (query.page !== undefined && query.cursor) {
       throw new BadRequestException({ code: 'CUSTOMER_PAGE_CURSOR_CONFLICT' });
     }
+    const normalizedNameSearch = query.search ? normalizeCustomerName(query.search) : '';
     const where: Prisma.CustomerWhereInput = {
       deletedAt: null,
       ...(query.branchId ? { branchId: query.branchId } : {}),
@@ -156,13 +180,12 @@ export class CustomersService {
       ...(query.search ? {
         OR: [
           { fullName: { contains: query.search.trim(), mode: 'insensitive' } },
+          ...(normalizedNameSearch ? [{ normalizedName: { contains: normalizedNameSearch, mode: 'insensitive' as const } }] : []),
           ...(normalizeVietnamesePhoneSearch(query.search) ? [{ phoneNormalized: { contains: normalizeVietnamesePhoneSearch(query.search) } }] : []),
           { emailNormalized: { contains: query.search.trim().toLowerCase() } },
         ],
       } : {}),
     };
-    const result: CustomerListRecord[] = [];
-    const pageSize = 100;
     const take = query.take ?? 50;
     const pageOffset = query.page === undefined
       ? 0
@@ -170,45 +193,76 @@ export class CustomersService {
     if (!Number.isSafeInteger(pageOffset)) {
       throw new BadRequestException({ code: 'CUSTOMER_PAGE_OUT_OF_RANGE' });
     }
-    const orderBy: Prisma.CustomerOrderByWithRelationInput[] = [{ createdAt: 'asc' }, { id: 'asc' }];
+    const candidates = await this.prisma.customer.findMany({
+      where,
+      select: {
+        id: true,
+        createdById: true,
+        branchId: true,
+        createdAt: true,
+        assignments: {
+          where: { endedAt: null },
+          orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { adviserId: true, assignedAt: true },
+        },
+        statusHistory: {
+          orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+          take: 1,
+          select: { createdAt: true },
+        },
+      },
+    });
+    const compareDates = (left: Date | null, right: Date | null) => {
+      if (left === null) return right === null ? 0 : 1;
+      if (right === null) return -1;
+      return left.getTime() - right.getTime();
+    };
+    candidates.sort((left, right) => (
+      compareDates(
+        left.statusHistory?.[0]?.createdAt ?? left.createdAt,
+        right.statusHistory?.[0]?.createdAt ?? right.createdAt,
+      )
+      || compareDates(left.assignments[0]?.assignedAt ?? null, right.assignments[0]?.assignedAt ?? null)
+      || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
+    ));
+    const cursorIndex = query.cursor ? candidates.findIndex((candidate) => candidate.id === query.cursor) : -1;
+    const candidatesAfterCursor = query.cursor
+      ? cursorIndex >= 0 ? candidates.slice(cursorIndex + 1) : []
+      : candidates;
+    const hasGlobalReadAccess = query.page !== undefined
+      && await this.access.hasPermission(actor.id, 'customers.read', AccessScope.ALL);
+    const selectedIds: string[] = [];
+    let skipped = 0;
+    for (const candidate of candidatesAfterCursor) {
+      if (!hasGlobalReadAccess && !(await this.canAccessCustomer(actor, 'customers.read', candidate))) continue;
+      if (skipped < pageOffset) {
+        skipped += 1;
+        continue;
+      }
+      selectedIds.push(candidate.id);
+      if (selectedIds.length >= take) break;
+    }
+
     const include = {
-      assignments: { where: { endedAt: null }, select: { adviserId: true, assignedAt: true } },
+      assignments: {
+        where: { endedAt: null },
+        orderBy: [{ assignedAt: 'desc' }, { id: 'desc' }],
+        select: { adviserId: true, assignedAt: true },
+      },
       _count: { select: { contracts: true } },
     } satisfies Prisma.CustomerInclude;
-
-    if (query.page !== undefined && await this.access.hasPermission(actor.id, 'customers.read', AccessScope.ALL)) {
-      result.push(...await this.prisma.customer.findMany({
-        where,
-        skip: pageOffset,
-        take,
-        orderBy,
+    const pageCustomers = selectedIds.length
+      ? await this.prisma.customer.findMany({
+        where: { ...where, id: { in: selectedIds } },
         include,
-      }));
-    } else {
-      let cursor = query.cursor;
-      let skipped = 0;
-      while (result.length < take || skipped < pageOffset) {
-        const candidates = await this.prisma.customer.findMany({
-          where,
-          ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-          take: pageSize,
-          orderBy,
-          include,
-        });
-        if (!candidates.length) break;
-        for (const customer of candidates) {
-          if (!(await this.canAccessCustomer(actor, 'customers.read', customer))) continue;
-          if (skipped < pageOffset) {
-            skipped += 1;
-            continue;
-          }
-          result.push(customer);
-          if (result.length >= take) break;
-        }
-        cursor = candidates[candidates.length - 1].id;
-        if (candidates.length < pageSize) break;
-      }
-    }
+      })
+      : [];
+    const customerById = new Map(pageCustomers.map((customer) => [customer.id, customer]));
+    const result = selectedIds.flatMap((id) => {
+      const customer = customerById.get(id);
+      return customer ? [customer] : [];
+    });
     const branchNames = result.length
       ? await this.prisma.branch.findMany({
           where: { id: { in: [...new Set(result.map((customer) => customer.branchId))] } },
@@ -1404,7 +1458,9 @@ export class CustomersService {
   async uploadContractDocument(actor: ActorContext, contractId: string, file: ContractUploadFile | undefined, request?: ActorRequest) {
     this.assertStaff(actor);
     const contract = await this.contractForAction(actor, contractId);
-    await this.assertCustomerAccess(actor, 'loan-contracts.manage', contract.customer);
+    if (!(await this.isGlobalContractDocumentAdmin(actor))) {
+      await this.assertCustomerAccess(actor, 'loan-contracts.manage', contract.customer);
+    }
     const fileData = this.validateContractDocument(file);
     const storageKey = await this.documentStorage.put(contractId, fileData.fileName, fileData.buffer, fileData.mimeType);
 
@@ -1463,7 +1519,7 @@ export class CustomersService {
   ) {
     this.assertStaff(actor);
     const contract = await this.contractForAction(actor, contractId);
-    await this.assertBranchManagePermission(actor, 'loan-contracts.manage', contract.branchId);
+    await this.assertContractDocumentAdmin(actor);
     const existing = await this.prisma.loanContractDocument.findFirst({ where: { id: documentId, contractId, deletedAt: null } });
     if (!existing) throw new NotFoundException({ code: 'LOAN_CONTRACT_DOCUMENT_NOT_FOUND' });
 
@@ -1521,7 +1577,7 @@ export class CustomersService {
   async deleteContractDocument(actor: ActorContext, contractId: string, documentId: string, request?: ActorRequest) {
     this.assertStaff(actor);
     const contract = await this.contractForAction(actor, contractId);
-    await this.assertBranchManagePermission(actor, 'loan-contracts.manage', contract.branchId);
+    await this.assertContractDocumentAdmin(actor);
     const document = await this.prisma.loanContractDocument.findFirst({ where: { id: documentId, contractId, deletedAt: null } });
     if (!document) throw new NotFoundException({ code: 'LOAN_CONTRACT_DOCUMENT_NOT_FOUND' });
 
@@ -1681,6 +1737,11 @@ export class CustomersService {
       if (!formula) throw new ConflictException({ code: 'LOAN_PRODUCT_FORMULA_REQUIRED' });
     }
     if (!product && !dto.packageName?.trim()) throw new BadRequestException({ code: 'CONTRACT_PACKAGE_NAME_REQUIRED' });
+    if (!product && !customContractLoanTypes.has(dto.loanType?.trim() ?? '')) {
+      throw new BadRequestException({ code: 'CONTRACT_LOAN_TYPE_REQUIRED' });
+    }
+    const providedContractNumber = dto.contractNumber?.trim();
+    if (!product && !providedContractNumber) throw new BadRequestException({ code: 'CONTRACT_NUMBER_REQUIRED' });
     try {
       return await this.prisma.$transaction(async (tx) => {
         if (product && formula && loanAmount && termMonths !== null && calculation) {
@@ -1694,6 +1755,22 @@ export class CustomersService {
         }
         if (loanRequest && await tx.loanContract.findFirst({ where: { loanRequestId: loanRequest.id }, select: { id: true } })) {
           throw new ConflictException({ code: 'LOAN_REQUEST_ALREADY_CONVERTED' });
+        }
+        let baseContractNumber: string;
+        if (product) {
+          baseContractNumber = `${product.code}_HĐ_${contractDateCode()}`;
+        } else if (providedContractNumber) {
+          baseContractNumber = providedContractNumber;
+        } else {
+          throw new BadRequestException({ code: 'CONTRACT_NUMBER_REQUIRED' });
+        }
+        let contractNumber = baseContractNumber;
+        if (product) {
+          let suffix = 2;
+          while (await tx.loanContract.findUnique({ where: { contractNumber }, select: { id: true } })) {
+            contractNumber = `${baseContractNumber}_${suffix}`;
+            suffix += 1;
+          }
         }
         const formulaSnapshot = product && formula ? {
           product: {
@@ -1723,7 +1800,7 @@ export class CustomersService {
             productId: product?.id,
             loanRequestId: loanRequest?.id,
             formulaVersionId: formula?.id,
-            contractNumber: dto.contractNumber.trim(),
+            contractNumber,
             packageCode: product?.code,
             packageName: product?.name ?? dto.packageName!.trim(),
             packageVersion: formula ? String(formula.version) : null,
@@ -1746,6 +1823,206 @@ export class CustomersService {
           afterState: { customerId: customer.id, contractNumber: contract.contractNumber, productId: product?.id, formulaVersion: formula?.version }, requestId: requestId(request),
         });
         return this.serializeContract(contract);
+      });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+        throw new ConflictException({ code: 'CONTRACT_NUMBER_EXISTS' });
+      }
+      throw error;
+    }
+  }
+
+  async updateLoanContract(actor: ActorContext, contractId: string, dto: UpdateLoanContractDto, request?: ActorRequest) {
+    this.assertStaff(actor);
+    const contract = await this.contractForAction(actor, contractId);
+    await this.assertCustomerAccess(actor, 'loan-contracts.manage', contract.customer);
+    if (!['PENDING_REVIEW', 'REJECTED'].includes(contract.status)) {
+      throw new ConflictException({ code: 'CONTRACT_NOT_EDITABLE' });
+    }
+    if (contract.version !== dto.version) throw new ConflictException({ code: 'CONTRACT_VERSION_CONFLICT' });
+
+    const packageName = dto.packageName?.trim() ?? contract.packageName;
+    const loanType = dto.loanType?.trim() ?? contract.loanType;
+    const termMonths = dto.termMonths === undefined ? contract.termMonths : dto.termMonths;
+    const loanAmount = dto.loanAmount === undefined
+      ? contract.loanAmount
+      : dto.loanAmount === null
+        ? null
+        : new Prisma.Decimal(dto.loanAmount);
+    const isCatalogContract = contract.productId !== null;
+    if (isCatalogContract && dto.contractNumber !== undefined && dto.contractNumber.trim() !== contract.contractNumber) {
+      throw new BadRequestException({ code: 'CATALOG_CONTRACT_NUMBER_IMMUTABLE' });
+    }
+    if (!packageName || !loanType) throw new BadRequestException({ code: 'CONTRACT_PACKAGE_DETAILS_REQUIRED' });
+    if (dto.contractNumber !== undefined && !dto.contractNumber.trim()) {
+      throw new BadRequestException({ code: 'CONTRACT_NUMBER_REQUIRED' });
+    }
+
+    let formulaSnapshot: Prisma.InputJsonValue | undefined;
+    let formulaInputs: Prisma.InputJsonValue | undefined;
+    let formulaOutputs: Prisma.InputJsonValue | undefined;
+    let interestAmount: Prisma.Decimal | null | undefined;
+    let monthlyPayment: Prisma.Decimal | null | undefined;
+
+    if (isCatalogContract) {
+      if (!loanAmount || termMonths === null) {
+        throw new BadRequestException({ code: 'LOAN_CONTRACT_PRODUCT_INPUT_REQUIRED' });
+      }
+      const snapshot = contract.formulaSnapshot;
+      if (!snapshot || typeof snapshot !== 'object' || Array.isArray(snapshot)) {
+        throw new ConflictException({ code: 'LOAN_CONTRACT_FORMULA_SNAPSHOT_REQUIRED' });
+      }
+      const snapshotObject = snapshot as Prisma.JsonObject;
+      const productSnapshotValue = snapshotObject.product;
+      const formulaSnapshotValue = snapshotObject.formula;
+      if (
+        !productSnapshotValue || typeof productSnapshotValue !== 'object' || Array.isArray(productSnapshotValue)
+        || !formulaSnapshotValue || typeof formulaSnapshotValue !== 'object' || Array.isArray(formulaSnapshotValue)
+      ) {
+        throw new ConflictException({ code: 'LOAN_CONTRACT_FORMULA_SNAPSHOT_REQUIRED' });
+      }
+      const productSnapshot = productSnapshotValue as Prisma.JsonObject;
+      const formula = formulaSnapshotValue as Prisma.JsonObject;
+      const annualRateValue = productSnapshot.annualInterestRate;
+      const interestFormula = formula.interestFormula;
+      const monthlyPaymentFormula = formula.monthlyPaymentFormula;
+      if (
+        typeof annualRateValue !== 'string'
+        || typeof interestFormula !== 'string'
+        || typeof monthlyPaymentFormula !== 'string'
+      ) {
+        throw new ConflictException({ code: 'LOAN_CONTRACT_FORMULA_SNAPSHOT_REQUIRED' });
+      }
+
+      const minimumAmount = typeof productSnapshot.minAmount === 'string'
+        ? new Prisma.Decimal(productSnapshot.minAmount)
+        : null;
+      const maximumAmount = typeof productSnapshot.maxAmount === 'string'
+        ? new Prisma.Decimal(productSnapshot.maxAmount)
+        : null;
+      const minimumTerm = typeof productSnapshot.minTermMonths === 'number' ? productSnapshot.minTermMonths : null;
+      const maximumTerm = typeof productSnapshot.maxTermMonths === 'number' ? productSnapshot.maxTermMonths : null;
+      if (
+        (minimumAmount && loanAmount.lessThan(minimumAmount))
+        || (maximumAmount && loanAmount.greaterThan(maximumAmount))
+        || (minimumTerm !== null && termMonths < minimumTerm)
+        || (maximumTerm !== null && termMonths > maximumTerm)
+      ) {
+        throw new BadRequestException({ code: 'LOAN_PRODUCT_LIMITS_NOT_MET' });
+      }
+
+      try {
+        const variables = validateLoanFormulaVariables(formula.variables);
+        const storedInputs = contract.formulaInputs && typeof contract.formulaInputs === 'object'
+          && !Array.isArray(contract.formulaInputs)
+          ? contract.formulaInputs as Prisma.JsonObject
+          : {};
+        const suppliedVariables = Object.fromEntries(
+          variables
+            .filter(({ key }) => typeof storedInputs[key] === 'string')
+            .map(({ key }) => [key, storedInputs[key] as string]),
+        );
+        const normalized = normalizeLoanFormulaInputs(variables, suppliedVariables, {
+          principal: loanAmount.toFixed(2),
+          annualRatePercent: annualRateValue,
+          termMonths,
+        });
+        const calculatedInterest = evaluateLoanFormula(interestFormula, normalized.values)
+          .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        const calculatedMonthlyPayment = evaluateLoanFormula(monthlyPaymentFormula, normalized.values)
+          .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+        if (calculatedInterest.isNegative() || calculatedMonthlyPayment.isNegative()) {
+          throw new BadRequestException({ code: 'LOAN_FORMULA_NEGATIVE_RESULT' });
+        }
+        interestAmount = calculatedInterest;
+        monthlyPayment = calculatedMonthlyPayment;
+        formulaInputs = normalized.snapshot as Prisma.InputJsonObject;
+        formulaOutputs = {
+          interestAmount: calculatedInterest.toFixed(2),
+          monthlyPayment: calculatedMonthlyPayment.toFixed(2),
+          totalRepayment: loanAmount.plus(calculatedInterest).toFixed(2),
+        };
+        formulaSnapshot = {
+          ...snapshotObject,
+          product: { ...productSnapshot, name: packageName, loanType },
+        };
+      } catch (error) {
+        if (error instanceof LoanFormulaError) throw new BadRequestException({ code: error.code });
+        throw error;
+      }
+    }
+
+    const beforeState = {
+      contractNumber: contract.contractNumber,
+      packageName: contract.packageName,
+      loanType: contract.loanType,
+      loanAmount: contract.loanAmount?.toFixed(2) ?? null,
+      termMonths: contract.termMonths,
+      status: contract.status,
+    };
+    const afterState = {
+      contractNumber: isCatalogContract ? contract.contractNumber : dto.contractNumber?.trim() ?? contract.contractNumber,
+      packageName,
+      loanType,
+      loanAmount: loanAmount?.toFixed(2) ?? null,
+      termMonths,
+      status: 'PENDING_REVIEW',
+    };
+
+    try {
+      return await this.prisma.$transaction(async (tx) => {
+        const updatedCount = await tx.loanContract.updateMany({
+          where: {
+            id: contract.id,
+            version: dto.version,
+            status: { in: ['PENDING_REVIEW', 'REJECTED'] },
+          },
+          data: {
+            contractNumber: afterState.contractNumber,
+            packageName,
+            loanType,
+            termMonths,
+            loanAmount,
+            ...(isCatalogContract ? {
+              formulaSnapshot,
+              formulaInputs,
+              formulaOutputs,
+              interestAmount,
+              monthlyPayment,
+            } : {}),
+            status: 'PENDING_REVIEW',
+            approvedById: null,
+            approvedAt: null,
+            version: { increment: 1 },
+          },
+        });
+        if (updatedCount.count !== 1) throw new ConflictException({ code: 'CONTRACT_VERSION_CONFLICT' });
+
+        await tx.loanContractStatusHistory.create({
+          data: {
+            contractId: contract.id,
+            fromStatus: contract.status,
+            toStatus: 'PENDING_REVIEW',
+            reason: 'Thông tin hợp đồng đã được cập nhật và chuyển lại sang chờ duyệt.',
+            changedById: actor.id,
+          },
+        });
+        await tx.loanContractChangeHistory.create({
+          data: { contractId: contract.id, action: 'CONTRACT_UPDATED', beforeState, afterState, changedById: actor.id },
+        });
+        await this.audit.write(tx, {
+          actor,
+          action: 'loan_contract.updated',
+          targetType: 'loan_contract',
+          targetId: contract.id,
+          branchId: contract.branchId,
+          beforeState,
+          afterState,
+          requestId: requestId(request),
+        });
+        const updated = await tx.loanContract.findUnique({ where: { id: contract.id } });
+        if (!updated) throw new NotFoundException({ code: 'LOAN_CONTRACT_NOT_FOUND' });
+        return this.serializeContract(updated);
       });
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
@@ -2246,7 +2523,7 @@ export class CustomersService {
       where: {
         userId: actor.id,
         branchId: null,
-        role: { key: { in: ['ADMIN', 'OPERATOR'] } },
+        role: { key: 'ADMIN' },
         user: { status: 'ACTIVE', deletedAt: null },
       },
       select: { id: true },
@@ -2266,6 +2543,25 @@ export class CustomersService {
       select: { id: true },
     });
     if (!adminGrant) throw new ForbiddenException({ code: 'CUSTOMER_DELETE_ADMIN_REQUIRED' });
+  }
+
+  private async assertContractDocumentAdmin(actor: ActorContext) {
+    if (!(await this.isGlobalContractDocumentAdmin(actor))) {
+      throw new ForbiddenException({ code: 'CONTRACT_DOCUMENT_ADMIN_REQUIRED' });
+    }
+  }
+
+  private async isGlobalContractDocumentAdmin(actor: ActorContext) {
+    const adminGrant = await this.prisma.userRoleGrant.findFirst({
+      where: {
+        userId: actor.id,
+        branchId: null,
+        role: { key: { in: ['ADMIN', 'OPERATOR'] } },
+        user: { status: 'ACTIVE', deletedAt: null },
+      },
+      select: { id: true },
+    });
+    return Boolean(adminGrant);
   }
 
   private customerStatusCodeBase(name: string) {
@@ -2382,7 +2678,7 @@ export class CustomersService {
     };
   }
 
-  private serializeContract(row: { id: string; customerId: string; branchId: string; contractNumber: string; packageCode: string | null; packageName: string; packageVersion: string | null; loanType: string | null; termMonths: number | null; loanAmount?: Prisma.Decimal | null; annualInterestRate?: Prisma.Decimal | null; interestAmount?: Prisma.Decimal | null; monthlyPayment?: Prisma.Decimal | null; formulaSnapshot?: Prisma.JsonValue | null; status: string; approvedAt?: Date | null; completedAt?: Date | null; createdAt: Date }) {
+  private serializeContract(row: { id: string; customerId: string; branchId: string; contractNumber: string; packageCode: string | null; packageName: string; packageVersion: string | null; loanType: string | null; termMonths: number | null; version: number; loanAmount?: Prisma.Decimal | null; annualInterestRate?: Prisma.Decimal | null; interestAmount?: Prisma.Decimal | null; monthlyPayment?: Prisma.Decimal | null; formulaSnapshot?: Prisma.JsonValue | null; status: string; approvedAt?: Date | null; completedAt?: Date | null; createdAt: Date }) {
     const allowed = {
       id: row.id,
       customerId: row.customerId,
@@ -2396,6 +2692,7 @@ export class CustomersService {
       annualInterestRate: row.annualInterestRate?.toFixed(4) ?? null,
       interestAmount: row.interestAmount?.toFixed(2) ?? null,
       monthlyPayment: row.monthlyPayment?.toFixed(2) ?? null,
+      version: row.version,
       status: row.status,
       approvedAt: row.approvedAt ?? null,
       completedAt: row.completedAt ?? null,

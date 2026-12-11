@@ -31,6 +31,7 @@ import { loanContractHistorySummary } from '@/lib/loan-contract-history';
 import { loanContractStatusLabel } from '@/lib/loan-contract-status-config';
 import { LoanContractStatusBadge } from '@/lib/loan-contract-status';
 import { formatVndAmount } from '@/lib/currency';
+import { loanTypeOptions } from '@/lib/loan-type-options';
 
 type Request = <T>(path: string, options?: RequestInit, accessToken?: string) => Promise<T>;
 
@@ -97,6 +98,7 @@ type LoanRequestPage = { items: LoanRequest[] };
 type Contract = {
   id: string;
   customerId: string;
+  version: number;
   contractNumber: string;
   packageName: string;
   packageCode: string | null;
@@ -188,6 +190,7 @@ type Props = {
   canViewCustomerBranch: boolean;
   canManageRequests: boolean;
   canManageContracts: boolean;
+  canManageContractDocuments: boolean;
   canReviewContracts: boolean;
   canReadLoanProducts: boolean;
 };
@@ -303,6 +306,21 @@ function dateTime(value: string) {
   }).format(new Date(value));
 }
 
+function generatedContractNumber(productCode?: string) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Ho_Chi_Minh',
+    day: '2-digit',
+    month: '2-digit',
+    year: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(new Date());
+  const part = (type: string) => parts.find((item) => item.type === type)?.value ?? '';
+  const dateCode = ['day', 'month', 'year', 'hour', 'minute'].map((type) => part(type)).join('_');
+  return `${productCode || 'CUS'}_HĐ_${dateCode}`;
+}
+
 function mergeConsecutiveStatusNotes(entries: CustomerStatusHistoryItem[]) {
   const merged: CustomerStatusHistoryItem[] = [];
   for (const entry of [...entries].reverse()) {
@@ -338,12 +356,18 @@ function ContractDetailsDialog({
   customer,
   accessToken,
   request,
+  canManageContracts,
+  canManageContractDocuments,
+  onContractUpdated,
   onClose,
 }: {
   contract: Contract | null;
   customer: Customer | null;
   accessToken: string;
   request: Request;
+  canManageContracts: boolean;
+  canManageContractDocuments: boolean;
+  onContractUpdated: (contract: Contract) => void;
   onClose: () => void;
 }) {
   const [documents, setDocuments] = useState<ContractDocument[]>([]);
@@ -353,10 +377,32 @@ function ContractDetailsDialog({
   const [historyLoading, setHistoryLoading] = useState(false);
   const [historyError, setHistoryError] = useState('');
   const [downloadingDocumentId, setDownloadingDocumentId] = useState('');
+  const [editing, setEditing] = useState(false);
+  const [savingEdit, setSavingEdit] = useState(false);
+  const [editError, setEditError] = useState('');
+  const [editContractNumber, setEditContractNumber] = useState('');
+  const [editPackageName, setEditPackageName] = useState('');
+  const [editLoanType, setEditLoanType] = useState('');
+  const [editLoanAmount, setEditLoanAmount] = useState('');
+  const [editTermMonths, setEditTermMonths] = useState('');
+  const [pendingContractDocument, setPendingContractDocument] = useState<File | null>(null);
+  const [uploadingContractDocument, setUploadingContractDocument] = useState(false);
+  const [contractDocumentUploadError, setContractDocumentUploadError] = useState('');
+  const [replacingContractDocumentId, setReplacingContractDocumentId] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<ContractDocument | null>(null);
+  const [deletingContractDocumentId, setDeletingContractDocumentId] = useState('');
+  const editInputClass = 'h-10 w-full rounded-lg border border-slate-300 bg-white px-3 text-sm text-slate-900 focus-visible:border-teal-700 focus-visible:ring-3 focus-visible:ring-teal-700/20';
+  const isEditable = canManageContracts && (contract?.status === 'PENDING_REVIEW' || contract?.status === 'REJECTED');
+  const canUploadContractDocuments = canManageContracts || canManageContractDocuments;
+  const isCatalogContract = Boolean(contract?.loanProduct);
 
   useEffect(() => {
     if (!contract) return;
     let active = true;
+    setEditing(false);
+    setPendingContractDocument(null);
+    setContractDocumentUploadError('');
+    setDeleteTarget(null);
     setDocuments([]);
     setDocumentsLoading(true);
     setDocumentsError('');
@@ -409,12 +455,141 @@ function ContractDetailsDialog({
     }
   }
 
+  async function uploadContractDocument() {
+    if (!contract || !pendingContractDocument) return;
+    if (pendingContractDocument.size === 0) {
+      setContractDocumentUploadError('Tệp tải lên đang trống.');
+      return;
+    }
+    if (pendingContractDocument.size > contractDocumentMaxBytes) {
+      setContractDocumentUploadError('Tệp không được vượt quá 25 MB.');
+      return;
+    }
+
+    setUploadingContractDocument(true);
+    setContractDocumentUploadError('');
+    const formData = new FormData();
+    formData.append('file', pendingContractDocument);
+    try {
+      const uploaded = await request<ContractDocument>(`/loan-contracts/${contract.id}/documents`, {
+        method: 'POST',
+        body: formData,
+      }, accessToken);
+      setDocuments((current) => [uploaded, ...current.filter((item) => item.id !== uploaded.id)]);
+      setPendingContractDocument(null);
+      void request<{ items: ContractHistoryItem[] }>(`/loan-contracts/${contract.id}/history`, {}, accessToken)
+        .then((result) => setHistory(result.items))
+        .catch((error: unknown) => setHistoryError(errorMessage(error, 'Không thể tải lịch sử hợp đồng.')));
+    } catch (error) {
+      setContractDocumentUploadError(errorMessage(error, 'Không thể tải tài liệu lên.'));
+    } finally {
+      setUploadingContractDocument(false);
+    }
+  }
+
+  async function deleteContractDocument() {
+    if (!contract || !deleteTarget || !canManageContractDocuments) return;
+    setDeletingContractDocumentId(deleteTarget.id);
+    setDocumentsError('');
+    try {
+      await request(`/loan-contracts/${contract.id}/documents/${deleteTarget.id}`, {
+        method: 'DELETE',
+      }, accessToken);
+      setDocuments((current) => current.filter((item) => item.id !== deleteTarget.id));
+      setDeleteTarget(null);
+      void request<{ items: ContractHistoryItem[] }>(`/loan-contracts/${contract.id}/history`, {}, accessToken)
+        .then((result) => setHistory(result.items))
+        .catch((error: unknown) => setHistoryError(errorMessage(error, 'Không thể tải lịch sử hợp đồng.')));
+    } catch (error) {
+      setDocumentsError(errorMessage(error, 'Không thể xóa tài liệu hợp đồng.'));
+    } finally {
+      setDeletingContractDocumentId('');
+    }
+  }
+
+  async function replaceContractDocument(document: ContractDocument, file: File) {
+    if (!contract) return;
+    if (file.size === 0) {
+      setDocumentsError('Tệp tải lên đang trống.');
+      return;
+    }
+    if (file.size > contractDocumentMaxBytes) {
+      setDocumentsError('Tệp không được vượt quá 25 MB.');
+      return;
+    }
+
+    setReplacingContractDocumentId(document.id);
+    setDocumentsError('');
+    const formData = new FormData();
+    formData.append('file', file);
+    try {
+      const replacement = await request<ContractDocument>(
+        `/loan-contracts/${contract.id}/documents/${document.id}`,
+        { method: 'PUT', body: formData },
+        accessToken,
+      );
+      setDocuments((current) => [
+        replacement,
+        ...current.filter((item) => item.id !== document.id && item.id !== replacement.id),
+      ]);
+      void request<{ items: ContractHistoryItem[] }>(`/loan-contracts/${contract.id}/history`, {}, accessToken)
+        .then((result) => setHistory(result.items))
+        .catch((error: unknown) => setHistoryError(errorMessage(error, 'Không thể tải lịch sử hợp đồng.')));
+    } catch (error) {
+      setDocumentsError(errorMessage(error, 'Không thể thay thế tài liệu hợp đồng.'));
+    } finally {
+      setReplacingContractDocumentId('');
+    }
+  }
+
+  function startEditing() {
+    if (!contract || !isEditable) return;
+    setEditContractNumber(contract.contractNumber);
+    setEditPackageName(contract.packageName);
+    setEditLoanType(contract.loanType ?? '');
+    setEditLoanAmount(contract.loanAmount ?? '');
+    setEditTermMonths(contract.termMonths === null ? '' : String(contract.termMonths));
+    setEditError('');
+    setEditing(true);
+  }
+
+  async function saveContractChanges(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!contract || !isEditable) return;
+    if (!editLoanType.trim()) {
+      setEditError('Vui lòng nhập hoặc chọn loại khoản vay.');
+      return;
+    }
+    setSavingEdit(true);
+    setEditError('');
+    try {
+      const updated = await request<Contract>(`/loan-contracts/${contract.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          version: contract.version,
+          contractNumber: isCatalogContract ? undefined : editContractNumber.trim(),
+          packageName: editPackageName.trim(),
+          loanType: editLoanType.trim(),
+          loanAmount: editLoanAmount.trim() || null,
+          termMonths: editTermMonths ? Number(editTermMonths) : null,
+        }),
+      }, accessToken);
+      onContractUpdated(updated);
+      setEditing(false);
+    } catch (error) {
+      setEditError(errorMessage(error, 'Không thể cập nhật hợp đồng.'));
+    } finally {
+      setSavingEdit(false);
+    }
+  }
+
   return (
+    <>
     <Dialog
       open={Boolean(contract)}
       disablePointerDismissal
       onOpenChange={(open) => {
-        if (!open) onClose();
+        if (!open && !savingEdit && !uploadingContractDocument && !replacingContractDocumentId && !deletingContractDocumentId) onClose();
       }}
     >
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-3xl" closeLabel="Đóng">
@@ -424,8 +599,11 @@ function ContractDetailsDialog({
         </DialogHeader>
         {contract && (
           <div className="min-h-0 space-y-5 overflow-y-auto pr-2">
-            <section aria-labelledby="contract-details-heading">
-              <h3 id="contract-details-heading" className="font-semibold text-slate-900">Thông tin hồ sơ</h3>
+            {!editing && <section aria-labelledby="contract-details-heading">
+              <div className="flex items-center justify-between gap-3">
+                <h3 id="contract-details-heading" className="font-semibold text-slate-900">Thông tin hồ sơ</h3>
+                {isEditable && !editing && <Button type="button" variant="outline" onClick={startEditing}>Cập nhật thông tin</Button>}
+              </div>
               <dl className="mt-2 grid gap-x-6 sm:grid-cols-2">
                 {[
                   ['Khách hàng', customer?.fullName ?? '—'],
@@ -454,10 +632,132 @@ function ContractDetailsDialog({
                   </div>
                 ))}
               </dl>
-            </section>
+            </section>}
+
+            {editing && (
+              <form id="edit-contract-form" onSubmit={saveContractChanges} className="grid gap-3 border-t border-slate-200 pt-4">
+                <h3 className="font-semibold text-slate-900">Cập nhật thông tin hợp đồng</h3>
+                <label className="grid gap-1 text-xs font-medium text-slate-700">
+                  Số hợp đồng
+                  <input
+                    value={editContractNumber}
+                    onChange={(event) => setEditContractNumber(event.target.value)}
+                    readOnly={isCatalogContract}
+                    required
+                    minLength={2}
+                    maxLength={120}
+                    className={editInputClass}
+                  />
+                  {isCatalogContract && <span className="font-normal text-slate-500">Số hợp đồng do hệ thống tạo và không thể thay đổi.</span>}
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-slate-700">
+                  Tên gói vay
+                  <input
+                    value={editPackageName}
+                    onChange={(event) => setEditPackageName(event.target.value)}
+                    required
+                    minLength={2}
+                    maxLength={200}
+                    className={editInputClass}
+                  />
+                </label>
+                {isCatalogContract ? (
+                  <label className="grid gap-1 text-xs font-medium text-slate-700">
+                    Loại khoản vay
+                    <input
+                      value={editLoanType}
+                      onChange={(event) => setEditLoanType(event.target.value)}
+                      required
+                      minLength={2}
+                      maxLength={120}
+                      className={editInputClass}
+                    />
+                  </label>
+                ) : contract.loanType && !loanTypeOptions.some((option) => option === contract.loanType) ? (
+                  <label className="grid gap-1 text-xs font-medium text-slate-700">
+                    Loại khoản vay
+                    <input
+                      value={editLoanType}
+                      onChange={(event) => setEditLoanType(event.target.value)}
+                      required
+                      minLength={2}
+                      maxLength={120}
+                      className={editInputClass}
+                    />
+                  </label>
+                ) : (
+                  <label className="grid gap-1 text-xs font-medium text-slate-700">
+                    Loại khoản vay
+                    <Select value={editLoanType || undefined} onValueChange={(value) => {
+                      if (typeof value === 'string') setEditLoanType(value);
+                    }}>
+                      <SelectTrigger className="h-10 w-full bg-white"><SelectValue placeholder="Chọn loại khoản vay" /></SelectTrigger>
+                      <SelectContent align="start">{loanTypeOptions.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}</SelectContent>
+                    </Select>
+                  </label>
+                )}
+                <label className="grid gap-1 text-xs font-medium text-slate-700">
+                  Số tiền vay (₫)
+                  <input
+                    value={editLoanAmount}
+                    onChange={(event) => setEditLoanAmount(event.target.value)}
+                    type="number"
+                    min={contract.loanProduct?.minAmount ?? '0'}
+                    max={contract.loanProduct?.maxAmount ?? undefined}
+                    step="0.01"
+                    required={isCatalogContract}
+                    className={editInputClass}
+                  />
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-slate-700">
+                  Kỳ hạn (tháng)
+                  <input
+                    value={editTermMonths}
+                    onChange={(event) => setEditTermMonths(event.target.value)}
+                    type="number"
+                    min={contract.loanProduct?.minTermMonths ?? 1}
+                    max={contract.loanProduct?.maxTermMonths ?? 1200}
+                    step="1"
+                    required={isCatalogContract}
+                    className={editInputClass}
+                  />
+                </label>
+                <p className="text-xs text-slate-600">Sau khi lưu, hợp đồng sẽ được chuyển về trạng thái Chờ duyệt.</p>
+                {editError && <p role="alert" className="text-sm text-red-700">{editError}</p>}
+              </form>
+            )}
 
             <section aria-labelledby="contract-documents-heading">
-              <h3 id="contract-documents-heading" className="font-semibold text-slate-900">Tài liệu liên quan</h3>
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <h3 id="contract-documents-heading" className="font-semibold text-slate-900">Tài liệu liên quan</h3>
+                {canUploadContractDocuments && <label className="inline-flex min-h-10 shrink-0 cursor-pointer items-center rounded-lg border border-slate-300 bg-white px-3 text-sm font-medium text-slate-700 hover:bg-slate-50">
+                  Bổ sung tài liệu
+                  <input
+                    type="file"
+                    accept={contractDocumentAccept}
+                    disabled={savingEdit || uploadingContractDocument || Boolean(replacingContractDocumentId) || Boolean(deletingContractDocumentId)}
+                    className="sr-only"
+                    aria-label="Chọn tài liệu bổ sung cho hợp đồng"
+                    onChange={(event) => {
+                      setPendingContractDocument(event.currentTarget.files?.[0] ?? null);
+                      setContractDocumentUploadError('');
+                      event.currentTarget.value = '';
+                    }}
+                  />
+                </label>}
+              </div>
+              {pendingContractDocument && canUploadContractDocuments && <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-slate-600">
+                <span className="min-w-0 flex-1 break-all">{pendingContractDocument.name} · {formatContractFileSize(pendingContractDocument.size)}</span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={savingEdit || uploadingContractDocument}
+                  onClick={() => void uploadContractDocument()}
+                >
+                  {uploadingContractDocument ? 'Đang tải lên…' : 'Tải lên tài liệu'}
+                </Button>
+              </div>}
+              {contractDocumentUploadError && <p role="alert" className="mt-2 text-xs text-red-600">{contractDocumentUploadError}</p>}
               {documentsError && <p role="alert" className="mt-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">{documentsError}</p>}
               {documentsLoading && documents.length === 0
                 ? <p className="py-3 text-sm text-slate-600">Đang tải tài liệu…</p>
@@ -473,13 +773,46 @@ function ContractDetailsDialog({
                             {document.uploadedBy ? ` · ${document.uploadedBy.displayName}` : ''}
                           </p>
                         </div>
+                        {canManageContractDocuments && (
+                          <label
+                            className={`${buttonVariants({ variant: 'ghost', size: 'icon' })} cursor-pointer`}
+                            aria-label={`Thay thế ${document.fileName}`}
+                            title={replacingContractDocumentId === document.id ? `Đang thay thế ${document.fileName}` : `Thay thế ${document.fileName}`}
+                          >
+                            <Upload aria-hidden="true" />
+                            <input
+                              type="file"
+                              accept={contractDocumentAccept}
+                              disabled={savingEdit || uploadingContractDocument || Boolean(replacingContractDocumentId) || Boolean(deletingContractDocumentId)}
+                              className="sr-only"
+                              aria-label={`Chọn tài liệu thay thế cho ${document.fileName}`}
+                              onChange={(event) => {
+                                const file = event.currentTarget.files?.[0];
+                                event.currentTarget.value = '';
+                                if (file) void replaceContractDocument(document, file);
+                              }}
+                            />
+                          </label>
+                        )}
+                        {canManageContractDocuments && <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="text-destructive"
+                          aria-label={`Xóa ${document.fileName}`}
+                          title={`Xóa ${document.fileName}`}
+                          disabled={Boolean(deletingContractDocumentId) || Boolean(replacingContractDocumentId) || uploadingContractDocument}
+                          onClick={() => setDeleteTarget(document)}
+                        >
+                          <Trash2 aria-hidden="true" />
+                        </Button>}
                         <Button
                           type="button"
                           variant="ghost"
                           size="icon"
                           aria-label={`Tải xuống ${document.fileName}`}
                           title={`Tải xuống ${document.fileName}`}
-                          disabled={Boolean(downloadingDocumentId)}
+                          disabled={Boolean(downloadingDocumentId) || Boolean(replacingContractDocumentId)}
                           onClick={() => void downloadContractDocument(document)}
                         >
                           <Download aria-hidden="true" />
@@ -511,10 +844,38 @@ function ContractDetailsDialog({
           </div>
         )}
         <DialogFooter className="shrink-0">
-          <Button type="button" variant="outline" onClick={onClose}>Đóng</Button>
+          {editing && (
+            <>
+              <Button type="button" variant="outline" disabled={savingEdit || uploadingContractDocument || Boolean(replacingContractDocumentId) || Boolean(deletingContractDocumentId)} onClick={() => {
+                setEditing(false);
+                setEditError('');
+              }}>Hủy</Button>
+              <Button type="submit" form="edit-contract-form" disabled={savingEdit || uploadingContractDocument || Boolean(replacingContractDocumentId) || Boolean(deletingContractDocumentId)} variant="default">{savingEdit ? 'Đang lưu…' : 'Lưu thay đổi'}</Button>
+            </>
+          )}
+          <Button type="button" variant="outline" disabled={savingEdit || uploadingContractDocument || Boolean(replacingContractDocumentId) || Boolean(deletingContractDocumentId)} onClick={onClose}>Đóng</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
+    <Dialog open={Boolean(deleteTarget)} onOpenChange={(open) => {
+      if (!open && !deletingContractDocumentId) setDeleteTarget(null);
+    }}>
+      <DialogContent className="sm:max-w-md" closeLabel="Đóng">
+        <DialogHeader>
+          <DialogTitle>Xóa tài liệu hợp đồng?</DialogTitle>
+          <DialogDescription>
+            {deleteTarget ? `Tài liệu “${deleteTarget.fileName}” sẽ bị ẩn khỏi danh sách. Đây là xóa mềm và thao tác được ghi vào lịch sử hợp đồng.` : ''}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={Boolean(deletingContractDocumentId)} onClick={() => setDeleteTarget(null)}>Hủy</Button>
+          <Button type="button" variant="destructive" disabled={Boolean(deletingContractDocumentId)} onClick={() => void deleteContractDocument()}>
+            {deletingContractDocumentId ? 'Đang xóa…' : 'Xóa tài liệu'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+    </>
   );
 }
 
@@ -532,6 +893,7 @@ export function CustomerWorkspace({
   canViewCustomerBranch,
   canManageRequests,
   canManageContracts,
+  canManageContractDocuments,
   canReviewContracts,
   canReadLoanProducts,
 }: Props) {
@@ -707,25 +1069,52 @@ export function CustomerWorkspace({
     setCustomerListError(false);
     setCustomerPageJumpError('');
     if (!usePageIndex) setCustomers([]);
-    const query = new URLSearchParams({ take: String(customerPageSize + 1) });
-    if (search.trim()) query.set('search', search.trim());
-    if (statusFilter !== 'ALL') query.set('status', statusFilter);
-    if (branchFilter !== 'ALL') query.set('branchId', branchFilter);
-    if (usePageIndex) {
-      query.set('page', String(targetPage));
-      query.set('pageSize', String(customerPageSize));
-    } else if (cursor) query.set('cursor', cursor);
+    const buildQuery = (pageIndex?: number) => {
+      const query = new URLSearchParams({ take: String(customerPageSize + 1) });
+      if (search.trim()) query.set('search', search.trim());
+      if (statusFilter !== 'ALL') query.set('status', statusFilter);
+      if (branchFilter !== 'ALL') query.set('branchId', branchFilter);
+      if (pageIndex !== undefined) {
+        query.set('page', String(pageIndex));
+        query.set('pageSize', String(customerPageSize));
+      } else if (cursor) query.set('cursor', cursor);
+      return query;
+    };
     try {
-      const results = await request<Customer[]>(`/customers?${query}`, {}, accessToken);
+      let resolvedPage = targetPage;
+      let results = await request<Customer[]>(`/customers?${buildQuery(usePageIndex ? targetPage : undefined)}`, {}, accessToken);
       if (version !== customerListRequestVersion.current) return;
       if (usePageIndex && targetPage > 1 && results.length === 0) {
-        setCustomerPageJumpError(`Không có dữ liệu ở trang ${targetPage}. Vẫn đang ở trang ${customerPage}.`);
-        return;
+        if (targetPage > customerPage && !hasNextCustomerPage) {
+          resolvedPage = customerPage;
+          results = customers;
+        } else {
+          let lowerBound = targetPage > customerPage ? customerPage : 1;
+          let upperBound = targetPage;
+          let lowerPageResults = lowerBound === customerPage ? customers : [];
+          while (upperBound - lowerBound > 1) {
+            const probePage = Math.floor((lowerBound + upperBound) / 2);
+            const probeResults = await request<Customer[]>(`/customers?${buildQuery(probePage)}`, {}, accessToken);
+            if (version !== customerListRequestVersion.current) return;
+            if (probeResults.length > 0) {
+              lowerBound = probePage;
+              lowerPageResults = probeResults;
+            } else {
+              upperBound = probePage;
+            }
+          }
+          if (lowerPageResults.length === 0) {
+            lowerPageResults = await request<Customer[]>(`/customers?${buildQuery(lowerBound)}`, {}, accessToken);
+            if (version !== customerListRequestVersion.current) return;
+          }
+          resolvedPage = lowerBound;
+          results = lowerPageResults;
+        }
       }
       setCustomers(results.slice(0, customerPageSize));
       setHasNextCustomerPage(results.length > customerPageSize);
-      setCustomerPage(targetPage);
-      setCustomerPageDraft(String(targetPage));
+      setCustomerPage(resolvedPage);
+      setCustomerPageDraft(String(resolvedPage));
       if (usePageIndex) {
         customerPageJumpActive.current = true;
         customerPageCursors.current = [undefined];
@@ -1396,6 +1785,10 @@ export function CustomerWorkspace({
   async function createContract(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
+    if (!contractProduct && !loanType) {
+      setError('Vui lòng chọn loại khoản vay.');
+      return;
+    }
     if (contractAmountError || contractTermError || (contractProduct && hasFormulaInputErrors)) return;
     if (contractDocumentError) {
       setError(contractDocumentError);
@@ -1515,12 +1908,14 @@ export function CustomerWorkspace({
         className={`mb-4 grid min-w-0 gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:grid-cols-2 ${canReadBranches && canViewCustomerBranch ? (canManageCustomers ? 'xl:grid-cols-5' : 'xl:grid-cols-4') : (canManageCustomers ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}`}
         aria-label="Tìm kiếm và lọc khách hàng"
       >
-        <div className="relative grid min-w-0 content-start gap-1 sm:col-span-2 xl:col-span-2">
+        <div className="grid min-w-0 content-start gap-1 sm:col-span-2 xl:col-span-2">
           <label className="text-sm font-medium text-slate-800" htmlFor="customer-search">Tìm khách hàng</label>
-          <Input id="customer-search" aria-label="Tìm khách hàng" type="search" value={search} onChange={(event) => { setSearch(event.target.value); setCustomerPage(1); }} placeholder="Tìm tên, số điện thoại, email" className="h-11 bg-white pr-9 text-sm md:h-10 [&::-webkit-search-cancel-button]:hidden" />
-          {search && <button type="button" aria-label="Xóa tìm kiếm" onClick={() => { setSearch(''); setCustomerPage(1); }} className="absolute right-2 top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800">
-            <X aria-hidden="true" className="size-4" />
-          </button>}
+          <div className="relative min-w-0">
+            <Input id="customer-search" aria-label="Tìm khách hàng" type="search" value={search} onChange={(event) => { setSearch(event.target.value); setCustomerPage(1); setLoading(true); }} placeholder="Tìm tên, số điện thoại, email" className="h-11 bg-white pr-9 text-sm md:h-10 [&::-webkit-search-cancel-button]:hidden" />
+            {search && <button type="button" aria-label="Xóa tìm kiếm" onClick={() => { setSearch(''); setCustomerPage(1); }} className="absolute right-1 top-1/2 grid size-8 -translate-y-1/2 place-items-center rounded-md text-slate-500 hover:bg-slate-100 hover:text-slate-800">
+              <X aria-hidden="true" className="size-4" />
+            </button>}
+          </div>
         </div>
         <div className="grid min-w-0 gap-1">
           <span id="customer-status-filter-label" className="text-sm font-medium text-slate-800">Trạng thái</span>
@@ -1663,7 +2058,7 @@ export function CustomerWorkspace({
             : visibleCustomers.length
               ? <>
                 {canAssignCustomers && <form onSubmit={bulkAssignAdviser} className="grid gap-3 border-b border-slate-200 bg-slate-50 p-4 sm:grid-cols-2 xl:grid-cols-[minmax(9rem,auto)_minmax(12rem,1fr)_minmax(12rem,1fr)_auto_auto] xl:items-end">
-                  <p className="text-sm font-medium text-slate-800" aria-live="polite">Đã chọn {bulkSelectedCustomers.size}/{MAX_BULK_ASSIGNMENT_CUSTOMERS} khách hàng</p>
+                  <p className="text-sm font-medium text-slate-800" aria-live="polite">Đã chọn {bulkSelectedCustomers.size}/{MAX_BULK_ASSIGNMENT_CUSTOMERS}</p>
                   <label className="grid min-w-0 gap-1 text-sm font-medium text-slate-800">
                     Nhân viên chăm sóc
                     <Select
@@ -1687,9 +2082,9 @@ export function CustomerWorkspace({
                   <button type="submit" disabled={saving || bulkSelectedCustomers.size === 0 || !bulkAdviserId || !eligibleBulkAdvisers.some((adviser) => adviser.id === bulkAdviserId)} className="h-10 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-foreground hover:bg-primary/85 disabled:cursor-not-allowed disabled:opacity-50">
                     {saving ? 'Đang phân công…' : 'Phân công'}
                   </button>
-                  <button type="button" disabled={saving || bulkSelectedCustomers.size === 0} onClick={() => { setBulkSelectedCustomers(new Map()); setBulkAdviserId(''); setBulkAssignmentReason(''); }} className={secondaryButtonClass}>
+                  {/* <button type="button" disabled={saving || bulkSelectedCustomers.size === 0} onClick={() => { setBulkSelectedCustomers(new Map()); setBulkAdviserId(''); setBulkAssignmentReason(''); }} className={secondaryButtonClass}>
                     Bỏ chọn
-                  </button>
+                  </button> */}
                   {bulkSelectedCustomers.size > 0 && !canReadUsers && <p className="text-xs text-amber-800 sm:col-span-2 xl:col-span-full">Bạn cần quyền đọc danh sách nhân viên để chọn người chăm sóc.</p>}
                   {bulkSelectedCustomers.size > 0 && canReadUsers && eligibleBulkAdvisers.length === 0 && <p className="text-xs text-amber-800 sm:col-span-2 xl:col-span-full">Không có nhân viên ADVISING đang hoạt động trong phạm vi chi nhánh của toàn bộ khách đã chọn.</p>}
                 </form>}
@@ -1820,14 +2215,23 @@ export function CustomerWorkspace({
                   </p>
                 </div>
                 {selectedPhoneTelUri && (
-                  <QRCodeSVG
-                    value={selectedPhoneTelUri}
-                    size={96}
-                    level="M"
-                    marginSize={4}
-                    title={`Mã QR gọi đến ${selected.phone}`}
-                    className="mr-10 mt-1 size-20 xl:mr-0 xl:size-24"
-                  />
+                  <a
+                    href={selectedPhoneTelUri}
+                    aria-label={`Gọi cho ${selected.fullName} theo số ${selected.phone}`}
+                    onClick={(event) => {
+                      if (!window.matchMedia('(max-width: 1279px)').matches) event.preventDefault();
+                    }}
+                    className="mr-10 mt-1 inline-flex rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-700 xl:mr-0"
+                  >
+                    <QRCodeSVG
+                      value={selectedPhoneTelUri}
+                      size={96}
+                      level="M"
+                      marginSize={4}
+                      title={`Chạm để gọi hoặc quét mã gọi đến ${selected.phone}`}
+                      className="size-20 xl:size-24"
+                    />
+                  </a>
                 )}
                 <button
                   ref={mobileDetailCloseRef}
@@ -2269,39 +2673,69 @@ export function CustomerWorkspace({
                     <div className="flex items-center justify-between gap-3">
                       <h3 id="contracts-heading" className="font-semibold text-slate-950">Hợp đồng</h3>
                       {canManageContracts && <button type="button" onClick={() => {
-                        if (showContractForm) setContractDocument(null);
-                        setShowContractForm(!showContractForm);
-                      }} className="text-sm font-semibold text-teal-700 hover:underline">{showContractForm ? 'Đóng biểu mẫu' : 'Tạo hợp đồng'}</button>}
+                        setContractNumber(generatedContractNumber(contractProduct?.code));
+                        setShowContractForm(true);
+                      }} className="text-sm font-semibold text-teal-700 hover:underline">Tạo hợp đồng</button>}
                     </div>
-                    {showContractForm && <form onSubmit={createContract} className="mt-3 grid gap-2 rounded-lg border border-slate-200 p-3">
+                    <Dialog open={showContractForm} onOpenChange={(open) => {
+                      if (!open) setContractDocument(null);
+                      setShowContractForm(open);
+                    }}>
+                      {canManageContracts && <DialogContent className="max-h-[85dvh] sm:max-w-2xl" closeLabel="Đóng">
+                        <DialogHeader className="pr-10">
+                          <DialogTitle>Tạo hợp đồng</DialogTitle>
+                          <DialogDescription>Nhập thông tin hợp đồng cho khách hàng {selected.fullName}.</DialogDescription>
+                        </DialogHeader>
+                        <form onSubmit={createContract} className="grid gap-2">
                       {requests.length > 0 && <label className="grid gap-1 text-xs font-medium text-slate-700">Tạo từ yêu cầu vay
                         <Select value={contractLoanRequestId || 'NO_REQUEST'} onValueChange={(value) => {
                           if (typeof value !== 'string') return;
                           const requestId = value === 'NO_REQUEST' ? '' : value;
                           const loanRequest = requests.find((item) => item.id === requestId);
+                          const nextProductId = requestId ? loanRequest?.productId ?? '' : contractProductId;
                           setContractLoanRequestId(requestId);
-                          if (loanRequest?.productId) setContractProductId(loanRequest.productId);
+                          setContractProductId(nextProductId);
+                          setContractNumber(generatedContractNumber(activeLoanProducts.find((product) => product.id === nextProductId)?.code));
+                          if (!nextProductId) setLoanType('');
                           if (loanRequest?.requestedAmount) setContractLoanAmount(loanRequest.requestedAmount);
                           if (loanRequest?.requestedTermMonths) setTermMonths(String(loanRequest.requestedTermMonths));
                           setPackageName(loanRequest?.topic ?? '');
                           setLoanCalculation(null);
                         }}>
-                          <SelectTrigger className="w-full bg-white"><SelectValue placeholder="Không gắn yêu cầu" /></SelectTrigger>
-                          <SelectContent align="start"><SelectItem value="NO_REQUEST">Không gắn yêu cầu</SelectItem>{requests.map((item) => <SelectItem key={item.id} value={item.id}>{item.topic} · {date(item.createdAt)}</SelectItem>)}</SelectContent>
+                          <SelectTrigger className="w-full bg-white">
+                            <SelectValue placeholder="Không gắn yêu cầu">
+                              {(value) => {
+                                if (value === 'NO_REQUEST') return 'Không gắn yêu cầu';
+                                const selectedRequest = requests.find((item) => item.id === value);
+                                return selectedRequest
+                                  ? `${selectedRequest.topic} · ${date(selectedRequest.createdAt)}`
+                                  : 'Yêu cầu vay không khả dụng';
+                              }}
+                            </SelectValue>
+                          </SelectTrigger>
+                          <SelectContent align="start"><SelectItem value="NO_REQUEST">Không gắn yêu cầu</SelectItem>{requests.map((item) => {
+                            const requestLabel = `${item.topic} · ${date(item.createdAt)}`;
+                            return <SelectItem key={item.id} value={item.id} label={requestLabel}>{requestLabel}</SelectItem>;
+                          })}</SelectContent>
                         </Select>
                       </label>}
                       {canReadLoanProducts && <label className="grid gap-1 text-xs font-medium text-slate-700">Sản phẩm vay
                         <Select value={contractProductId || 'NO_PRODUCT'} onValueChange={(value) => {
                           if (typeof value !== 'string') return;
-                          setContractProductId(value === 'NO_PRODUCT' ? '' : value);
+                          const nextProductId = value === 'NO_PRODUCT' ? '' : value;
+                          setContractProductId(nextProductId);
+                          setContractNumber(generatedContractNumber(activeLoanProducts.find((product) => product.id === nextProductId)?.code));
+                          if (!nextProductId) setLoanType('');
                           setLoanCalculation(null);
                         }}>
                           <SelectTrigger className="w-full bg-white"><SelectValue placeholder="Hợp đồng ngoài danh mục">{contractProduct?.name ?? 'Hợp đồng ngoài danh mục'}</SelectValue></SelectTrigger>
                           <SelectContent align="start"><SelectItem value="NO_PRODUCT">Hợp đồng ngoài danh mục</SelectItem>{activeLoanProducts.map((product) => <SelectItem key={product.id} value={product.id} label={product.name}>{product.name} · {product.code}</SelectItem>)}</SelectContent>
                         </Select>
                       </label>}
-                      <label className="sr-only" htmlFor="contract-number">Số hợp đồng</label>
-                      <input id="contract-number" value={contractNumber} onChange={(event) => setContractNumber(event.target.value)} required minLength={2} placeholder="Số hợp đồng" className={inputClass} />
+                      <label className="grid gap-1 text-xs font-medium text-slate-700" htmlFor="contract-number">Số hợp đồng
+                        <input id="contract-number" value={contractNumber} onChange={(event) => setContractNumber(event.target.value)} readOnly={Boolean(contractProduct)} required minLength={2} maxLength={120} className={inputClass} />
+                        <span className="font-normal text-slate-500">{contractProduct ? 'Mã sản phẩm và ngày tạo do hệ thống sinh.' : 'Tự điền theo mã CUS; có thể chỉnh sửa.'}</span>
+                      </label>
                       {contractProduct ? <>
                         <label className="grid gap-1 text-xs font-medium text-slate-700">Số tiền khách vay (₫)
                           <input value={contractLoanAmount} onChange={(event) => { setContractLoanAmount(event.target.value); setLoanCalculation(null); }} type="number" min={contractProduct.minAmount ?? undefined} max={contractProduct.maxAmount ?? undefined} step="0.01" required aria-invalid={Boolean(contractAmountError)} aria-describedby="contract-amount-bounds contract-amount-error" className={inputClass} />
@@ -2333,8 +2767,12 @@ export function CustomerWorkspace({
                       </> : <>
                         <label className="sr-only" htmlFor="package-name">Tên gói vay</label>
                         <input id="package-name" value={packageName} onChange={(event) => setPackageName(event.target.value)} required minLength={2} placeholder="Tên gói vay" className={inputClass} />
-                        <label className="sr-only" htmlFor="loan-type">Loại khoản vay</label>
-                        <input id="loan-type" value={loanType} onChange={(event) => setLoanType(event.target.value)} placeholder="Loại khoản vay" className={inputClass} />
+                        <label className="grid gap-1 text-xs font-medium text-slate-700">Loại khoản vay *
+                          <Select value={loanType || undefined} onValueChange={(value) => { if (typeof value === 'string') setLoanType(value); }}>
+                            <SelectTrigger className="w-full bg-white"><SelectValue placeholder="Chọn loại khoản vay" /></SelectTrigger>
+                            <SelectContent align="start">{loanTypeOptions.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}</SelectContent>
+                          </Select>
+                        </label>
                         <label className="sr-only" htmlFor="term-months">Kỳ hạn tháng</label>
                         <input id="term-months" value={termMonths} onChange={(event) => { setTermMonths(event.target.value); setLoanCalculation(null); }} type="number" min="1" max="1200" placeholder="Kỳ hạn (tháng)" className={inputClass} />
                       </>}
@@ -2375,8 +2813,15 @@ export function CustomerWorkspace({
                         </div>}
                         {contractDocumentError && <p role="alert" className="text-xs text-red-600">{contractDocumentError}</p>}
                       </div>
-                      <button disabled={saving || Boolean(contractDocumentError) || Boolean(contractProduct && (formulaInputsLoading || formulaInputsError || !currentLoanCalculation))} className={secondaryButtonClass}>Tạo hợp đồng chờ duyệt</button>
-                    </form>}
+                          <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-end">
+                            <Button type="button" variant="outline" disabled={saving} onClick={() => setShowContractForm(false)}>Hủy</Button>
+                            <Button type="submit" disabled={saving || Boolean(contractDocumentError) || Boolean(contractProduct && (formulaInputsLoading || formulaInputsError || !currentLoanCalculation))}>
+                              {saving ? 'Đang tạo…' : 'Tạo hợp đồng chờ duyệt'}
+                            </Button>
+                          </DialogFooter>
+                        </form>
+                      </DialogContent>}
+                    </Dialog>
                     {contracts.length
                       ? <ul className="mt-2 space-y-2">
                         {contracts.map((item) => <li className="rounded-lg bg-slate-50 p-3 text-sm" key={item.id}>
@@ -2440,6 +2885,12 @@ export function CustomerWorkspace({
         customer={selected}
         accessToken={accessToken}
         request={request}
+        canManageContracts={canManageContracts}
+        canManageContractDocuments={canManageContractDocuments}
+        onContractUpdated={(updated) => {
+          setContracts((current) => current.map((item) => item.id === updated.id ? updated : item));
+          setViewingContract(updated);
+        }}
         onClose={() => setViewingContract(null)}
       />
     </main>

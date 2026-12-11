@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
-import { ForbiddenException } from '@nestjs/common';
+import { ConflictException, ForbiddenException } from '@nestjs/common';
 import { TextDecoder } from 'node:util';
 import { AccessScope, LoanContractStatus, LoanProductStatus, LoanRequestSource, LoanRequestStatus, Prisma } from '../generated/prisma/client.js';
 import { CustomersService } from './customers.service.js';
@@ -34,6 +34,7 @@ describe('CustomersService contract approval', () => {
     customer = { id: contract.customerId, branchId: contract.branchId, createdById: 'owner-id', status: 'QUALIFIED', assignments: [] };
     tx = {
       loanProduct: {
+        findUnique: jest.fn(async () => ({ status: LoanProductStatus.ACTIVE, currentFormulaVersion: 1 })),
         updateMany: jest.fn(async () => ({ count: 1 })),
         update: jest.fn(async ({ data }: any) => ({
           id: 'product-id',
@@ -73,9 +74,27 @@ describe('CustomersService contract approval', () => {
           createdAt: new Date('2026-11-26T00:00:00.000Z'),
           uploadedBy: { displayName: 'Consultant', username: 'adviser' },
         })),
+        findFirst: jest.fn(async () => ({
+          id: 'document-id',
+          contractId: contract.id,
+          fileName: 'loan-document.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 123,
+          storageKey: 'existing-document',
+        })),
+        update: jest.fn(async () => undefined),
+        updateMany: jest.fn(async () => ({ count: 1 })),
       },
       loanContractChangeHistory: { create: jest.fn(async () => undefined) },
       loanContract: {
+        findFirst: jest.fn(async () => null),
+        findUnique: jest.fn(async () => null),
+        create: jest.fn(async ({ data }: any) => ({
+          id: 'created-contract-id',
+          createdAt: new Date('2026-12-10T00:00:00.000Z'),
+          status: 'PENDING_REVIEW',
+          ...data,
+        })),
         update: jest.fn(async ({ data }: any) => ({ ...contract, ...data, status: LoanContractStatus.APPROVED })),
         updateMany: jest.fn(async () => ({ count: 1 })),
       },
@@ -102,6 +121,15 @@ describe('CustomersService contract approval', () => {
         findUnique: jest.fn(async () => null),
         findMany: jest.fn(async () => []),
       },
+      loanProductFormulaVersion: {
+        findUnique: jest.fn(async () => ({
+          id: 'formula-version-id',
+          version: 1,
+          interestFormula: 'principal * annualInterestRate / 100',
+          monthlyPaymentFormula: 'principal / termMonths',
+          variables: {},
+        })),
+      },
       branch: {
         findMany: jest.fn(async () => []),
         findFirst: jest.fn(async () => ({ id: 'new-branch-id' })),
@@ -122,7 +150,17 @@ describe('CustomersService contract approval', () => {
       },
       loanContractStatusHistory: { findMany: jest.fn(async () => []) },
       loanContractChangeHistory: { findMany: jest.fn(async () => []) },
-      loanContractDocument: { findMany: jest.fn(async () => []) },
+      loanContractDocument: {
+        findMany: jest.fn(async () => []),
+        findFirst: jest.fn(async () => ({
+          id: 'document-id',
+          contractId: contract.id,
+          fileName: 'loan-document.pdf',
+          mimeType: 'application/pdf',
+          sizeBytes: 123,
+          storageKey: 'existing-document',
+        })),
+      },
       $transaction: jest.fn(async (callback: (transaction: any) => Promise<unknown>) => callback(tx)),
     };
     access = {
@@ -141,6 +179,229 @@ describe('CustomersService contract approval', () => {
       read: jest.fn(),
     };
     service = new CustomersService(prisma, access, audit, documentStorage);
+  });
+
+  it('searches customers by both accented and normalized Vietnamese names', async () => {
+    access.hasPermission.mockImplementation(async (_userId: string, permission: string, scope: AccessScope) =>
+      permission === 'customers.read' && scope === AccessScope.ALL);
+
+    await service.list(actor, { search: 'hoang ngoc anh (mau 008)' });
+
+    expect(prisma.customer.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        OR: expect.arrayContaining([
+          { fullName: { contains: 'hoang ngoc anh (mau 008)', mode: 'insensitive' } },
+          { normalizedName: { contains: 'hoang ngoc anh mau 008', mode: 'insensitive' } },
+        ]),
+      }),
+    }));
+    const listQuery = prisma.customer.findMany.mock.calls[0][0];
+    expect(listQuery.where.OR).not.toContainEqual({ phoneNormalized: { contains: '008' } });
+  });
+
+  it('generates and enforces the product-code contract number for catalog products', async () => {
+    const product = {
+      id: 'loan-product-id',
+      branchId: customer.branchId,
+      code: 'LP_SHORT',
+      name: 'Short-term support',
+      loanType: 'Gói hỗ trợ ngắn hạn',
+      source: 'Internal',
+      description: null,
+      minTermMonths: 1,
+      maxTermMonths: 24,
+      minAmount: null,
+      maxAmount: null,
+      annualInterestRate: new Prisma.Decimal('10'),
+      status: LoanProductStatus.ACTIVE,
+      currentFormulaVersion: 1,
+    };
+    const formula = {
+      id: 'formula-version-id',
+      version: 1,
+      interestFormula: 'principal * annualInterestRate / 100',
+      monthlyPaymentFormula: 'principal / termMonths',
+      variables: {},
+    };
+    prisma.loanProduct.findUnique.mockResolvedValue(product);
+    prisma.loanProductFormulaVersion.findUnique.mockResolvedValue(formula);
+    jest.spyOn(service, 'calculateLoanProduct').mockResolvedValue({
+      productId: product.id,
+      formulaVersion: 1,
+      inputs: {},
+      outputs: { interestAmount: '100', monthlyPayment: '100', totalRepayment: '1100' },
+    });
+
+    await service.createLoanContract(actor, {
+      customerId: customer.id,
+      productId: product.id,
+      contractNumber: 'CONSULTANT-EDITED-NUMBER',
+      loanAmount: '1000',
+      termMonths: 10,
+    });
+
+    const createdData = tx.loanContract.create.mock.calls[0][0].data;
+    expect(createdData.contractNumber).toMatch(/^LP_SHORT_HĐ_\d{2}_\d{2}_\d{2}_\d{2}_\d{2}$/);
+    expect(createdData.contractNumber).not.toBe('CONSULTANT-EDITED-NUMBER');
+  });
+
+  it('updates a rejected custom contract and returns it to pending review', async () => {
+    const editableContract = {
+      ...contract,
+      version: 4,
+      status: LoanContractStatus.REJECTED,
+      productId: null,
+      loanAmount: null,
+      annualInterestRate: null,
+      interestAmount: null,
+      monthlyPayment: null,
+      formulaSnapshot: null,
+      customer,
+    };
+    prisma.loanContract.findUnique.mockResolvedValue(editableContract);
+    const savedContract = {
+      ...editableContract,
+      contractNumber: 'CUS_HĐ_10_12_26_09_30',
+      packageName: 'Updated package',
+      loanType: 'Gói hỗ trợ ngắn hạn',
+      loanAmount: new Prisma.Decimal('5000000'),
+      termMonths: 6,
+      status: LoanContractStatus.PENDING_REVIEW,
+      version: 5,
+    };
+    tx.loanContract.findUnique.mockResolvedValue(savedContract);
+
+    await expect(service.updateLoanContract(actor, contract.id, {
+      version: 4,
+      contractNumber: savedContract.contractNumber,
+      packageName: savedContract.packageName,
+      loanType: savedContract.loanType,
+      loanAmount: '5000000',
+      termMonths: 6,
+    })).resolves.toEqual(expect.objectContaining({
+      contractNumber: savedContract.contractNumber,
+      packageName: savedContract.packageName,
+      loanType: savedContract.loanType,
+      loanAmount: '5000000.00',
+      termMonths: 6,
+      status: LoanContractStatus.PENDING_REVIEW,
+      version: 5,
+    }));
+    expect(tx.loanContract.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ version: 4, status: { in: ['PENDING_REVIEW', 'REJECTED'] } }),
+      data: expect.objectContaining({ status: LoanContractStatus.PENDING_REVIEW, version: { increment: 1 } }),
+    }));
+    expect(tx.loanContractChangeHistory.create).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({ action: 'CONTRACT_UPDATED' }),
+    }));
+  });
+
+  it('recalculates catalog contracts from their saved formula and preserves the generated number', async () => {
+    const formulaSnapshot = {
+      product: {
+        code: 'LP_SHORT',
+        name: 'Short-term support',
+        loanType: 'Gói hỗ trợ ngắn hạn',
+        source: 'Internal',
+        annualInterestRate: '12',
+        minAmount: '100',
+        maxAmount: '100000',
+        minTermMonths: 1,
+        maxTermMonths: 24,
+      },
+      formula: {
+        interestFormula: 'principal * annualRatePercent / 100',
+        monthlyPaymentFormula: 'principal / termMonths',
+        variables: [],
+      },
+    };
+    const editableContract = {
+      ...contract,
+      version: 2,
+      status: LoanContractStatus.PENDING_REVIEW,
+      productId: 'loan-product-id',
+      contractNumber: 'LP_SHORT_HĐ_10_12_26_09_30',
+      loanType: 'Gói hỗ trợ ngắn hạn',
+      termMonths: 10,
+      loanAmount: new Prisma.Decimal('10000'),
+      annualInterestRate: new Prisma.Decimal('12'),
+      formulaSnapshot,
+      formulaInputs: {},
+      customer,
+    };
+    prisma.loanContract.findUnique.mockResolvedValue(editableContract);
+    const savedContract = {
+      ...editableContract,
+      packageName: 'Updated short-term support',
+      termMonths: 12,
+      loanAmount: new Prisma.Decimal('12000'),
+      interestAmount: new Prisma.Decimal('1440'),
+      monthlyPayment: new Prisma.Decimal('1000'),
+      version: 3,
+      formulaSnapshot: {
+        ...formulaSnapshot,
+        product: { ...formulaSnapshot.product, name: 'Updated short-term support' },
+      },
+      formulaInputs: { principal: '12000.00', annualRatePercent: '12', termMonths: '12' },
+      formulaOutputs: { interestAmount: '1440.00', monthlyPayment: '1000.00', totalRepayment: '13440.00' },
+    };
+    tx.loanContract.findUnique.mockResolvedValue(savedContract);
+
+    await expect(service.updateLoanContract(actor, contract.id, {
+      version: 2,
+      packageName: savedContract.packageName,
+      loanType: savedContract.loanType,
+      loanAmount: '12000',
+      termMonths: 12,
+    })).resolves.toEqual(expect.objectContaining({
+      contractNumber: editableContract.contractNumber,
+      packageName: savedContract.packageName,
+      loanAmount: '12000.00',
+      interestAmount: '1440.00',
+      monthlyPayment: '1000.00',
+      version: 3,
+    }));
+    expect(tx.loanContract.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      data: expect.objectContaining({
+        contractNumber: editableContract.contractNumber,
+        interestAmount: new Prisma.Decimal('1440'),
+        monthlyPayment: new Prisma.Decimal('1000'),
+      }),
+    }));
+  });
+
+  it('rejects contract updates when the contract is not editable', async () => {
+    prisma.loanContract.findUnique.mockResolvedValue({
+      ...contract,
+      version: 1,
+      status: LoanContractStatus.APPROVED,
+      productId: null,
+      customer,
+    });
+
+    await expect(service.updateLoanContract(actor, contract.id, {
+      version: 1,
+      packageName: 'Updated package',
+      loanType: 'Gói hỗ trợ ngắn hạn',
+    })).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.loanContract.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('rejects stale contract versions before applying changes', async () => {
+    prisma.loanContract.findUnique.mockResolvedValue({
+      ...contract,
+      version: 2,
+      status: LoanContractStatus.PENDING_REVIEW,
+      productId: null,
+      customer,
+    });
+
+    await expect(service.updateLoanContract(actor, contract.id, {
+      version: 1,
+      packageName: 'Updated package',
+      loanType: 'Gói hỗ trợ ngắn hạn',
+    })).rejects.toBeInstanceOf(ConflictException);
+    expect(tx.loanContract.updateMany).not.toHaveBeenCalled();
   });
 
   it('filters customers by branch and includes the branch name', async () => {
@@ -294,11 +555,17 @@ describe('CustomersService contract approval', () => {
     expect(access.hasResourceAccess).toHaveBeenCalledTimes(3);
   });
 
-  it('uses a database offset for direct page navigation with global read access', async () => {
+  it('sorts customers by latest status update, then latest assignment before pagination', async () => {
     access.hasPermission.mockResolvedValue(true);
-    prisma.customer.findMany.mockResolvedValue([{
+    const rows = [
+      { id: 'later-status', statusAt: '2026-12-03T00:00:00.000Z', assignedAt: '2026-12-01T00:00:00.000Z' },
+      { id: 'earlier-status-later-assignment', statusAt: '2026-12-01T00:00:00.000Z', assignedAt: '2026-12-03T00:00:00.000Z' },
+      { id: 'middle-status', statusAt: '2026-12-02T00:00:00.000Z', assignedAt: '2026-12-02T00:00:00.000Z' },
+      { id: 'earlier-status-earlier-assignment', statusAt: '2026-12-01T00:00:00.000Z', assignedAt: '2026-12-02T00:00:00.000Z' },
+    ].map(({ id, statusAt, assignedAt }) => ({
       ...customer,
-      fullName: 'Nguyen Van A',
+      id,
+      fullName: id,
       phone: '0987000001',
       email: null,
       dateOfBirth: null,
@@ -306,19 +573,30 @@ describe('CustomersService contract approval', () => {
       verificationStatus: 'UNVERIFIED',
       createdAt: new Date('2026-11-26T00:00:00.000Z'),
       updatedAt: new Date('2026-11-26T00:00:00.000Z'),
-      assignments: [],
-      _count: { contracts: 2 },
-    }]);
+      statusHistory: [{ createdAt: new Date(statusAt) }],
+      assignments: [{ adviserId: 'adviser-id', assignedAt: new Date(assignedAt) }],
+      _count: { contracts: 0 },
+    }));
+    prisma.customer.findMany.mockResolvedValue(rows);
     prisma.branch.findMany.mockResolvedValue([{ id: contract.branchId, name: 'Hai Phong Branch' }]);
 
-    const result = await service.list(actor, { page: 3, pageSize: 20, take: 21 });
+    const result = await service.list(actor, { page: 1, pageSize: 2, take: 2 });
 
-    expect(prisma.customer.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      skip: 40,
-      take: 21,
-      orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+    expect(result.map((item) => item.id)).toEqual([
+      'earlier-status-earlier-assignment',
+      'earlier-status-later-assignment',
+    ]);
+    expect(prisma.customer.findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      where: expect.objectContaining({ deletedAt: null }),
+      select: expect.objectContaining({
+        statusHistory: expect.objectContaining({ take: 1 }),
+        assignments: expect.objectContaining({ where: { endedAt: null }, take: 1 }),
+      }),
     }));
-    expect(result).toHaveLength(1);
+    expect(prisma.customer.findMany).toHaveBeenNthCalledWith(2, expect.objectContaining({
+      where: expect.objectContaining({ id: { in: expect.any(Array) } }),
+      include: expect.objectContaining({ _count: { select: { contracts: true } } }),
+    }));
   });
 
   it('calculates direct page offsets after applying customer resource access', async () => {
@@ -978,9 +1256,10 @@ describe('CustomersService contract approval', () => {
     });
   });
 
-  it('lets an adviser manage documents and read history for an assigned customer', async () => {
+  it('lets an adviser upload documents but denies replacing or deleting them', async () => {
     const adviser = { id: 'adviser-id', type: 'STAFF' as const };
     customer.assignments = [{ adviserId: adviser.id }];
+    prisma.userRoleGrant.findFirst.mockResolvedValue(null);
     access.hasManagedBranches.mockResolvedValue(false);
     access.hasResourceAccess.mockImplementation(async (_userId: string, permission: string, _scope: AccessScope | undefined, resource: any) =>
       resource.assigneeId === adviser.id && ['loan-contracts.read', 'loan-contracts.manage'].includes(permission));
@@ -1009,6 +1288,16 @@ describe('CustomersService contract approval', () => {
       data: expect.objectContaining({ action: 'DOCUMENT_UPLOADED' }),
     }));
 
+    await expect(service.replaceContractDocument(adviser, contract.id, 'document-id', {
+      originalname: 'replacement.pdf',
+      mimetype: 'application/pdf',
+      size: buffer.length,
+      buffer,
+    })).rejects.toBeInstanceOf(ForbiddenException);
+    await expect(service.deleteContractDocument(adviser, contract.id, 'document-id')).rejects.toBeInstanceOf(ForbiddenException);
+    expect(documentStorage.put).toHaveBeenCalledTimes(1);
+    expect(tx.loanContractDocument.updateMany).not.toHaveBeenCalled();
+
     await expect(service.uploadContractDocument(adviser, contract.id, {
       originalname: `${'á'.repeat(100)}.pdf`,
       mimetype: 'application/pdf',
@@ -1018,6 +1307,38 @@ describe('CustomersService contract approval', () => {
       response: { code: 'LOAN_CONTRACT_DOCUMENT_NAME_TOO_LONG' },
     });
     expect(documentStorage.put).toHaveBeenCalledTimes(1);
+  });
+
+  it('allows global administrators to upload, replace, and delete contract documents', async () => {
+    const buffer = Buffer.from('%PDF-1.4\nLoan document');
+    access.hasResourceAccess.mockImplementation(async (_userId: string, permission: string) =>
+      permission === 'loan-contracts.read');
+    access.hasManagedBranches.mockResolvedValue(false);
+    await expect(service.uploadContractDocument(actor, contract.id, {
+      originalname: 'loan-document.pdf',
+      mimetype: 'application/pdf',
+      size: buffer.length,
+      buffer,
+    })).resolves.toEqual(expect.objectContaining({ fileName: 'loan-document.pdf' }));
+    await expect(service.replaceContractDocument(actor, contract.id, 'document-id', {
+      originalname: 'replacement.pdf',
+      mimetype: 'application/pdf',
+      size: buffer.length,
+      buffer,
+    })).resolves.toEqual(expect.objectContaining({ fileName: 'replacement.pdf' }));
+    await expect(service.deleteContractDocument(actor, contract.id, 'document-id')).resolves.toEqual(
+      expect.objectContaining({ id: 'document-id' }),
+    );
+    expect(prisma.userRoleGrant.findFirst).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({
+        userId: actor.id,
+        branchId: null,
+        role: { key: { in: ['ADMIN', 'OPERATOR'] } },
+      }),
+    }));
+    expect(tx.loanContractDocument.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { id: 'document-id', contractId: contract.id, deletedAt: null },
+    }));
   });
 
   it('repairs previously misdecoded Vietnamese document names in the document list', async () => {
@@ -1040,6 +1361,7 @@ describe('CustomersService contract approval', () => {
   it('denies document uploads without contract-management scope, even with customer-management access', async () => {
     const adviser = { id: 'other-adviser-id', type: 'STAFF' as const };
     customer.assignments = [{ adviserId: adviser.id }];
+    prisma.userRoleGrant.findFirst.mockResolvedValue(null);
     access.hasManagedBranches.mockResolvedValue(false);
     access.hasResourceAccess.mockImplementation(async (_userId: string, permission: string) =>
       ['loan-contracts.read', 'customers.manage'].includes(permission));

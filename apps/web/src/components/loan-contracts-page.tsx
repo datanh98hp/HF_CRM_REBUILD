@@ -119,8 +119,8 @@ function documentIcon(mimeType: string) {
 export function LoanContractsPage() {
   const { session, staff, can } = useCrmSession();
   if (!session) return <main className="loading-screen"><span className="spinner" aria-hidden="true" /><p>Đang tải hợp đồng…</p></main>;
-  const canManageDocuments = Boolean(staff?.permissions.some((permission) =>
-    permission.key === 'loan-contracts.manage' && (permission.scopes.includes('ALL') || permission.scopes.includes('BRANCH')),
+  const isGlobalAdmin = Boolean(staff?.roles.some(
+    (role) => ['ADMIN', 'OPERATOR'].includes(role.key) && role.scope.global,
   ));
 
   return (
@@ -129,8 +129,8 @@ export function LoanContractsPage() {
         accessToken={session.accessToken}
         request={request}
         canReview={can('loan-contracts.review')}
-        canManageDocuments={canManageDocuments}
-        canUploadDocuments={can('loan-contracts.manage')}
+        canManageDocuments={isGlobalAdmin}
+        canUploadDocuments={can('loan-contracts.manage') || isGlobalAdmin}
       />
     </WorkspaceLayout>
   );
@@ -731,6 +731,7 @@ function ContractWorkspace({
                                 type="button"
                                 variant="ghost"
                                 size="icon"
+                                className="text-destructive"
                                 aria-label={`Xóa ${document.fileName}`}
                                 title={`Xóa ${document.fileName}`}
                                 disabled={Boolean(documentBusy)}

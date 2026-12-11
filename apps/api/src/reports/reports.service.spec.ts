@@ -14,7 +14,10 @@ import { ReportPeriod, ReportType } from './reports.dto.js';
 
 describe('ReportsService customer metrics', () => {
   it('counts every status change in the selected period and authorized customer scope', async () => {
-    const statusChangeCount = jest.fn(async (..._args: unknown[]) => 3);
+    const statusChanges = jest.fn(async (..._args: unknown[]) => [
+      { toStatus: 'CONTACTED', _count: { _all: 2 } },
+      { toStatus: 'QUALIFIED', _count: { _all: 1 } },
+    ]);
     const prisma = {
       userRoleGrant: {
         findMany: jest.fn()
@@ -33,8 +36,13 @@ describe('ReportsService customer metrics', () => {
         ]),
       },
       customer: { findMany: jest.fn(async () => []) },
-      customerStatusDefinition: { findMany: jest.fn(async () => []) },
-      customerStatusHistory: { count: statusChangeCount },
+      customerStatusDefinition: {
+        findMany: jest.fn(async () => [
+          { code: 'CONTACTED', name: 'Đã liên hệ' },
+          { code: 'QUALIFIED', name: 'Đủ điều kiện' },
+        ]),
+      },
+      customerStatusHistory: { groupBy: statusChanges },
     } as unknown as PrismaService;
     const service = new ReportsService(prisma);
 
@@ -49,7 +57,12 @@ describe('ReportsService customer metrics', () => {
       value: 3,
       detail: 'Cập nhật trạng thái trong kỳ',
     });
-    expect(statusChangeCount).toHaveBeenCalledWith({
+    expect(report.statuses).toEqual(expect.arrayContaining([
+      { key: 'CONTACTED', label: 'Đã liên hệ', count: 2, percentage: 66.67 },
+      { key: 'QUALIFIED', label: 'Đủ điều kiện', count: 1, percentage: 33.33 },
+    ]));
+    expect(statusChanges).toHaveBeenCalledWith({
+      by: ['toStatus'],
       where: {
         createdAt: {
           gte: new Date(report.period.start),
@@ -61,11 +74,14 @@ describe('ReportsService customer metrics', () => {
           },
         },
       },
+      _count: { _all: true },
     });
   });
 
   it('limits self-scoped status change counts to updates made by the current user', async () => {
-    const statusChangeCount = jest.fn(async (..._args: unknown[]) => 1);
+    const statusChanges = jest.fn(async (..._args: unknown[]) => [
+      { toStatus: 'CONTACTED', _count: { _all: 1 } },
+    ]);
     const prisma = {
       userRoleGrant: {
         findMany: jest.fn(async () => [{
@@ -81,7 +97,7 @@ describe('ReportsService customer metrics', () => {
       },
       customer: { findMany: jest.fn(async () => []) },
       customerStatusDefinition: { findMany: jest.fn(async () => []) },
-      customerStatusHistory: { count: statusChangeCount },
+      customerStatusHistory: { groupBy: statusChanges },
     } as unknown as PrismaService;
     const service = new ReportsService(prisma);
 
@@ -95,7 +111,8 @@ describe('ReportsService customer metrics', () => {
       value: 1,
       detail: 'Do bạn cập nhật trong kỳ',
     });
-    expect(statusChangeCount).toHaveBeenCalledWith({
+    expect(statusChanges).toHaveBeenCalledWith({
+      by: ['toStatus'],
       where: {
         createdAt: {
           gte: new Date(report.period.start),
@@ -114,6 +131,7 @@ describe('ReportsService customer metrics', () => {
         },
         changedById: 'adviser-a',
       },
+      _count: { _all: true },
     });
   });
 });

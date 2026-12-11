@@ -654,7 +654,7 @@ export class ReportsService {
     const where: Prisma.CustomerWhereInput = {
       AND: [scopeWhere, { createdAt: this.dateFilter(bounds) }],
     };
-    const [customers, statusChangesInPeriod] = await Promise.all([
+    const [customers, statusChangesByStatus] = await Promise.all([
       this.allPages((cursor) => this.prisma.customer.findMany({
         where,
         orderBy: { id: 'asc' },
@@ -662,15 +662,21 @@ export class ReportsService {
         ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
         select: { id: true, branchId: true, status: true, createdAt: true },
       })),
-      this.prisma.customerStatusHistory.count({
+      this.prisma.customerStatusHistory.groupBy({
+        by: ['toStatus'],
         where: {
           createdAt: this.dateFilter(bounds),
           customer: { is: scopeWhere },
           ...(statusChangeActorId ? { changedById: statusChangeActorId } : {}),
         },
+        _count: { _all: true },
       }),
     ]);
-    const statusCounts = groupCounts(customers, (row) => row.status);
+    const createdCustomerStatusCounts = groupCounts(customers, (row) => row.status);
+    const statusChangeCounts = new Map(
+      statusChangesByStatus.map(({ toStatus, _count }) => [toStatus, _count._all]),
+    );
+    const statusChangesInPeriod = statusChangesByStatus.reduce((total, { _count }) => total + _count._all, 0);
     const customerStatusDefinitions = await this.prisma.customerStatusDefinition.findMany({
       select: { code: true, name: true },
     });
@@ -688,7 +694,7 @@ export class ReportsService {
       .sort((left, right) => right.count - left.count || left.name.localeCompare(right.name, 'vi'))
       .slice(0, 10);
     const activeCount = customers.filter(({ status }) => ['CONTACTED', 'QUALIFIED', 'IN_PROGRESS'].includes(status)).length;
-    const convertedCount = statusCounts.get('CONVERTED') ?? 0;
+    const convertedCount = createdCustomerStatusCounts.get('CONVERTED') ?? 0;
     const statusChangeDetail = selection.adviserId
       ? 'Do tư vấn viên đã chọn cập nhật trong kỳ'
       : statusChangeActorId
@@ -710,7 +716,7 @@ export class ReportsService {
       'Khách hàng mới theo kỳ',
       'number',
       makeTrend(customers, period, bounds, (row) => row.createdAt, () => 1),
-      createStatusRows(statusCounts, customerStatusLabels, customers.length, true),
+      createStatusRows(statusChangeCounts, customerStatusLabels, statusChangesInPeriod, true),
       {
         title: 'Khách hàng mới theo chi nhánh',
         columns: [{ key: 'name', label: 'Chi nhánh', format: 'text' }, { key: 'count', label: 'Khách hàng', format: 'number' }],

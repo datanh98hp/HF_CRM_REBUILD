@@ -294,7 +294,7 @@ function ReportStatuses({ data }: { data: ReportPayload }) {
     <Card className="min-w-0 gap-0 border-border bg-card px-4 py-4 shadow-none sm:px-5 sm:py-5">
       <div className="mb-4">
         <h2 className="text-base font-semibold text-foreground">{data.report === 'customers' ? 'Khách hàng theo trạng thái' : data.report === 'plans' ? 'Kế hoạch theo trạng thái' : 'Hồ sơ vay theo trạng thái'}</h2>
-        <p className="mt-1 text-xs text-muted-foreground">Trạng thái hiện tại của hồ sơ tạo trong kỳ</p>
+        <p className="mt-1 text-xs text-muted-foreground">Lượt cập nhật trạng thái theo trạng thái đích trong kỳ đã chọn</p>
       </div>
       {data.statuses.length ? (
         <ul className="divide-y divide-border">

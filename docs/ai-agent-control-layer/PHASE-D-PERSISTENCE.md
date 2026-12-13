@@ -28,3 +28,7 @@ Workflow creation currently persists a QUEUED run and its step metadata. It does
 
 ## Migration and generation
 Apply the additive migration with the normal Prisma migration deployment process, then run prisma generate for apps/api. No existing CRM table is altered or dropped.
+
+
+## Tool allowlist
+Workflow submission accepts only the Phase A read-only tools: `customer.search`, `customer.get`, `loan-request.search`, `task.calendar`, `plan.list`, and `report.get`. Unknown tool identifiers are rejected before persistence. No write tool is registered or accepted.

@@ -8,38 +8,6 @@ datasource db {
   provider = "postgresql"
 }
 
-enum AIAgentSessionStatus {
-  ACTIVE
-  ARCHIVED
-}
-
-enum AIWorkflowStatus {
-  QUEUED
-  RUNNING
-  SUCCEEDED
-  PARTIAL
-  FAILED
-  CANCELLED
-  TIMED_OUT
-  WAITING_APPROVAL
-}
-
-enum AIWorkflowStepStatus {
-  PENDING
-  RUNNING
-  SUCCEEDED
-  FAILED
-  SKIPPED
-}
-
-enum AIApprovalStatus {
-  PENDING
-  APPROVED
-  REJECTED
-  CANCELLED
-  EXPIRED
-}
-
 enum BranchStatus {
   ACTIVE
   INACTIVE
@@ -233,10 +201,6 @@ model User {
   createdCustomerImportBatches CustomerImportBatch[] @relation("CustomerImportBatchCreator")
   confirmedCustomerImportBatches CustomerImportBatch[] @relation("CustomerImportBatchConfirmer")
   decidedCustomerImportRows CustomerImportRow[] @relation("CustomerImportRowDecider")
-  aiAgentSessions AIAgentSession[]
-  aiWorkflows AIWorkflowRun[] @relation("AIWorkflowActor")
-  aiApprovalRequestsCreated AIApprovalRequest[] @relation("AIApprovalRequester")
-  aiApprovalRequestsReviewed AIApprovalRequest[] @relation("AIApprovalReviewer")
   notificationSetting UserNotificationSetting?
   notificationsReceived UserNotification[] @relation("NotificationRecipient")
   notificationsCreated UserNotification[] @relation("NotificationActor")
@@ -944,91 +908,4 @@ model TaskResultEvidence {
 
   @@unique([resultId, fileId])
   @@index([fileId, createdAt])
-}
-
-
-model AIAgentSession {
-  id          String                @id @default(uuid()) @db.Uuid
-  ownerId     String                @db.Uuid
-  title       String                @default("New AI session") @db.VarChar(160)
-  status      AIAgentSessionStatus  @default(ACTIVE)
-  lastActiveAt DateTime             @default(now()) @db.Timestamptz(3)
-  archivedAt  DateTime?             @db.Timestamptz(3)
-  owner       User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  workflows   AIWorkflowRun[]
-  approvals   AIApprovalRequest[]
-  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
-  updatedAt   DateTime              @updatedAt @db.Timestamptz(3)
-
-  @@index([ownerId, status, lastActiveAt])
-}
-
-model AIWorkflowRun {
-  id                     String           @id @default(uuid()) @db.Uuid
-  sessionId              String           @db.Uuid
-  actorId                String           @db.Uuid
-  status                 AIWorkflowStatus @default(QUEUED)
-  planDigest             String           @db.Char(64)
-  stepCount              Int
-  cancellationRequestedAt DateTime?       @db.Timestamptz(3)
-  startedAt              DateTime?        @db.Timestamptz(3)
-  completedAt            DateTime?        @db.Timestamptz(3)
-  durationMs             Int?
-  errorCode              String?          @db.VarChar(80)
-  session                AIAgentSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  actor                  User             @relation("AIWorkflowActor", fields: [actorId], references: [id], onDelete: Restrict)
-  steps                  AIWorkflowStep[]
-  approvals              AIApprovalRequest[]
-  createdAt              DateTime         @default(now()) @db.Timestamptz(3)
-  updatedAt              DateTime         @updatedAt @db.Timestamptz(3)
-
-  @@index([actorId, status, createdAt])
-  @@index([sessionId, createdAt])
-  @@index([status, createdAt])
-}
-
-model AIWorkflowStep {
-  id             String               @id @default(uuid()) @db.Uuid
-  workflowRunId  String               @db.Uuid
-  stepKey        String               @db.VarChar(64)
-  toolName       String               @db.VarChar(80)
-  status         AIWorkflowStepStatus @default(PENDING)
-  inputDigest    String               @db.Char(64)
-  resultCount    Int?
-  durationMs     Int?
-  errorCode      String?              @db.VarChar(80)
-  startedAt      DateTime?            @db.Timestamptz(3)
-  completedAt    DateTime?            @db.Timestamptz(3)
-  workflowRun    AIWorkflowRun        @relation(fields: [workflowRunId], references: [id], onDelete: Cascade)
-  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
-  updatedAt      DateTime             @updatedAt @db.Timestamptz(3)
-
-  @@unique([workflowRunId, stepKey])
-  @@index([workflowRunId, status])
-}
-
-model AIApprovalRequest {
-  id             String           @id @default(uuid()) @db.Uuid
-  sessionId      String           @db.Uuid
-  workflowRunId  String           @db.Uuid
-  requesterId    String           @db.Uuid
-  reviewerId     String?          @db.Uuid
-  kind           String           @db.VarChar(80)
-  resourceId     String           @db.VarChar(128)
-  summary         String           @db.VarChar(500)
-  status          AIApprovalStatus @default(PENDING)
-  decisionReason  String?          @db.VarChar(1000)
-  expiresAt       DateTime?        @db.Timestamptz(3)
-  decidedAt       DateTime?        @db.Timestamptz(3)
-  session         AIAgentSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
-  workflowRun     AIWorkflowRun    @relation(fields: [workflowRunId], references: [id], onDelete: Cascade)
-  requester       User             @relation("AIApprovalRequester", fields: [requesterId], references: [id], onDelete: Restrict)
-  reviewer        User?            @relation("AIApprovalReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
-  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
-  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
-
-  @@index([status, createdAt])
-  @@index([requesterId, status, createdAt])
-  @@index([reviewerId, status, createdAt])
-  @@index([workflowRunId, status])
 }

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Get, Param, ParseUUIDPipe, Patch, Post, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentActor } from '../common/actor-context.js';
 import type { ActorContext } from '../common/actor-context.js';
@@ -75,7 +75,7 @@ export class AIAgentController {
     @Body() dto: DecideApprovalDto,
   ) {
     if (dto.decision !== 'APPROVED' && dto.decision !== 'REJECTED') {
-      throw new Error('Invalid approval decision');
+      throw new BadRequestException({ code: 'AI_APPROVAL_DECISION_INVALID' });
     }
     return this.persistence.decideApproval(actor, approvalId, dto.decision, dto.reason);
   }

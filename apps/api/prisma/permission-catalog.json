@@ -203,10 +203,5 @@
     "key": "ai.assistant.use",
     "groupKey": "ai-assistant",
     "description": "Use the internal AI assistant with the data and actions allowed by existing CRM permissions | Sử dụng trợ lý AI nội bộ trong phạm vi dữ liệu và quyền CRM hiện có."
-  },
-  {
-    "key": "ai.approvals.review",
-    "groupKey": "ai-agent",
-    "description": "Review AI workflow human approval requests | Rà soát yêu cầu phê duyệt thủ công do AI workflow tạo."
   }
 ]

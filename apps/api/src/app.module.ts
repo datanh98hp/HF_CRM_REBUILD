@@ -12,11 +12,10 @@ import { CustomerImportsModule } from './customer-imports/customer-imports.modul
 import { ReportsModule } from './reports/reports.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { AIAgentRateLimitModule } from './ai-agent/rate-limit/ai-agent-rate-limit.module.js';
-import { AIAgentModule } from './ai-agent/ai-agent.module.js';
 @Module({
   imports: [
     RuntimeConfigModule, NotificationsModule, PrismaModule, BackgroundQueueModule,
-    AIAgentRateLimitModule, AIAgentModule, AccessControlModule, AuditModule, AuthModule,
+    AIAgentRateLimitModule, AccessControlModule, AuditModule, AuthModule,
     // Register the static import-batches route before the generic customers/:customerId route.
     CustomerImportsModule, CustomersModule, PlansModule, ReportsModule, HealthModule,
   ],

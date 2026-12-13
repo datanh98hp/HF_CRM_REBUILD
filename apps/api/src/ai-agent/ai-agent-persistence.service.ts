@@ -7,6 +7,11 @@ import type { ActorContext } from '../common/actor-context.js';
 
 type PlanStep = { id: string; toolName: string; input: Record<string, unknown>; continueOnError?: boolean };
 
+const ALLOWED_TOOL_NAMES = new Set([
+  'customer.search', 'customer.get', 'loan-request.search',
+  'task.calendar', 'plan.list', 'report.get',
+]);
+
 function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
@@ -65,9 +70,9 @@ export class AIAgentPersistenceService {
         throw new BadRequestException({ code: 'WORKFLOW_STEP_ID_INVALID' });
       }
       ids.add(step.id);
-      if (!/^[a-z][a-z0-9.-]{1,79}$/.test(step.toolName) ||
+      if (!ALLOWED_TOOL_NAMES.has(step.toolName) ||
         !step.input || typeof step.input !== 'object' || Array.isArray(step.input)) {
-        throw new BadRequestException({ code: 'WORKFLOW_STEP_INVALID' });
+        throw new BadRequestException({ code: ALLOWED_TOOL_NAMES.has(step.toolName) ? 'WORKFLOW_STEP_INVALID' : 'WORKFLOW_TOOL_NOT_ALLOWED' });
       }
       const serialized = JSON.stringify(step.input);
       if (Buffer.byteLength(serialized, 'utf8') > 8192) {

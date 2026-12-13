@@ -5,6 +5,8 @@ import {
   BadRequestException, ForbiddenException, Injectable, NotFoundException, Inject, ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
+import { AI_AGENT_RATE_LIMITER } from './rate-limit/ai-agent-rate-limit.module.js';
+import type { WorkflowRateLimiter } from './orchestration/workflow-orchestrator.js';
 import type { ActorContext } from '../common/actor-context.js';
 
 type PlanStep = { id: string; toolName: string; input: Record<string, unknown>; continueOnError?: boolean };
@@ -20,7 +22,7 @@ function digest(value: unknown): string {
 
 @Injectable()
 export class AIAgentPersistenceService {
-  constructor(private readonly prisma: PrismaService, private readonly queue: BackgroundQueueService, private readonly crypto: AIAgentCryptoService) {}
+  constructor(private readonly prisma: PrismaService, private readonly queue: BackgroundQueueService, private readonly crypto: AIAgentCryptoService, @Inject(AI_AGENT_RATE_LIMITER) private readonly rateLimiter: WorkflowRateLimiter) {}
 
   async createSession(actor: ActorContext, title?: string) {
     const session = await this.prisma.aIAgentSession.create({
@@ -63,6 +65,7 @@ export class AIAgentPersistenceService {
   }
 
   async enqueueWorkflow(actor: ActorContext, sessionId: string, steps: PlanStep[]) {
+    await this.rateLimiter.assertWithinLimit(actor.id);
     if (!Array.isArray(steps) || steps.length < 1 || steps.length > 8) {
       throw new BadRequestException({ code: 'WORKFLOW_STEP_LIMIT_EXCEEDED' });
     }

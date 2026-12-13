@@ -5,6 +5,7 @@ import { redisConnectionOptions } from '../background-queue/redis-connection.js'
 import { CustomerImportWorkerService } from '../customer-imports/customer-import-worker.service.js';
 import { TaskEvidenceRetentionService } from '../plans/task-evidence-retention.service.js';
 import { RuntimeConfigService } from '../runtime-config/runtime-config.service.js';
+import { AIAgentWorkflowWorkerService } from '../ai-agent/ai-agent-runtime.services.js';
 
 @Injectable()
 export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
@@ -17,6 +18,7 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
     private readonly config: RuntimeConfigService,
     private readonly customerImports: CustomerImportWorkerService,
     private readonly taskEvidenceRetention: TaskEvidenceRetentionService,
+    private readonly aiWorkflows: AIAgentWorkflowWorkerService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -61,6 +63,11 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
 
   private async process(job: Job<Record<string, unknown>>): Promise<{ status: string }> {
     if (job.name === 'system.healthcheck') return { status: 'ok' };
+    if (job.name === 'ai-workflow.execute') {
+      const { workflowId } = job.data;
+      if (typeof workflowId !== 'string' || !/^[0-9a-f-]{36}$/i.test(workflowId)) throw new UnrecoverableError('AI workflow job metadata is invalid');
+      return this.aiWorkflows.process(workflowId);
+    }
     if (job.name === 'customer-import.process') {
       const { batchId, format } = job.data;
       if (typeof batchId !== 'string' || (format !== 'csv' && format !== 'xlsx')) {

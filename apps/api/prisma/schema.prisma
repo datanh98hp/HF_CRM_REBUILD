@@ -969,6 +969,7 @@ model AIWorkflowRun {
   actorId                String           @db.Uuid
   status                 AIWorkflowStatus @default(QUEUED)
   planDigest             String           @db.Char(64)
+  planCiphertext          String?          @db.Text
   stepCount              Int
   cancellationRequestedAt DateTime?       @db.Timestamptz(3)
   startedAt              DateTime?        @db.Timestamptz(3)
@@ -994,6 +995,7 @@ model AIWorkflowStep {
   toolName       String               @db.VarChar(80)
   status         AIWorkflowStepStatus @default(PENDING)
   inputDigest    String               @db.Char(64)
+  resultCiphertext String?             @db.Text
   resultCount    Int?
   durationMs     Int?
   errorCode      String?              @db.VarChar(80)

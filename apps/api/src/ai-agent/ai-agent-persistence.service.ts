@@ -1,4 +1,7 @@
 import { createHash } from 'node:crypto';
+import { ServiceUnavailableException } from '@nestjs/common';
+import { BackgroundQueueService } from '../background-queue/background-queue.service.js';
+import { AIAgentCryptoService } from './ai-agent-runtime.services.js';
 import {
   BadRequestException, ForbiddenException, Injectable, NotFoundException,
 } from '@nestjs/common';
@@ -18,7 +21,7 @@ function digest(value: unknown): string {
 
 @Injectable()
 export class AIAgentPersistenceService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(private readonly prisma: PrismaService, private readonly queue: BackgroundQueueService, private readonly crypto: AIAgentCryptoService) {}
 
   async createSession(actor: ActorContext, title?: string) {
     const session = await this.prisma.aIAgentSession.create({
@@ -43,7 +46,7 @@ export class AIAgentPersistenceService {
     const session = await this.prisma.aIAgentSession.findFirst({
       where: { id: sessionId, ownerId: actor.id },
       include: {
-        workflows: { orderBy: { createdAt: 'desc' }, take: 20, include: { steps: { orderBy: { createdAt: 'asc' } } } },
+        workflows: { orderBy: { createdAt: 'desc' }, take: 20, select: { id:true,status:true,stepCount:true,startedAt:true,completedAt:true,durationMs:true,errorCode:true,createdAt:true,updatedAt:true,steps:{orderBy:{createdAt:'asc'},select:{id:true,stepKey:true,toolName:true,status:true,resultCount:true,durationMs:true,errorCode:true,startedAt:true,completedAt:true,createdAt:true}} } },
         approvals: { where: { status: 'PENDING' }, orderBy: { createdAt: 'desc' } },
       },
     });
@@ -89,7 +92,7 @@ export class AIAgentPersistenceService {
     return this.prisma.$transaction(async (tx) => {
       const run = await tx.aIWorkflowRun.create({
         data: {
-          sessionId, actorId: actor.id, planDigest: digest(steps), stepCount: steps.length,
+          sessionId, actorId: actor.id, planDigest: digest(steps), planCiphertext: this.crypto.encrypt(steps), stepCount: steps.length,
           steps: { create: steps.map((step) => ({
             stepKey: step.id, toolName: step.toolName, inputDigest: digest(step.input),
           })) },
@@ -99,6 +102,9 @@ export class AIAgentPersistenceService {
       await tx.aIAgentSession.update({ where: { id: sessionId }, data: { lastActiveAt: new Date() } });
       return run;
     });
+    try { await this.queue.enqueue('ai-workflow.execute', { workflowId: run.id }, run.id); }
+    catch { await this.prisma.aIWorkflowRun.updateMany({where:{id:run.id,status:'QUEUED'},data:{status:'FAILED',errorCode:'WORKFLOW_QUEUE_UNAVAILABLE',completedAt:new Date()}}); throw new ServiceUnavailableException({code:'AI_WORKFLOW_QUEUE_UNAVAILABLE'}); }
+    return run;
   }
 
   async getWorkflow(actor: ActorContext, workflowId: string) {
@@ -107,7 +113,8 @@ export class AIAgentPersistenceService {
       include: { steps: { orderBy: { createdAt: 'asc' } }, approvals: { orderBy: { createdAt: 'desc' } } },
     });
     if (!run) throw new NotFoundException({ code: 'AI_WORKFLOW_NOT_FOUND' });
-    return run;
+    const { planCiphertext: _planCiphertext, steps, ...safeRun } = run;
+    return { ...safeRun, steps: steps.map(({ inputDigest: _inputDigest, resultCiphertext, ...step }) => ({ ...step, output: resultCiphertext ? this.crypto.decrypt<unknown>(resultCiphertext) : undefined })) };
   }
 
   async requestCancellation(actor: ActorContext, workflowId: string) {

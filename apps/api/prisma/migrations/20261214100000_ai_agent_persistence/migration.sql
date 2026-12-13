@@ -84,3 +84,6 @@ CREATE INDEX "AIApprovalRequest_status_createdAt_idx" ON "AIApprovalRequest"("st
 CREATE INDEX "AIApprovalRequest_requesterId_status_createdAt_idx" ON "AIApprovalRequest"("requesterId", "status", "createdAt");
 CREATE INDEX "AIApprovalRequest_reviewerId_status_createdAt_idx" ON "AIApprovalRequest"("reviewerId", "status", "createdAt");
 CREATE INDEX "AIApprovalRequest_workflowRunId_status_idx" ON "AIApprovalRequest"("workflowRunId", "status");
+
+ALTER TABLE "AIWorkflowRun" ADD COLUMN "planCiphertext" TEXT;
+ALTER TABLE "AIWorkflowStep" ADD COLUMN "resultCiphertext" TEXT;

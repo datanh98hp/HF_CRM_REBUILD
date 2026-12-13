@@ -89,7 +89,7 @@ export class AIAgentPersistenceService {
     if (!session) throw new NotFoundException({ code: 'AI_SESSION_NOT_FOUND' });
 
     // Only hashes and allowlisted tool identifiers are persisted; raw arguments may contain CRM PII.
-    return this.prisma.$transaction(async (tx) => {
+    const run = await this.prisma.$transaction(async (tx) => {
       const run = await tx.aIWorkflowRun.create({
         data: {
           sessionId, actorId: actor.id, planDigest: digest(steps), planCiphertext: this.crypto.encrypt(steps), stepCount: steps.length,
@@ -104,7 +104,7 @@ export class AIAgentPersistenceService {
     });
     try { await this.queue.enqueue('ai-workflow.execute', { workflowId: run.id }, run.id); }
     catch { await this.prisma.aIWorkflowRun.updateMany({where:{id:run.id,status:'QUEUED'},data:{status:'FAILED',errorCode:'WORKFLOW_QUEUE_UNAVAILABLE',completedAt:new Date()}}); throw new ServiceUnavailableException({code:'AI_WORKFLOW_QUEUE_UNAVAILABLE'}); }
-    return run;
+    return { id: run.id, sessionId: run.sessionId, status: run.status, stepCount: run.stepCount, createdAt: run.createdAt, steps: run.steps.map(({ id, stepKey, toolName, status, createdAt }) => ({ id, stepKey, toolName, status, createdAt })) };
   }
 
   async getWorkflow(actor: ActorContext, workflowId: string) {

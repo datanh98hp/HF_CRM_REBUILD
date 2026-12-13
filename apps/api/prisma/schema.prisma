@@ -1,0 +1,1036 @@
+generator client {
+  provider     = "prisma-client"
+  output       = "../src/generated/prisma"
+  moduleFormat = "esm"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum AIAgentSessionStatus {
+  ACTIVE
+  ARCHIVED
+}
+
+enum AIWorkflowStatus {
+  QUEUED
+  RUNNING
+  SUCCEEDED
+  PARTIAL
+  FAILED
+  CANCELLED
+  TIMED_OUT
+  WAITING_APPROVAL
+}
+
+enum AIWorkflowStepStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+  SKIPPED
+}
+
+enum AIApprovalStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  CANCELLED
+  EXPIRED
+}
+
+enum BranchStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum UserStatus {
+  ACTIVE
+  DISABLED
+}
+
+enum AccessScope {
+  OWN
+  ASSIGNED
+  BRANCH
+  ALL
+}
+
+enum CustomerVerificationStatus {
+  UNVERIFIED
+  VERIFIED
+}
+
+enum DuplicateReviewStatus {
+  OPEN
+  CONFIRMED_DUPLICATE
+  NOT_DUPLICATE
+}
+
+enum LoanRequestSource {
+  CUSTOMER
+  ADVISING
+}
+
+enum LoanRequestStatus {
+  OPEN
+  CLOSED
+  CANCELLED
+}
+
+enum LoanProductStatus {
+  DRAFT
+  ACTIVE
+  INACTIVE
+}
+
+enum LoanContractStatus {
+  PENDING_REVIEW
+  APPROVED
+  AWAITING_CUSTOMER_CONFIRMATION
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+enum PlanStatus {
+  DRAFT
+  PENDING_APPROVAL
+  ACTIVE
+  REJECTED
+  ARCHIVED
+}
+
+enum PlanApprovalDecision {
+  APPROVED
+  REJECTED
+}
+
+enum TaskStatus {
+  TODO
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum TaskVerificationStatus {
+  PENDING_VERIFICATION
+  VERIFIED
+  NEEDS_INFO
+  REJECTED
+}
+
+enum FileScanStatus {
+  QUARANTINED
+  AVAILABLE
+  DELETION_PENDING
+  REJECTED
+  DELETED
+}
+
+enum CustomerImportBatchStatus {
+  QUARANTINED
+  SCANNING
+  QUEUED
+  PROCESSING
+  NEEDS_REVIEW
+  READY_TO_CONFIRM
+  COMMITTING
+  COMPLETED
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+enum CustomerImportRowStatus {
+  VALIDATING
+  INVALID
+  DUPLICATE_REVIEW
+  READY
+  IMPORTED
+  SKIPPED_DUPLICATE
+}
+
+enum CustomerImportDuplicateDecision {
+  CONFIRMED_DUPLICATE
+  NOT_DUPLICATE
+}
+
+enum ContractOtpChallengeStatus {
+  PENDING
+  VERIFIED
+  INVALIDATED
+  LOCKED
+}
+
+model Branch {
+  id        String       @id @default(uuid()) @db.Uuid
+  code      String       @unique @db.VarChar(64)
+  name      String       @db.VarChar(160)
+  parentId  String?      @db.Uuid
+  managerUserId String?  @db.Uuid
+  status    BranchStatus @default(INACTIVE)
+  parent    Branch?      @relation("BranchHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
+  manager   User?        @relation("BranchManager", fields: [managerUserId], references: [id], onDelete: Restrict)
+  children  Branch[]     @relation("BranchHierarchy")
+  grants    UserRoleGrant[]
+  auditEvents AuditEvent[]
+  customers Customer[]
+  customerAssignments CustomerAssignment[]
+  loanProducts LoanProduct[]
+  loanRequests LoanRequest[]
+  loanContracts LoanContract[]
+  planBranches PlanBranch[]
+  tasks Task[]
+  evidenceFiles FileAsset[]
+  customerImportBatches CustomerImportBatch[]
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([parentId, status])
+  @@index([name])
+}
+
+model User {
+  id                 String          @id @default(uuid()) @db.Uuid
+  username           String          @unique @db.VarChar(120)
+  displayName        String          @db.VarChar(160)
+  passwordHash       String          @db.VarChar(255)
+  status             UserStatus      @default(ACTIVE)
+  deletedAt          DateTime?       @db.Timestamptz(3)
+  mustChangePassword Boolean         @default(false)
+  failedLoginCount   Int             @default(0)
+  lockedUntil        DateTime?       @db.Timestamptz(3)
+  passwordChangedAt  DateTime        @default(now()) @db.Timestamptz(3)
+  roleGrants         UserRoleGrant[]
+  sessions           AuthSession[]
+  managedBranches    Branch[]        @relation("BranchManager")
+  grantsCreated      UserRoleGrant[] @relation("GrantCreator")
+  auditEvents        AuditEvent[]    @relation("AuditActor")
+  createdCustomers   Customer[]      @relation("CustomerCreator")
+  customerAssignments CustomerAssignment[] @relation("CustomerAdviser")
+  assignmentsCreated CustomerAssignment[] @relation("CustomerAssignmentCreator")
+  createdLoanProducts LoanProduct[] @relation("LoanProductCreator")
+  createdLoanProductFormulaVersions LoanProductFormulaVersion[] @relation("LoanProductFormulaVersionCreator")
+  customerStatusChanges CustomerStatusHistory[] @relation("CustomerStatusActor")
+  duplicateReviews DuplicateCandidate[] @relation("DuplicateReviewer")
+  recordedLoanRequests LoanRequest[] @relation("LoanRequestRecorder")
+  createdLoanContracts LoanContract[] @relation("LoanContractCreator")
+  approvedLoanContracts LoanContract[] @relation("LoanContractApprover")
+  loanContractStatusChanges LoanContractStatusHistory[] @relation("LoanContractStatusActor")
+  recordedLoanDisbursements LoanContractDisbursement[] @relation("LoanContractDisbursementRecorder")
+  contractDocuments LoanContractDocument[] @relation("LoanContractDocumentUploader")
+  contractChanges LoanContractChangeHistory[] @relation("LoanContractChangeActor")
+  createdPlans Plan[] @relation("PlanCreator")
+  createdTasks Task[] @relation("TaskCreator")
+  assignedTasks Task[] @relation("TaskAssignee")
+  taskAssignments TaskAssignment[] @relation("TaskAssignmentAssignee")
+  submittedTaskResults TaskResult[] @relation("TaskResultSubmitter")
+  reviewedTaskResults TaskVerification[] @relation("TaskResultReviewer")
+  reviewedPlans PlanApproval[] @relation("PlanApprovalReviewer")
+  uploadedEvidenceFiles FileAsset[] @relation("EvidenceFileUploader")
+  linkedTaskResultEvidence TaskResultEvidence[] @relation("TaskResultEvidenceLinker")
+  createdCustomerImportBatches CustomerImportBatch[] @relation("CustomerImportBatchCreator")
+  confirmedCustomerImportBatches CustomerImportBatch[] @relation("CustomerImportBatchConfirmer")
+  decidedCustomerImportRows CustomerImportRow[] @relation("CustomerImportRowDecider")
+  aiAgentSessions AIAgentSession[]
+  aiWorkflows AIWorkflowRun[] @relation("AIWorkflowActor")
+  aiApprovalRequestsCreated AIApprovalRequest[] @relation("AIApprovalRequester")
+  aiApprovalRequestsReviewed AIApprovalRequest[] @relation("AIApprovalReviewer")
+  notificationSetting UserNotificationSetting?
+  notificationsReceived UserNotification[] @relation("NotificationRecipient")
+  notificationsCreated UserNotification[] @relation("NotificationActor")
+  createdAt          DateTime        @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime        @updatedAt @db.Timestamptz(3)
+
+  @@index([status, username])
+  @@index([deletedAt])
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         String           @unique @db.VarChar(80)
+  name        String           @db.VarChar(120)
+  description String?          @db.VarChar(500)
+  isSystem    Boolean          @default(false)
+  permissions RolePermission[]
+  userGrants  UserRoleGrant[]
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@index([isSystem, key])
+}
+
+model Permission {
+  key         String           @id @db.VarChar(120)
+  groupKey    String           @db.VarChar(80)
+  description String           @db.VarChar(300)
+  roleGrants  RolePermission[]
+  createdAt   DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@index([groupKey, key])
+}
+
+model RolePermission {
+  roleId       String      @db.Uuid
+  permissionKey String     @db.VarChar(120)
+  scope        AccessScope
+  role         Role        @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionKey], references: [key], onDelete: Restrict)
+
+  @@id([roleId, permissionKey, scope])
+  @@index([permissionKey, scope])
+}
+
+model UserRoleGrant {
+  id          String   @id @default(uuid()) @db.Uuid
+  userId      String   @db.Uuid
+  roleId      String   @db.Uuid
+  branchId    String?  @db.Uuid
+  scopeAnchor String   @default("GLOBAL") @db.VarChar(40)
+  createdById String?  @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role        Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  branch      Branch?  @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  createdBy   User?    @relation("GrantCreator", fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@unique([userId, roleId, scopeAnchor])
+  @@index([userId, roleId])
+  @@index([branchId, roleId])
+}
+
+model AuthSession {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @db.Uuid
+  refreshTokenHash String    @unique @db.Char(64)
+  expiresAt        DateTime  @db.Timestamptz(3)
+  revokedAt        DateTime? @db.Timestamptz(3)
+  replacedById     String?   @db.Uuid
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt        DateTime  @default(now()) @db.Timestamptz(3)
+  lastUsedAt       DateTime  @default(now()) @db.Timestamptz(3)
+
+  @@index([userId, revokedAt, expiresAt])
+}
+
+model AuditEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorId     String?  @db.Uuid
+  action      String   @db.VarChar(120)
+  targetType  String   @db.VarChar(80)
+  targetId    String?  @db.VarChar(120)
+  branchId    String?  @db.Uuid
+  reason      String?  @db.VarChar(1000)
+  beforeState Json?
+  afterState  Json?
+  requestId   String?  @db.VarChar(128)
+  actor       User?    @relation("AuditActor", fields: [actorId], references: [id], onDelete: SetNull)
+  branch      Branch?  @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  createdAt   DateTime @default(now()) @db.Timestamptz(3)
+
+  @@index([actorId, createdAt])
+  @@index([branchId, createdAt])
+  @@index([targetType, targetId, createdAt])
+  @@index([action, createdAt])
+}
+
+model UserNotificationSetting {
+  userId    String   @id @db.Uuid
+  enabled   Boolean  @default(true)
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+}
+
+model UserNotification {
+  id         String    @id @default(uuid()) @db.Uuid
+  recipientId String   @db.Uuid
+  actorId    String?   @db.Uuid
+  action     String    @db.VarChar(120)
+  targetType String    @db.VarChar(80)
+  targetId   String?   @db.VarChar(120)
+  branchId   String?   @db.Uuid
+  title      String    @db.VarChar(160)
+  body       String    @db.VarChar(500)
+  readAt     DateTime? @db.Timestamptz(3)
+  createdAt  DateTime  @default(now()) @db.Timestamptz(3)
+  recipient  User      @relation("NotificationRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
+  actor      User?     @relation("NotificationActor", fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([recipientId, readAt, createdAt])
+  @@index([recipientId, createdAt])
+}
+
+model Customer {
+  id                 String                     @id @default(uuid()) @db.Uuid
+  fullName           String                     @db.VarChar(160)
+  normalizedName     String                     @db.VarChar(160)
+  dateOfBirth        DateTime?                  @db.Date
+  cccd               String?                    @db.VarChar(32)
+  address            String?                    @db.VarChar(500)
+  placeOfOrigin      String?                    @db.VarChar(160)
+  sex                String?                    @db.VarChar(16)
+  placeOfIssue       String?                    @db.VarChar(160)
+  phone              String                     @db.VarChar(32)
+  phoneNormalized    String                     @db.VarChar(24)
+  email              String?                    @db.VarChar(254)
+  emailNormalized    String?                    @db.VarChar(254)
+  provenance         String                     @db.VarChar(120)
+  verificationStatus CustomerVerificationStatus @default(UNVERIFIED)
+  phoneVerifiedAt   DateTime?                  @db.Timestamptz(3)
+  status             String                     @default("NEW") @db.VarChar(64)
+  branchId           String                     @db.Uuid
+  createdById        String?                    @db.Uuid
+  branch             Branch                     @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  createdBy          User?                      @relation("CustomerCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  assignments        CustomerAssignment[]
+  statusHistory      CustomerStatusHistory[]
+  initiatedStatusChanges CustomerStatusHistory[] @relation("CustomerStatusCustomerActor")
+  loanRequests       LoanRequest[]
+  contracts          LoanContract[]
+  contractOtpChallenges ContractOtpChallenge[]
+  initiatedContractStatusChanges LoanContractStatusHistory[] @relation("LoanContractCustomerStatusActor")
+  duplicateCandidates DuplicateCandidate[]      @relation("DuplicateSource")
+  duplicateMatches   DuplicateCandidate[]       @relation("DuplicateMatch")
+  importedRows       CustomerImportRow[]         @relation("CustomerImportRowCustomer")
+  createdAt          DateTime                   @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                   @updatedAt @db.Timestamptz(3)
+  deletedAt          DateTime?                  @db.Timestamptz(3)
+
+  @@index([branchId, status, createdAt])
+  @@index([phoneNormalized])
+  @@index([emailNormalized])
+  @@index([normalizedName, dateOfBirth])
+  @@index([deletedAt])
+}
+
+model CustomerAssignment {
+  id           String    @id @default(uuid()) @db.Uuid
+  customerId   String    @db.Uuid
+  adviserId    String    @db.Uuid
+  branchId     String    @db.Uuid
+  assignedById String?   @db.Uuid
+  isPrimary    Boolean   @default(true)
+  assignedAt   DateTime  @default(now()) @db.Timestamptz(3)
+  endedAt      DateTime? @db.Timestamptz(3)
+  customer     Customer  @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  adviser      User      @relation("CustomerAdviser", fields: [adviserId], references: [id], onDelete: Restrict)
+  branch       Branch    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  assignedBy   User?     @relation("CustomerAssignmentCreator", fields: [assignedById], references: [id], onDelete: SetNull)
+
+  @@index([customerId, endedAt])
+  @@index([adviserId, endedAt])
+  @@index([branchId, endedAt])
+}
+
+model CustomerStatusHistory {
+  id          String         @id @default(uuid()) @db.Uuid
+  customerId  String         @db.Uuid
+  fromStatus  String         @db.VarChar(64)
+  toStatus    String         @db.VarChar(64)
+  reason      String         @db.Text
+  changedById String?        @db.Uuid
+  changedByCustomerId String? @db.Uuid
+  createdAt   DateTime       @default(now()) @db.Timestamptz(3)
+  customer    Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  changedBy   User?          @relation("CustomerStatusActor", fields: [changedById], references: [id], onDelete: SetNull)
+  changedByCustomer Customer? @relation("CustomerStatusCustomerActor", fields: [changedByCustomerId], references: [id], onDelete: SetNull)
+
+  @@index([customerId, createdAt])
+}
+
+model CustomerStatusDefinition {
+  code      String   @id @db.VarChar(64)
+  name      String   @db.VarChar(120)
+  color     String   @default("gray") @db.VarChar(16)
+  sortOrder Int      @default(0)
+  isActive  Boolean  @default(true)
+  isSystem  Boolean  @default(false)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@index([isActive, sortOrder])
+}
+
+model DuplicateCandidate {
+  id                  String                @id @default(uuid()) @db.Uuid
+  customerId          String                @db.Uuid
+  candidateCustomerId String                @db.Uuid
+  matchReasons        Json
+  isCurrent           Boolean               @default(true)
+  status              DuplicateReviewStatus @default(OPEN)
+  reviewedById        String?               @db.Uuid
+  reviewedAt          DateTime?             @db.Timestamptz(3)
+  resolutionReason    String?               @db.VarChar(1000)
+  customer            Customer              @relation("DuplicateSource", fields: [customerId], references: [id], onDelete: Restrict)
+  candidateCustomer   Customer              @relation("DuplicateMatch", fields: [candidateCustomerId], references: [id], onDelete: Restrict)
+  reviewedBy          User?                 @relation("DuplicateReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  createdAt           DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt           DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@unique([customerId, candidateCustomerId])
+  @@index([customerId, status])
+  @@index([candidateCustomerId, status])
+}
+
+model LoanRequest {
+  id           String            @id @default(uuid()) @db.Uuid
+  customerId   String            @db.Uuid
+  branchId     String            @db.Uuid
+  productId    String?           @db.Uuid
+  requestedAmount Decimal?        @db.Decimal(18, 2)
+  requestedTermMonths Int?
+  source       LoanRequestSource
+  topic        String            @db.VarChar(200)
+  notes        String?           @db.VarChar(4000)
+  status       LoanRequestStatus @default(OPEN)
+  recordedById String?           @db.Uuid
+  customer     Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  branch       Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  product      LoanProduct?      @relation(fields: [productId], references: [id], onDelete: Restrict)
+  recordedBy   User?             @relation("LoanRequestRecorder", fields: [recordedById], references: [id], onDelete: SetNull)
+  contracts    LoanContract[]
+  createdAt    DateTime          @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime          @updatedAt @db.Timestamptz(3)
+
+  @@index([customerId, createdAt])
+  @@index([branchId, status, createdAt])
+}
+
+model LoanProduct {
+  id                    String           @id @default(uuid()) @db.Uuid
+  branchId              String?          @db.Uuid
+  code                  String           @unique @db.VarChar(80)
+  name                  String           @db.VarChar(200)
+  loanType              String           @db.VarChar(120)
+  source                String            @db.VarChar(200)
+  description           String?          @db.VarChar(4000)
+  sourceUrl             String?          @db.VarChar(2048)
+  thumbnailUrl          String?          @db.VarChar(2048)
+  minTermMonths         Int
+  maxTermMonths         Int
+  minAmount             Decimal?         @db.Decimal(18, 2)
+  maxAmount             Decimal?         @db.Decimal(18, 2)
+  annualInterestRate    Decimal          @default(0) @db.Decimal(9, 4)
+  status                LoanProductStatus @default(DRAFT)
+  currentFormulaVersion Int               @default(0)
+  deletedAt             DateTime?        @db.Timestamptz(3)
+  createdById           String?          @db.Uuid
+  branch                Branch?          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  createdBy             User?            @relation("LoanProductCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  formulaVersions       LoanProductFormulaVersion[]
+  loanRequests          LoanRequest[]
+  contracts             LoanContract[]
+  createdAt             DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt             DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@index([branchId, status, name])
+  @@index([deletedAt, status, name])
+}
+
+model LoanProductFormulaVersion {
+  id                   String   @id @default(uuid()) @db.Uuid
+  productId            String   @db.Uuid
+  version              Int
+  interestFormula      String   @db.VarChar(512)
+  monthlyPaymentFormula String  @db.VarChar(512)
+  variables            Json
+  createdById          String   @db.Uuid
+  product              LoanProduct @relation(fields: [productId], references: [id], onDelete: Restrict)
+  createdBy            User     @relation("LoanProductFormulaVersionCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  contracts            LoanContract[]
+  createdAt            DateTime @default(now()) @db.Timestamptz(3)
+
+  @@unique([productId, version])
+  @@index([productId, createdAt])
+}
+
+model LoanContract {
+  id                 String                      @id @default(uuid()) @db.Uuid
+  customerId         String                      @db.Uuid
+  branchId           String                      @db.Uuid
+  productId          String?                     @db.Uuid
+  loanRequestId      String?                     @db.Uuid
+  formulaVersionId   String?                     @db.Uuid
+  contractNumber     String                      @unique @db.VarChar(120)
+  packageCode        String?                     @db.VarChar(80)
+  packageName        String                      @db.VarChar(200)
+  packageVersion     String?                     @db.VarChar(40)
+  loanType           String?                     @db.VarChar(120)
+  termMonths         Int?
+  loanAmount         Decimal?                    @db.Decimal(18, 2)
+  annualInterestRate Decimal?                    @db.Decimal(9, 4)
+  interestAmount     Decimal?                    @db.Decimal(18, 2)
+  monthlyPayment     Decimal?                    @db.Decimal(18, 2)
+  formulaSnapshot    Json?
+  formulaInputs      Json?
+  formulaOutputs     Json?
+  sourceSystem       String?                     @db.VarChar(80)
+  externalContractId String?                     @db.VarChar(160)
+  sourceUpdatedAt    DateTime?                   @db.Timestamptz(3)
+  receivedAt         DateTime                    @default(now()) @db.Timestamptz(3)
+  importBatchId      String?                     @db.VarChar(120)
+  sourcePayloadHash  String?                     @db.Char(64)
+  idempotencyKeyHash String?                     @unique @db.Char(64)
+  status             LoanContractStatus          @default(PENDING_REVIEW)
+  version            Int                         @default(1)
+  approvedById       String?                     @db.Uuid
+  approvedAt         DateTime?                   @db.Timestamptz(3)
+  completedAt        DateTime?                   @db.Timestamptz(3)
+  createdById        String?                     @db.Uuid
+  customer           Customer                    @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  branch             Branch                      @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  product            LoanProduct?                @relation(fields: [productId], references: [id], onDelete: Restrict)
+  loanRequest        LoanRequest?                 @relation(fields: [loanRequestId], references: [id], onDelete: Restrict)
+  formulaVersion     LoanProductFormulaVersion?    @relation(fields: [formulaVersionId], references: [id], onDelete: Restrict)
+  createdBy          User?                       @relation("LoanContractCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  approvedBy         User?                       @relation("LoanContractApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  statusHistory      LoanContractStatusHistory[]
+  disbursements      LoanContractDisbursement[]
+  documents          LoanContractDocument[]
+  changeHistory      LoanContractChangeHistory[]
+  otpChallenges      ContractOtpChallenge[]
+  createdAt          DateTime                    @default(now()) @db.Timestamptz(3)
+  updatedAt          DateTime                    @updatedAt @db.Timestamptz(3)
+
+  @@unique([sourceSystem, externalContractId])
+  @@index([customerId, createdAt])
+  @@index([branchId, status, createdAt])
+  @@index([sourceSystem, receivedAt])
+}
+
+model LoanContractDisbursement {
+  id                 String       @id @default(uuid()) @db.Uuid
+  contractId         String       @db.Uuid
+  amount             Decimal      @db.Decimal(18, 2)
+  disbursedAt        DateTime     @db.Timestamptz(3)
+  recordedById       String       @db.Uuid
+  idempotencyKeyHash String       @unique @db.Char(64)
+  requestPayloadHash String       @db.Char(64)
+  contract           LoanContract @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  recordedBy         User         @relation("LoanContractDisbursementRecorder", fields: [recordedById], references: [id], onDelete: Restrict)
+  createdAt          DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([contractId, disbursedAt])
+  @@index([recordedById, createdAt])
+}
+
+model LoanContractStatusHistory {
+  id          String             @id @default(uuid()) @db.Uuid
+  contractId  String             @db.Uuid
+  fromStatus  LoanContractStatus?
+  toStatus    LoanContractStatus
+  reason      String             @db.VarChar(1000)
+  changedById String?            @db.Uuid
+  changedByCustomerId String?    @db.Uuid
+  createdAt   DateTime           @default(now()) @db.Timestamptz(3)
+  contract    LoanContract       @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  changedBy   User?              @relation("LoanContractStatusActor", fields: [changedById], references: [id], onDelete: SetNull)
+  changedByCustomer Customer?    @relation("LoanContractCustomerStatusActor", fields: [changedByCustomerId], references: [id], onDelete: SetNull)
+
+  @@index([contractId, createdAt])
+}
+
+model LoanContractDocument {
+  id           String       @id @default(uuid()) @db.Uuid
+  contractId   String       @db.Uuid
+  fileName     String       @db.VarChar(255)
+  storageKey   String       @unique @db.VarChar(512)
+  mimeType     String       @db.VarChar(127)
+  sizeBytes    Int
+  uploadedById String?      @db.Uuid
+  deletedAt    DateTime?    @db.Timestamptz(3)
+  contract     LoanContract @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  uploadedBy   User?        @relation("LoanContractDocumentUploader", fields: [uploadedById], references: [id], onDelete: SetNull)
+  createdAt    DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([contractId, deletedAt, createdAt])
+}
+
+model LoanContractChangeHistory {
+  id          String       @id @default(uuid()) @db.Uuid
+  contractId  String       @db.Uuid
+  action      String       @db.VarChar(60)
+  beforeState Json?
+  afterState  Json?
+  changedById String?      @db.Uuid
+  contract    LoanContract @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  changedBy   User?        @relation("LoanContractChangeActor", fields: [changedById], references: [id], onDelete: SetNull)
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([contractId, createdAt])
+}
+
+model ContractOtpChallenge {
+  id              String                     @id @default(uuid()) @db.Uuid
+  contractId      String                     @db.Uuid
+  customerId      String                     @db.Uuid
+  codeHash        String                     @db.Char(64)
+  contractVersion Int
+  contentHash     String                     @db.Char(64)
+  status          ContractOtpChallengeStatus @default(PENDING)
+  attempts        Int                        @default(0)
+  expiresAt       DateTime                   @db.Timestamptz(3)
+  lastSentAt      DateTime                   @default(now()) @db.Timestamptz(3)
+  verifiedAt      DateTime?                  @db.Timestamptz(3)
+  createdAt       DateTime                   @default(now()) @db.Timestamptz(3)
+  contract        LoanContract               @relation(fields: [contractId], references: [id], onDelete: Restrict)
+  customer        Customer                   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+
+  @@index([contractId, status, createdAt])
+  @@index([customerId, createdAt])
+}
+
+model Plan {
+  id          String       @id @default(uuid()) @db.Uuid
+  name        String       @db.VarChar(160)
+  description String?      @db.VarChar(1000)
+  createdById String       @db.Uuid
+  periodStart DateTime     @db.Timestamptz(3)
+  periodEnd   DateTime     @db.Timestamptz(3)
+  status      PlanStatus   @default(DRAFT)
+  approvalVersion Int      @default(0)
+  deletedAt   DateTime?    @db.Timestamptz(3)
+  createdBy   User          @relation("PlanCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  branches    PlanBranch[]
+  metrics     PlanMetric[]
+  approvals   PlanApproval[]
+  tasks       Task[]
+  createdAt   DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([periodStart, periodEnd, deletedAt])
+  @@index([createdById, createdAt])
+}
+
+model PlanApproval {
+  id        String               @id @default(uuid()) @db.Uuid
+  planId    String               @db.Uuid
+  reviewerId String              @db.Uuid
+  version   Int
+  decision  PlanApprovalDecision
+  reason    String?              @db.VarChar(1000)
+  plan      Plan                 @relation(fields: [planId], references: [id], onDelete: Restrict)
+  reviewer  User                 @relation("PlanApprovalReviewer", fields: [reviewerId], references: [id], onDelete: Restrict)
+  createdAt DateTime             @default(now()) @db.Timestamptz(3)
+
+  @@unique([planId, version])
+  @@index([reviewerId, createdAt])
+}
+
+model PlanBranch {
+  planId   String   @db.Uuid
+  branchId String   @db.Uuid
+  plan     Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  branch   Branch   @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+
+  @@id([planId, branchId])
+  @@index([branchId, planId])
+}
+
+model PlanMetricCatalog {
+  id        String       @id @default(uuid()) @db.Uuid
+  key       String       @unique @db.VarChar(80)
+  name      String       @db.VarChar(160)
+  unit      String       @db.VarChar(40)
+  isActive  Boolean      @default(true)
+  metrics   PlanMetric[]
+  createdAt DateTime     @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime     @updatedAt @db.Timestamptz(3)
+
+  @@index([isActive, name])
+}
+
+model PlanMetric {
+  id        String   @id @default(uuid()) @db.Uuid
+  planId    String   @db.Uuid
+  catalogId String?  @db.Uuid
+  name      String   @db.VarChar(160)
+  unit      String   @db.VarChar(40)
+  target    Decimal  @db.Decimal(16, 3)
+  plan      Plan     @relation(fields: [planId], references: [id], onDelete: Cascade)
+  catalog   PlanMetricCatalog? @relation(fields: [catalogId], references: [id], onDelete: Restrict)
+  tasks     Task[]
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
+
+  @@unique([planId, name])
+  @@index([planId])
+  @@index([catalogId])
+}
+
+model Task {
+  id           String     @id @default(uuid()) @db.Uuid
+  planId       String     @db.Uuid
+  metricId     String     @db.Uuid
+  branchId     String     @db.Uuid
+  title        String     @db.VarChar(160)
+  description  String?    @db.VarChar(2000)
+  createdById  String     @db.Uuid
+  assigneeId   String?    @db.Uuid
+  dueAt        DateTime?  @db.Timestamptz(3)
+  status       TaskStatus @default(TODO)
+  plan         Plan       @relation(fields: [planId], references: [id], onDelete: Restrict)
+  metric       PlanMetric @relation(fields: [metricId], references: [id], onDelete: Restrict)
+  branch       Branch     @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  createdBy    User       @relation("TaskCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assignee     User?      @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  assignments  TaskAssignment[]
+  results      TaskResult[]
+  createdAt    DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
+
+  @@index([planId, branchId, status])
+  @@index([assigneeId, status, dueAt])
+}
+
+model TaskAssignment {
+  id         String     @id @default(uuid()) @db.Uuid
+  taskId     String     @db.Uuid
+  assigneeId String     @db.Uuid
+  target     Decimal?   @db.Decimal(16, 3)
+  status     TaskStatus @default(TODO)
+  task       Task       @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  assignee   User       @relation("TaskAssignmentAssignee", fields: [assigneeId], references: [id], onDelete: Restrict)
+  results    TaskResult[]
+  createdAt  DateTime   @default(now()) @db.Timestamptz(3)
+  updatedAt  DateTime   @updatedAt @db.Timestamptz(3)
+
+  @@unique([taskId, assigneeId])
+  @@index([assigneeId, status])
+  @@index([taskId, status])
+}
+
+model TaskResult {
+  id             String           @id @default(uuid()) @db.Uuid
+  taskId         String           @db.Uuid
+  assignmentId   String           @db.Uuid
+  revision       Int
+  submittedById  String           @db.Uuid
+  reportedValue  Decimal          @db.Decimal(16, 3)
+  reportedUnit   String           @db.VarChar(40)
+  narrative      String           @db.VarChar(4000)
+  occurredAt     DateTime         @db.Timestamptz(3)
+  task           Task             @relation(fields: [taskId], references: [id], onDelete: Restrict)
+  assignment     TaskAssignment   @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  submittedBy    User             @relation("TaskResultSubmitter", fields: [submittedById], references: [id], onDelete: Restrict)
+  verification   TaskVerification?
+  evidenceFiles  TaskResultEvidence[]
+  createdAt      DateTime         @default(now()) @db.Timestamptz(3)
+
+  @@unique([assignmentId, revision])
+  @@index([taskId])
+}
+
+model TaskVerification {
+  id           String                 @id @default(uuid()) @db.Uuid
+  resultId     String                 @unique @db.Uuid
+  verifierId   String                 @db.Uuid
+  status       TaskVerificationStatus
+  reason       String?                @db.VarChar(1000)
+  result       TaskResult             @relation(fields: [resultId], references: [id], onDelete: Restrict)
+  verifier     User                   @relation("TaskResultReviewer", fields: [verifierId], references: [id], onDelete: Restrict)
+  createdAt    DateTime               @default(now()) @db.Timestamptz(3)
+
+  @@index([createdAt])
+}
+
+model FileAsset {
+  id           String        @id @default(uuid()) @db.Uuid
+  branchId     String        @db.Uuid
+  uploadedById String        @db.Uuid
+  objectKey    String        @unique @db.VarChar(512)
+  originalName String        @db.VarChar(255)
+  mimeType     String        @db.VarChar(100)
+  sizeBytes    Int
+  sha256       String        @db.Char(64)
+  scanStatus   FileScanStatus @default(QUARANTINED)
+  scannedAt    DateTime?     @db.Timestamptz(3)
+  expiresAt    DateTime?     @db.Timestamptz(3)
+  legalHold    Boolean       @default(false)
+  deletedAt    DateTime?     @db.Timestamptz(3)
+  branch       Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  uploadedBy   User          @relation("EvidenceFileUploader", fields: [uploadedById], references: [id], onDelete: Restrict)
+  resultLinks  TaskResultEvidence[]
+  createdAt    DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([branchId, scanStatus, createdAt])
+  @@index([uploadedById, createdAt])
+  @@index([expiresAt, legalHold])
+}
+
+model CustomerImportBatch {
+  id              String                    @id @default(uuid()) @db.Uuid
+  branchId        String                    @db.Uuid
+  createdById     String                    @db.Uuid
+  confirmedById   String?                   @db.Uuid
+  idempotencyKey  String                    @db.VarChar(128)
+  tempFileKey     String?                   @db.VarChar(64)
+  fileSha256      String?                   @db.Char(64)
+  columnMapping   Json
+  selectedSheet   String?                   @db.VarChar(160)
+  status          CustomerImportBatchStatus  @default(QUARANTINED)
+  totalRows       Int                       @default(0)
+  validRows       Int                       @default(0)
+  invalidRows     Int                       @default(0)
+  duplicateRows   Int                       @default(0)
+  importedRows    Int                       @default(0)
+  skippedRows     Int                       @default(0)
+  failedInsertRows Int                      @default(0)
+  errorCode       String?                   @db.VarChar(80)
+  confirmedAt     DateTime?                 @db.Timestamptz(3)
+  completedAt     DateTime?                 @db.Timestamptz(3)
+  cancelledAt     DateTime?                 @db.Timestamptz(3)
+  expiresAt       DateTime?                 @db.Timestamptz(3)
+  failureDetailsExpiresAt DateTime?           @db.Timestamptz(3)
+  branch          Branch                    @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  createdBy       User                      @relation("CustomerImportBatchCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  confirmedBy     User?                     @relation("CustomerImportBatchConfirmer", fields: [confirmedById], references: [id], onDelete: SetNull)
+  rows            CustomerImportRow[]
+  createdAt       DateTime                  @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime                  @updatedAt @db.Timestamptz(3)
+
+  @@unique([createdById, idempotencyKey])
+  @@index([branchId, status, createdAt])
+  @@index([createdById, createdAt])
+  @@index([failureDetailsExpiresAt])
+}
+
+model CustomerImportRow {
+  id                    String                            @id @default(uuid()) @db.Uuid
+  batchId               String                            @db.Uuid
+  rowNumber             Int
+  sheetName             String                            @default("") @db.VarChar(160)
+  fullName              String?                           @db.VarChar(160)
+  normalizedName        String?                           @db.VarChar(160)
+  phone                 String?                           @db.VarChar(32)
+  phoneNormalized       String?                           @db.VarChar(24)
+  email                 String?                           @db.VarChar(254)
+  emailNormalized       String?                           @db.VarChar(254)
+  dateOfBirth           DateTime?                         @db.Date
+  status                CustomerImportRowStatus           @default(VALIDATING)
+  validationErrors      Json                              @default("[]")
+  duplicateMatches     Json                              @default("[]")
+  duplicateDecision    CustomerImportDuplicateDecision?
+  decisionReason       String?                           @db.VarChar(1000)
+  decidedById          String?                           @db.Uuid
+  decidedAt            DateTime?                         @db.Timestamptz(3)
+  customerId           String?                           @db.Uuid
+  batch                CustomerImportBatch               @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  decidedBy            User?                             @relation("CustomerImportRowDecider", fields: [decidedById], references: [id], onDelete: SetNull)
+  customer             Customer?                         @relation("CustomerImportRowCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  createdAt            DateTime                          @default(now()) @db.Timestamptz(3)
+  updatedAt            DateTime                          @updatedAt @db.Timestamptz(3)
+
+  @@unique([batchId, sheetName, rowNumber])
+  @@index([batchId, status, rowNumber])
+  @@index([phoneNormalized])
+  @@index([emailNormalized])
+}
+
+model TaskResultEvidence {
+  id         String     @id @default(uuid()) @db.Uuid
+  resultId   String     @db.Uuid
+  fileId     String     @db.Uuid
+  linkedById String     @db.Uuid
+  result     TaskResult @relation(fields: [resultId], references: [id], onDelete: Restrict)
+  file       FileAsset  @relation(fields: [fileId], references: [id], onDelete: Restrict)
+  linkedBy   User       @relation("TaskResultEvidenceLinker", fields: [linkedById], references: [id], onDelete: Restrict)
+  createdAt  DateTime   @default(now()) @db.Timestamptz(3)
+
+  @@unique([resultId, fileId])
+  @@index([fileId, createdAt])
+}
+
+
+model AIAgentSession {
+  id          String                @id @default(uuid()) @db.Uuid
+  ownerId     String                @db.Uuid
+  title       String                @default("New AI session") @db.VarChar(160)
+  status      AIAgentSessionStatus  @default(ACTIVE)
+  lastActiveAt DateTime             @default(now()) @db.Timestamptz(3)
+  archivedAt  DateTime?             @db.Timestamptz(3)
+  owner       User                  @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  workflows   AIWorkflowRun[]
+  approvals   AIApprovalRequest[]
+  createdAt   DateTime              @default(now()) @db.Timestamptz(3)
+  updatedAt   DateTime              @updatedAt @db.Timestamptz(3)
+
+  @@index([ownerId, status, lastActiveAt])
+}
+
+model AIWorkflowRun {
+  id                     String           @id @default(uuid()) @db.Uuid
+  sessionId              String           @db.Uuid
+  actorId                String           @db.Uuid
+  status                 AIWorkflowStatus @default(QUEUED)
+  planDigest             String           @db.Char(64)
+  planCiphertext          String?          @db.Text
+  stepCount              Int
+  cancellationRequestedAt DateTime?       @db.Timestamptz(3)
+  startedAt              DateTime?        @db.Timestamptz(3)
+  completedAt            DateTime?        @db.Timestamptz(3)
+  durationMs             Int?
+  errorCode              String?          @db.VarChar(80)
+  session                AIAgentSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  actor                  User             @relation("AIWorkflowActor", fields: [actorId], references: [id], onDelete: Restrict)
+  steps                  AIWorkflowStep[]
+  approvals              AIApprovalRequest[]
+  createdAt              DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt              DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@index([actorId, status, createdAt])
+  @@index([sessionId, createdAt])
+  @@index([status, createdAt])
+}
+
+model AIWorkflowStep {
+  id             String               @id @default(uuid()) @db.Uuid
+  workflowRunId  String               @db.Uuid
+  stepKey        String               @db.VarChar(64)
+  toolName       String               @db.VarChar(80)
+  status         AIWorkflowStepStatus @default(PENDING)
+  inputDigest    String               @db.Char(64)
+  resultCiphertext String?             @db.Text
+  resultCount    Int?
+  durationMs     Int?
+  errorCode      String?              @db.VarChar(80)
+  startedAt      DateTime?            @db.Timestamptz(3)
+  completedAt    DateTime?            @db.Timestamptz(3)
+  workflowRun    AIWorkflowRun        @relation(fields: [workflowRunId], references: [id], onDelete: Cascade)
+  createdAt      DateTime             @default(now()) @db.Timestamptz(3)
+  updatedAt      DateTime             @updatedAt @db.Timestamptz(3)
+
+  @@unique([workflowRunId, stepKey])
+  @@index([workflowRunId, status])
+}
+
+model AIApprovalRequest {
+  id             String           @id @default(uuid()) @db.Uuid
+  sessionId      String           @db.Uuid
+  workflowRunId  String           @db.Uuid
+  requesterId    String           @db.Uuid
+  reviewerId     String?          @db.Uuid
+  kind           String           @db.VarChar(80)
+  resourceId     String           @db.VarChar(128)
+  summary         String           @db.VarChar(500)
+  status          AIApprovalStatus @default(PENDING)
+  decisionReason  String?          @db.VarChar(1000)
+  expiresAt       DateTime?        @db.Timestamptz(3)
+  decidedAt       DateTime?        @db.Timestamptz(3)
+  session         AIAgentSession   @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  workflowRun     AIWorkflowRun    @relation(fields: [workflowRunId], references: [id], onDelete: Cascade)
+  requester       User             @relation("AIApprovalRequester", fields: [requesterId], references: [id], onDelete: Restrict)
+  reviewer        User?            @relation("AIApprovalReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  createdAt       DateTime         @default(now()) @db.Timestamptz(3)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(3)
+
+  @@index([status, createdAt])
+  @@index([requesterId, status, createdAt])
+  @@index([reviewerId, status, createdAt])
+  @@index([workflowRunId, status])
+}

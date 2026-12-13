@@ -5,7 +5,7 @@ import { PlansModule } from '../plans/plans.module.js';
 import { ReportsModule } from '../reports/reports.module.js';
 import { PrismaModule } from '../database/prisma.module.js';
 import { RuntimeConfigModule } from '../runtime-config/runtime-config.module.js';
-import { AIAgentRateLimitModule, AI_AGENT_RATE_LIMITER } from './rate-limit/ai-agent-rate-limit.module.js';
+import { AIAgentRateLimitModule } from './rate-limit/ai-agent-rate-limit.module.js';
 import { AIAgentController } from './ai-agent.controller.js';
 import { AIAgentPersistenceService } from './ai-agent-persistence.service.js';
 import { AIAgentCryptoService, AIAgentToolExecutor, AIAgentWorkflowObserver, AIAgentApprovalHandoff, AIAgentWorkflowWorkerService } from './ai-agent-runtime.services.js';

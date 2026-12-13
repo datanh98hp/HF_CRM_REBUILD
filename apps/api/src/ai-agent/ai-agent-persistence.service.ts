@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
-import { ServiceUnavailableException } from '@nestjs/common';
 import { BackgroundQueueService } from '../background-queue/background-queue.service.js';
 import { AIAgentCryptoService } from './ai-agent-runtime.services.js';
 import {
-  BadRequestException, ForbiddenException, Injectable, NotFoundException,
+  BadRequestException, ForbiddenException, Injectable, NotFoundException, Inject, ServiceUnavailableException,
 } from '@nestjs/common';
 import { PrismaService } from '../database/prisma.service.js';
 import type { ActorContext } from '../common/actor-context.js';

@@ -1,42 +1,207 @@
 [
-  { "key": "auth.me", "groupKey": "identity", "description": "Read current authenticated actor | Xem thông tin tài khoản đang đăng nhập." },
-  { "key": "branches.read", "groupKey": "organization", "description": "Read branches within granted scope | Xem chi nhánh trong phạm vi được cấp." },
-  { "key": "branches.manage", "groupKey": "organization", "description": "Create and manage branches within granted scope | Tạo và quản lý chi nhánh trong phạm vi được cấp." },
-  { "key": "users.read", "groupKey": "identity", "description": "Read users within granted scope | Xem người dùng trong phạm vi được cấp." },
-  { "key": "users.manage", "groupKey": "identity", "description": "Create, disable, soft-delete and manage users within granted scope | Tạo, vô hiệu hóa, xóa mềm và quản lý người dùng trong phạm vi được cấp." },
-  { "key": "roles.read", "groupKey": "access-control", "description": "Read roles and permission catalog | Xem vai trò và danh mục quyền." },
-  { "key": "roles.manage", "groupKey": "access-control", "description": "Create custom roles and grant roles within delegated authority | Tạo vai trò tùy chỉnh và cấp vai trò trong giới hạn được ủy quyền." },
-  { "key": "permissions.read", "groupKey": "access-control", "description": "Read the stable permission catalog | Xem danh mục quyền chức năng của hệ thống." },
-  { "key": "permissions.delegate", "groupKey": "access-control", "description": "Delegate catalog permissions and scopes within the assigned authority | Ủy quyền quyền chức năng và phạm vi trong giới hạn thẩm quyền được giao." },
-  { "key": "audit.read", "groupKey": "audit", "description": "Read audit events within granted scope | Xem nhật ký hoạt động trong phạm vi được cấp." },
-  { "key": "customers.read", "groupKey": "customers", "description": "Read customer data within granted scope | Xem dữ liệu khách hàng trong phạm vi được cấp." },
-  { "key": "customers.manage", "groupKey": "customers", "description": "Create and update customer data within granted scope | Tạo và cập nhật dữ liệu khách hàng trong phạm vi được cấp." },
-  { "key": "customer-statuses.manage", "groupKey": "customers", "description": "Manage the customer status workflow (global ADMIN or OPERATOR only) | Quản lý quy trình trạng thái khách hàng (chỉ ADMIN hoặc OPERATOR toàn hệ thống)." },
-  { "key": "customers.import", "groupKey": "customers", "description": "Import customer records in batches within granted scope | Nhập khách hàng theo lô trong phạm vi được cấp." },
-  { "key": "customers.assign", "groupKey": "customers", "description": "Assign customers within granted scope | Phân công khách hàng trong phạm vi được cấp." },
-  { "key": "customers.duplicates.review", "groupKey": "customers", "description": "Review duplicate customer candidates without merging records | Rà soát khách hàng trùng mà không tự gộp hồ sơ." },
-  { "key": "loan-requests.read", "groupKey": "loans", "description": "Read loan requests within granted scope | Xem yêu cầu vay trong phạm vi được cấp." },
-  { "key": "loan-requests.manage", "groupKey": "loans", "description": "Create and update loan requests within granted scope | Tạo và cập nhật yêu cầu vay trong phạm vi được cấp." },
-  { "key": "loan-contracts.read", "groupKey": "loans", "description": "Read loan contracts within granted scope | Xem hợp đồng vay trong phạm vi được cấp." },
-  { "key": "loan-contracts.manage", "groupKey": "loans", "description": "Create loan contract records within granted scope | Tạo hồ sơ hợp đồng vay trong phạm vi được cấp." },
-  { "key": "loan-contracts.review", "groupKey": "loans", "description": "Approve or reject contracts within granted scope | Duyệt hoặc từ chối hợp đồng trong phạm vi được cấp." },
-  { "key": "loan-contracts.status.manage", "groupKey": "loans", "description": "Change contract workflow status within granted scope | Xử lý trạng thái hợp đồng trong phạm vi được cấp." },
-  { "key": "loan-contracts.ingest", "groupKey": "loans", "description": "Import external loan contracts within granted scope | Tiếp nhận hợp đồng từ nguồn ngoài trong phạm vi được cấp." },
-  { "key": "loan-products.read", "groupKey": "loans", "description": "Read loan products within granted scope | Xem sản phẩm vay trong phạm vi được cấp." },
-  { "key": "loan-products.manage", "groupKey": "loans", "description": "Create and update loan products within granted scope | Tạo và cập nhật sản phẩm vay trong phạm vi được cấp." },
-  { "key": "loan-products.publish", "groupKey": "loans", "description": "Publish or deactivate loan products within granted scope | Công bố hoặc ngừng cung cấp sản phẩm vay trong phạm vi được cấp." },
-  { "key": "loan-products.formula.manage", "groupKey": "loans", "description": "Create immutable loan formula versions | Tạo phiên bản công thức tính khoản vay bất biến." },
-  { "key": "loan-applications.read", "groupKey": "loans", "description": "Read loan applications within granted scope | Xem hồ sơ vay trong phạm vi được cấp." },
-  { "key": "loan-applications.assign", "groupKey": "loans", "description": "Assign loan applications within granted scope | Phân công hồ sơ vay trong phạm vi được cấp." },
-  { "key": "plans.read", "groupKey": "plans", "description": "Read plans within granted scope | Xem kế hoạch trong phạm vi được cấp." },
-  { "key": "plans.manage", "groupKey": "plans", "description": "Create plans and targets within granted scope | Tạo kế hoạch và chỉ tiêu trong phạm vi được cấp." },
-  { "key": "plans.approve", "groupKey": "plans", "description": "Approve or reject plans within granted scope | Duyệt hoặc từ chối kế hoạch trong phạm vi được cấp." },
-  { "key": "plans.catalog.manage", "groupKey": "plans", "description": "Manage the shared plan metric catalog | Quản lý danh mục hạng mục và đơn vị đo dùng chung." },
-  { "key": "tasks.read", "groupKey": "plans", "description": "Read tasks within granted scope | Xem công việc trong phạm vi được cấp." },
-  { "key": "tasks.manage", "groupKey": "plans", "description": "Create and assign tasks within granted scope | Tạo và giao công việc trong phạm vi được cấp." },
-  { "key": "tasks.submit", "groupKey": "plans", "description": "Submit task results within granted scope | Nộp kết quả công việc trong phạm vi được cấp." },
-  { "key": "tasks.verify", "groupKey": "plans", "description": "Verify task results within granted scope | Xác minh kết quả công việc trong phạm vi được cấp." },
-  { "key": "kpi.read", "groupKey": "plans", "description": "Read verified KPI within granted scope | Xem KPI đã xác minh trong phạm vi được cấp." },
-  { "key": "advising.message.send", "groupKey": "advising", "description": "Send advising messages within granted scope | Gửi tin nhắn tư vấn trong phạm vi được cấp." },
-  { "key": "reports.read", "groupKey": "reports", "description": "Read reports within granted scope | Xem báo cáo trong phạm vi được cấp." }
+  {
+    "key": "auth.me",
+    "groupKey": "identity",
+    "description": "Read current authenticated actor | Xem thông tin tài khoản đang đăng nhập."
+  },
+  {
+    "key": "branches.read",
+    "groupKey": "organization",
+    "description": "Read branches within granted scope | Xem chi nhánh trong phạm vi được cấp."
+  },
+  {
+    "key": "branches.manage",
+    "groupKey": "organization",
+    "description": "Create and manage branches within granted scope | Tạo và quản lý chi nhánh trong phạm vi được cấp."
+  },
+  {
+    "key": "users.read",
+    "groupKey": "identity",
+    "description": "Read users within granted scope | Xem người dùng trong phạm vi được cấp."
+  },
+  {
+    "key": "users.manage",
+    "groupKey": "identity",
+    "description": "Create, disable, soft-delete and manage users within granted scope | Tạo, vô hiệu hóa, xóa mềm và quản lý người dùng trong phạm vi được cấp."
+  },
+  {
+    "key": "roles.read",
+    "groupKey": "access-control",
+    "description": "Read roles and permission catalog | Xem vai trò và danh mục quyền."
+  },
+  {
+    "key": "roles.manage",
+    "groupKey": "access-control",
+    "description": "Create custom roles and grant roles within delegated authority | Tạo vai trò tùy chỉnh và cấp vai trò trong giới hạn được ủy quyền."
+  },
+  {
+    "key": "permissions.read",
+    "groupKey": "access-control",
+    "description": "Read the stable permission catalog | Xem danh mục quyền chức năng của hệ thống."
+  },
+  {
+    "key": "permissions.delegate",
+    "groupKey": "access-control",
+    "description": "Delegate catalog permissions and scopes within the assigned authority | Ủy quyền quyền chức năng và phạm vi trong giới hạn thẩm quyền được giao."
+  },
+  {
+    "key": "audit.read",
+    "groupKey": "audit",
+    "description": "Read audit events within granted scope | Xem nhật ký hoạt động trong phạm vi được cấp."
+  },
+  {
+    "key": "customers.read",
+    "groupKey": "customers",
+    "description": "Read customer data within granted scope | Xem dữ liệu khách hàng trong phạm vi được cấp."
+  },
+  {
+    "key": "customers.manage",
+    "groupKey": "customers",
+    "description": "Create and update customer data within granted scope | Tạo và cập nhật dữ liệu khách hàng trong phạm vi được cấp."
+  },
+  {
+    "key": "customer-statuses.manage",
+    "groupKey": "customers",
+    "description": "Manage the customer status workflow (global ADMIN or OPERATOR only) | Quản lý quy trình trạng thái khách hàng (chỉ ADMIN hoặc OPERATOR toàn hệ thống)."
+  },
+  {
+    "key": "customers.import",
+    "groupKey": "customers",
+    "description": "Import customer records in batches within granted scope | Nhập khách hàng theo lô trong phạm vi được cấp."
+  },
+  {
+    "key": "customers.assign",
+    "groupKey": "customers",
+    "description": "Assign customers within granted scope | Phân công khách hàng trong phạm vi được cấp."
+  },
+  {
+    "key": "customers.duplicates.review",
+    "groupKey": "customers",
+    "description": "Review duplicate customer candidates without merging records | Rà soát khách hàng trùng mà không tự gộp hồ sơ."
+  },
+  {
+    "key": "loan-requests.read",
+    "groupKey": "loans",
+    "description": "Read loan requests within granted scope | Xem yêu cầu vay trong phạm vi được cấp."
+  },
+  {
+    "key": "loan-requests.manage",
+    "groupKey": "loans",
+    "description": "Create and update loan requests within granted scope | Tạo và cập nhật yêu cầu vay trong phạm vi được cấp."
+  },
+  {
+    "key": "loan-contracts.read",
+    "groupKey": "loans",
+    "description": "Read loan contracts within granted scope | Xem hợp đồng vay trong phạm vi được cấp."
+  },
+  {
+    "key": "loan-contracts.manage",
+    "groupKey": "loans",
+    "description": "Create loan contract records within granted scope | Tạo hồ sơ hợp đồng vay trong phạm vi được cấp."
+  },
+  {
+    "key": "loan-contracts.review",
+    "groupKey": "loans",
+    "description": "Approve or reject contracts within granted scope | Duyệt hoặc từ chối hợp đồng trong phạm vi được cấp."
+  },
+  {
+    "key": "loan-contracts.status.manage",
+    "groupKey": "loans",
+    "description": "Change contract workflow status within granted scope | Xử lý trạng thái hợp đồng trong phạm vi được cấp."
+  },
+  {
+    "key": "loan-contracts.ingest",
+    "groupKey": "loans",
+    "description": "Import external loan contracts within granted scope | Tiếp nhận hợp đồng từ nguồn ngoài trong phạm vi được cấp."
+  },
+  {
+    "key": "loan-products.read",
+    "groupKey": "loans",
+    "description": "Read loan products within granted scope | Xem sản phẩm vay trong phạm vi được cấp."
+  },
+  {
+    "key": "loan-products.manage",
+    "groupKey": "loans",
+    "description": "Create and update loan products within granted scope | Tạo và cập nhật sản phẩm vay trong phạm vi được cấp."
+  },
+  {
+    "key": "loan-products.publish",
+    "groupKey": "loans",
+    "description": "Publish or deactivate loan products within granted scope | Công bố hoặc ngừng cung cấp sản phẩm vay trong phạm vi được cấp."
+  },
+  {
+    "key": "loan-products.formula.manage",
+    "groupKey": "loans",
+    "description": "Create immutable loan formula versions | Tạo phiên bản công thức tính khoản vay bất biến."
+  },
+  {
+    "key": "loan-applications.read",
+    "groupKey": "loans",
+    "description": "Read loan applications within granted scope | Xem hồ sơ vay trong phạm vi được cấp."
+  },
+  {
+    "key": "loan-applications.assign",
+    "groupKey": "loans",
+    "description": "Assign loan applications within granted scope | Phân công hồ sơ vay trong phạm vi được cấp."
+  },
+  {
+    "key": "plans.read",
+    "groupKey": "plans",
+    "description": "Read plans within granted scope | Xem kế hoạch trong phạm vi được cấp."
+  },
+  {
+    "key": "plans.manage",
+    "groupKey": "plans",
+    "description": "Create plans and targets within granted scope | Tạo kế hoạch và chỉ tiêu trong phạm vi được cấp."
+  },
+  {
+    "key": "plans.approve",
+    "groupKey": "plans",
+    "description": "Approve or reject plans within granted scope | Duyệt hoặc từ chối kế hoạch trong phạm vi được cấp."
+  },
+  {
+    "key": "plans.catalog.manage",
+    "groupKey": "plans",
+    "description": "Manage the shared plan metric catalog | Quản lý danh mục hạng mục và đơn vị đo dùng chung."
+  },
+  {
+    "key": "tasks.read",
+    "groupKey": "plans",
+    "description": "Read tasks within granted scope | Xem công việc trong phạm vi được cấp."
+  },
+  {
+    "key": "tasks.manage",
+    "groupKey": "plans",
+    "description": "Create and assign tasks within granted scope | Tạo và giao công việc trong phạm vi được cấp."
+  },
+  {
+    "key": "tasks.submit",
+    "groupKey": "plans",
+    "description": "Submit task results within granted scope | Nộp kết quả công việc trong phạm vi được cấp."
+  },
+  {
+    "key": "tasks.verify",
+    "groupKey": "plans",
+    "description": "Verify task results within granted scope | Xác minh kết quả công việc trong phạm vi được cấp."
+  },
+  {
+    "key": "kpi.read",
+    "groupKey": "plans",
+    "description": "Read verified KPI within granted scope | Xem KPI đã xác minh trong phạm vi được cấp."
+  },
+  {
+    "key": "advising.message.send",
+    "groupKey": "advising",
+    "description": "Send advising messages within granted scope | Gửi tin nhắn tư vấn trong phạm vi được cấp."
+  },
+  {
+    "key": "reports.read",
+    "groupKey": "reports",
+    "description": "Read reports within granted scope | Xem báo cáo trong phạm vi được cấp."
+  },
+  {
+    "key": "ai.assistant.use",
+    "groupKey": "ai-assistant",
+    "description": "Use the internal AI assistant with the data and actions allowed by existing CRM permissions | Sử dụng trợ lý AI nội bộ trong phạm vi dữ liệu và quyền CRM hiện có."
+  }
 ]

@@ -5,6 +5,7 @@ This increment supplies the concrete shared adapter for the workflow rate-limit 
 - Uses a Redis Lua script to atomically increment a fixed-window counter and set its TTL.
 - Uses a SHA-256 digest of the authenticated actor ID in Redis keys; raw actor identifiers are not exposed in key names.
 - Defaults to 20 workflow starts per actor per 60-second window.
+- Counter keys expire at the exact fixed-window boundary, preventing stale keys from lingering into the next window.
 - Returns HTTP 429 with `AI_RATE_LIMITED`, limit, window and retry-after seconds.
 - Fails closed with HTTP 503 (`AI_RATE_LIMITER_UNAVAILABLE`) when Redis is unavailable or returns malformed data.
 - Uses a dedicated Redis client and disconnects it during NestJS shutdown.
@@ -25,4 +26,4 @@ The orchestration service must inject `AI_AGENT_RATE_LIMITER`. Workflow/session 
 
 ## Verification
 
-Unit tests cover atomic-script invocation, actor-key hashing, limit enforcement, fail-closed Redis errors, malformed responses and invalid actor IDs. They are committed but have not been run in this GitHub-only session.
+Unit tests cover atomic-script invocation, actor-key hashing, fixed-window expiry, limit enforcement, fail-closed Redis errors, malformed responses and invalid actor IDs. They are committed but have not been run in this GitHub-only session.

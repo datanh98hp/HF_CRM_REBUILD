@@ -71,4 +71,3 @@ jobs:
           exit 1
       - run: npm run typecheck --workspace @finance-crm/api
       - run: npm test --workspace @finance-crm/api -- --runInBand
-      - run: npm run test:integration --workspace @finance-crm/api

@@ -191,8 +191,7 @@ Schema nghiệp vụ customer/loan, nhập ngoài và ranh giới quyền manage
 
 - `npm run typecheck --workspace @finance-crm/api`: đạt.
 - `npm test --workspace @finance-crm/api -- --runInBand`: 19/19 unit tests đạt, gồm chuẩn hóa phone Việt Nam local/`+84`/`0084`/`84`, tìm kiếm, chữ số thứ hai bằng `0`, các dạng sai và RBAC scope.
-- `npm run test:integration --workspace @finance-crm/api`: kịch bản HTTP/PostgreSQL kiểm tra manager read/write scope, staff contract approval/completion, lý do bắt buộc, idempotency/customer resolution và giới hạn 20/trang; kết quả mới nhất cần chạy trên DB test sau cập nhật.
-- GitHub Actions workflow `.github/workflows/ci.yml` tự dựng PostgreSQL/Redis, áp migration/seed, khởi chạy API, sau đó chạy typecheck, unit tests và P0-2 integration tests trên push/PR.
+- GitHub Actions workflow `.github/workflows/ci.yml` chạy API typecheck và unit tests trên push/PR. Các lệnh integration tests đã được gỡ khỏi CI và `apps/api/package.json` vì các script được tham chiếu không còn trong repository.
 - `npm run db:validate --workspace @finance-crm/api` và `db:generate`: đạt.
 - Docker test: migrations customer/duplicate/contract/manager/customer-actor áp dụng thành công; seed chạy được trên Linux container sau khi sửa runner và đồng bộ permission.
 - HTTP smoke test trên API + PostgreSQL dev: CUSTOMER đọc hồ sơ mình, bị chặn hồ sơ người khác, tạo yêu cầu vay của mình và bị chặn tạo cho người khác; contract list chỉ có dữ liệu của mình.

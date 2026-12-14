@@ -3,6 +3,7 @@ export const SESSION_EXPIRED_MESSAGE = 'Phiên đăng nhập hết hạn, vui l�
 export const SESSION_EXPIRED_EVENT = 'crm:session-expired';
 
 const API_ERROR_MESSAGES: Record<string, string> = {
+  CUSTOMER_DUPLICATE_IDENTITY: 'Không thể tạo khách hàng: số điện thoại hoặc CCCD đã tồn tại trong hệ thống.',
   MANAGE_ASSIGNMENT_REQUIRES_BRANCH_MANAGER_ENDPOINT: 'Vai trò Quản lý phải được cấp bằng chức năng phân công quản lý tại Chi nhánh.',
   MANAGE_ROLE_REVOCATION_REQUIRES_GLOBAL_ADMIN: 'Chỉ quản trị viên toàn hệ thống mới có thể thu hồi vai trò Quản lý.',
   INELIGIBLE_BRANCH_MANAGER: 'Không thể gán tài khoản khách hàng hoặc vận hành hệ thống làm quản lý chi nhánh.',

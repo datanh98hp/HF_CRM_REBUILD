@@ -60,8 +60,8 @@ const sourceFilterLabels: Record<LoanRequestSourceFilter, string> = {
   ...sourceLabels,
 };
 const statusBadgeClasses: Record<LoanRequest['status'], string> = {
-  OPEN: 'bg-teal-50 text-teal-800',
-  CLOSED: 'bg-emerald-50 text-emerald-800',
+  OPEN: 'bg-emerald-50 text-emerald-800',
+  CLOSED: 'bg-red-50 text-red-800',
   CANCELLED: 'bg-rose-50 text-rose-800',
 };
 
@@ -286,71 +286,73 @@ function LoanRequestsWorkspace({
             <p className="mt-1 text-sm text-slate-600">{error ? 'Hãy kiểm tra kết nối rồi thử lại.' : 'Thử đổi từ khóa hoặc bộ lọc để xem thêm kết quả.'}</p>
           </div>
         ) : (
-          <div className="grid gap-3 p-4 sm:grid-cols-2">
+          <div className="grid auto-rows-fr items-stretch gap-3 p-4 sm:grid-cols-2">
             {items.map((item) => {
               const isSaving = savingIds.has(item.id);
               const productOrTopic = item.productName || item.topic || 'Chưa có nội dung';
               return (
                 <article key={item.id} className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4">
-                  <div className="flex min-w-0 items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <h3 className="truncate text-sm font-semibold text-slate-900" title={item.customerName}>{item.customerName || 'Khách hàng'}</h3>
-                      <p className="text-sm text-slate-600 italic font-semibold">Yêu cầu:</p>
-                      <ExpandableText id={`loan-request-topic-${item.id}`} text={productOrTopic} className="mt-1 text-xs leading-4 text-slate-600" />
-                      {item.notes && ( 
-                        <div className="mt-1">
-                          <p className="text-sm text-slate-600 italic font-semibold">Ghi chú: </p>
-                          <ExpandableText id={`loan-request-notes-${item.id}`} text={`${item.notes}`} className="mt-1 text-xs leading-4 text-slate-600" />
-                        </div>
-                        )}
+                  <div className="min-w-0">
+                    <div className="flex min-w-0 items-center justify-between gap-2">
+                      <h3 className="min-w-0 truncate text-sm font-semibold text-slate-900" title={item.customerName}>{item.customerName || 'Khách hàng'}</h3>
+                      {canManage && item.canManageStatus ? (
+                        <Select
+                          value={item.status}
+                          disabled={isSaving}
+                          onValueChange={(value) => {
+                            if (value === 'OPEN' || value === 'CLOSED' || value === 'CANCELLED') {
+                              if (value !== item.status) void changeStatus(item, value);
+                            }
+                          }}
+                        >
+                          <SelectTrigger
+                            aria-label={`Trạng thái yêu cầu của ${item.customerName}`}
+                            className={`h-7 min-w-[90px] max-w-[48%] px-2 py-1 text-xs ${statusBadgeClasses[item.status]}`}
+                          >
+                            <SelectValue className="min-w-0 truncate">{statusLabels[item.status]}</SelectValue>
+                          </SelectTrigger>
+                          <SelectContent align="end">
+                            <SelectItem value="OPEN">Đang mở</SelectItem>
+                            <SelectItem value="CLOSED">Đã đóng</SelectItem>
+                            <SelectItem value="CANCELLED">Đã hủy</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      ) : (
+                        <Badge className={statusBadgeClasses[item.status]}>{statusLabels[item.status]}</Badge>
+                      )}
                     </div>
-                    <Badge className={statusBadgeClasses[item.status]}>{statusLabels[item.status]}</Badge>
+                    <p className="text-sm text-slate-600 italic font-semibold">Yêu cầu:</p>
+                    <ExpandableText id={`loan-request-topic-${item.id}`} text={productOrTopic} className="mt-1 text-xs leading-4 text-slate-600" />
+                    {item.notes && (
+                      <div className="mt-1">
+                        <p className="text-sm text-slate-600 italic font-semibold">Ghi chú: </p>
+                        <ExpandableText id={`loan-request-notes-${item.id}`} text={`${item.notes}`} className="mt-1 text-xs leading-4 text-slate-600" />
+                      </div>
+                    )}
                   </div>
 
-                  <p className="mt-2 text-base font-semibold tabular-nums text-slate-950">{formatVndAmount(item.requestedAmount, true)}</p>
+                  <div className="mt-auto">
+                    <p className="mt-2 text-base font-semibold tabular-nums text-slate-950">{formatVndAmount(item.requestedAmount, true)}</p>
 
-                  <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-slate-200 pt-2 text-xs">
-                    <div className="min-w-0">
-                      <dt className="text-slate-500">Kỳ hạn</dt>
-                      <dd className="mt-0.5 truncate text-slate-800">{item.requestedTermMonths ? `${item.requestedTermMonths} tháng` : '—'}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-slate-500">Nguồn</dt>
-                      <dd className="mt-0.5 truncate text-slate-800">{sourceLabels[item.source]}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-slate-500">Ngày tạo</dt>
-                      <dd className="mt-0.5 text-slate-800">{formatCreatedAt(item.createdAt)}</dd>
-                    </div>
-                    <div className="min-w-0">
-                      <dt className="text-slate-500">Điện thoại</dt>
-                      <dd className="mt-0.5 truncate text-slate-800" title={item.customerPhone}>{item.customerPhone || '—'}</dd>
-                    </div>
-                  </dl>
-
-                  {canManage && item.canManageStatus && (
-                    <div className="mt-2 flex items-center justify-between gap-2 border-t border-slate-100 pt-2">
-                      <span className="text-xs text-slate-500">Cập nhật trạng thái</span>
-                      <Select
-                        value={item.status}
-                        disabled={isSaving}
-                        onValueChange={(value) => {
-                          if (value === 'OPEN' || value === 'CLOSED' || value === 'CANCELLED') {
-                            if (value !== item.status) void changeStatus(item, value);
-                          }
-                        }}
-                      >
-                        <SelectTrigger aria-label={`Trạng thái yêu cầu của ${item.customerName}`} className="h-8 w-[132px] bg-white text-xs">
-                          <SelectValue>{statusLabels[item.status]}</SelectValue>
-                        </SelectTrigger>
-                        <SelectContent align="end">
-                          <SelectItem value="OPEN">Đang mở</SelectItem>
-                          <SelectItem value="CLOSED">Đã đóng</SelectItem>
-                          <SelectItem value="CANCELLED">Đã hủy</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                  )}
+                    <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 border-t border-slate-200 pt-2 text-xs">
+                      <div className="min-w-0">
+                        <dt className="text-slate-500">Kỳ hạn</dt>
+                        <dd className="mt-0.5 truncate text-slate-800">{item.requestedTermMonths ? `${item.requestedTermMonths} tháng` : '—'}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-slate-500">Nguồn</dt>
+                        <dd className="mt-0.5 truncate text-slate-800">{sourceLabels[item.source]}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-slate-500">Ngày tạo</dt>
+                        <dd className="mt-0.5 text-slate-800">{formatCreatedAt(item.createdAt)}</dd>
+                      </div>
+                      <div className="min-w-0">
+                        <dt className="text-slate-500">Điện thoại</dt>
+                        <dd className="mt-0.5 truncate text-slate-800" title={item.customerPhone}>{item.customerPhone || '—'}</dd>
+                      </div>
+                    </dl>
+                  </div>
                 </article>
               );
             })}

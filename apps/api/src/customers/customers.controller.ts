@@ -47,6 +47,7 @@ import {
   UpdateLoanProductDto,
   UpdateCustomerDto,
   UpdateCustomerStatusDto,
+  UpdateCustomerStatusWorkflowDto,
   UpdateLoanRequestStatusDto,
 } from './customer.dto.js';
 
@@ -60,6 +61,22 @@ export class CustomersController {
   @Get('customer-statuses')
   listCustomerStatuses(@CurrentActor() actor: ActorContext) {
     return this.customers.listCustomerStatuses(actor);
+  }
+
+  @RequirePermission('customers.read')
+  @Get('customer-statuses/transitions')
+  listCustomerStatusWorkflow(@CurrentActor() actor: ActorContext) {
+    return this.customers.listCustomerStatusWorkflow(actor);
+  }
+
+  @RequirePermission('customer-statuses.manage')
+  @Put('customer-statuses/workflow')
+  updateCustomerStatusWorkflow(
+    @CurrentActor() actor: ActorContext,
+    @Body() dto: UpdateCustomerStatusWorkflowDto,
+    @Req() request: ActorRequest,
+  ) {
+    return this.customers.updateCustomerStatusWorkflow(actor, dto, request);
   }
 
   @RequirePermission('customer-statuses.manage')

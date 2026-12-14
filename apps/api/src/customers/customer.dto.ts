@@ -31,6 +31,7 @@ import {
 import { CUSTOMER_SEX_VALUES } from './customer-fields.js';
 
 export const CUSTOMER_STATUS_COLORS = ['blue', 'cyan', 'green', 'amber', 'violet', 'gray'] as const;
+const CUSTOMER_STATUS_COLOR_PATTERN = new RegExp(`^(?:${CUSTOMER_STATUS_COLORS.join('|')}|#[\\da-f]{6})$`, 'i');
 
 export enum LoanProductType {
   SHORT_TERM_SUPPORT = 'Gói hỗ trợ ngắn hạn',
@@ -466,8 +467,8 @@ export class CreateCustomerStatusDto {
   @IsString() @Length(2, 120)
   name!: string;
 
-  @IsOptional() @IsIn(CUSTOMER_STATUS_COLORS)
-  color?: typeof CUSTOMER_STATUS_COLORS[number];
+  @IsOptional() @IsString() @Length(2, 16) @Matches(CUSTOMER_STATUS_COLOR_PATTERN)
+  color?: string;
 
   @IsOptional() @IsBoolean()
   isActive?: boolean;
@@ -477,8 +478,8 @@ export class UpdateCustomerStatusDto {
   @IsOptional() @IsString() @Length(2, 120)
   name?: string;
 
-  @IsOptional() @IsIn(CUSTOMER_STATUS_COLORS)
-  color?: typeof CUSTOMER_STATUS_COLORS[number];
+  @IsOptional() @IsString() @Length(2, 16) @Matches(CUSTOMER_STATUS_COLOR_PATTERN)
+  color?: string;
 
   @IsOptional() @IsBoolean()
   isActive?: boolean;
@@ -487,6 +488,26 @@ export class UpdateCustomerStatusDto {
 export class ReorderCustomerStatusesDto {
   @IsArray() @ArrayMinSize(1) @ArrayUnique() @IsString({ each: true }) @Matches(/^[A-Z0-9_]{2,64}$/, { each: true })
   codes!: string[];
+}
+
+export class CustomerStatusTransitionDto {
+  @IsString() @Length(2, 64) @Matches(/^[A-Z0-9_]+$/)
+  fromCode!: string;
+
+  @IsString() @Length(2, 64) @Matches(/^[A-Z0-9_]+$/)
+  toCode!: string;
+
+  @IsBoolean()
+  requiresReason!: boolean;
+}
+
+export class UpdateCustomerStatusWorkflowDto {
+  @IsBoolean()
+  isEnforced!: boolean;
+
+  @IsArray() @ArrayMaxSize(500) @ArrayUnique((transition: CustomerStatusTransitionDto) => `${transition.fromCode}:${transition.toCode}`)
+  @ValidateNested({ each: true }) @Type(() => CustomerStatusTransitionDto)
+  transitions!: CustomerStatusTransitionDto[];
 }
 
 export { LoanRequestSource };

@@ -1,6 +1,29 @@
 import { beforeEach, describe, expect, it, jest } from '@jest/globals';
 import { ConflictException, ForbiddenException } from '@nestjs/common';
+import { validate } from 'class-validator';
+import { CreateCustomerStatusDto, UpdateCustomerStatusDto } from './customer.dto.js';
 import { CustomersService } from './customers.service.js';
+
+describe('Customer status color DTO validation', () => {
+  it('accepts custom six-digit hex colors and existing named colors', async () => {
+    const customColor = Object.assign(new CreateCustomerStatusDto(), {
+      name: 'Theo dõi',
+      color: '#A1b2C3',
+    });
+    const namedColor = Object.assign(new UpdateCustomerStatusDto(), { color: 'green' });
+
+    await expect(validate(customColor)).resolves.toEqual([]);
+    await expect(validate(namedColor)).resolves.toEqual([]);
+  });
+
+  it('rejects malformed custom colors', async () => {
+    const invalidColor = Object.assign(new UpdateCustomerStatusDto(), { color: '#12GG89' });
+
+    await expect(validate(invalidColor)).resolves.toEqual(
+      expect.arrayContaining([expect.objectContaining({ property: 'color' })]),
+    );
+  });
+});
 
 describe('CustomersService customer status catalog', () => {
   const admin = { id: 'admin-id', type: 'STAFF' as const };

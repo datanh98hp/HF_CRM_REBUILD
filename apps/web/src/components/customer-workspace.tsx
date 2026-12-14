@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/select';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ChevronLeft, ChevronRight, Download, FileText, History, Trash2, Upload, X } from 'lucide-react';
+import { Download, FileText, History, Trash2, Upload, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { AccordionItem } from '@/components/ui/accordion';
 import { Toast } from '@/components/ui/toast';
@@ -26,7 +26,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { downloadFile } from '@/lib/crm-api';
-import { customerStatusColorClass } from '@/lib/customer-status-styles';
+import { customerStatusColorClass, customerStatusColorHex, customerStatusColorStyle } from '@/lib/customer-status-styles';
 import { loanContractHistorySummary } from '@/lib/loan-contract-history';
 import { loanContractStatusLabel } from '@/lib/loan-contract-status-config';
 import { LoanContractStatusBadge } from '@/lib/loan-contract-status';
@@ -54,6 +54,7 @@ type Customer = {
   provenance: string;
   verificationStatus: string;
   status: string;
+  visitedStatuses?: string[];
   branchId: string;
   contractCount: number;
   branchName?: string;
@@ -73,6 +74,135 @@ type CustomerStatusDefinition = {
   historyCount: number;
   usageCount: number;
 };
+type CustomerStatusTransition = { fromCode: string; toCode: string; requiresReason: boolean; isDisplayOnly?: boolean };
+type CustomerStatusWorkflow = { isEnforced: boolean; transitions: CustomerStatusTransition[] };
+
+const statusGraphCardHeight = 52;
+
+type StatusGraphPoint = { x: number; y: number };
+
+function layoutCustomerStatusGraph(
+  nodes: CustomerStatusDefinition[],
+  transitions: CustomerStatusTransition[],
+  viewportWidth: number,
+) {
+  const viewport = Math.max(280, Math.min(960, viewportWidth));
+  const cardWidth = Math.min(168, viewport - 24);
+  const byCode = new Map(nodes.map((node) => [node.code, node]));
+  const rank = new Map(nodes.map((node) => [node.code, 0]));
+  const indegree = new Map(nodes.map((node) => [node.code, 0]));
+  for (const transition of transitions) {
+    if (byCode.has(transition.fromCode) && byCode.has(transition.toCode)) {
+      indegree.set(transition.toCode, (indegree.get(transition.toCode) ?? 0) + 1);
+    }
+  }
+  const outgoing = new Map<string, string[]>();
+  for (const transition of transitions) {
+    if (!byCode.has(transition.fromCode) || !byCode.has(transition.toCode)) continue;
+    outgoing.set(transition.fromCode, [...(outgoing.get(transition.fromCode) ?? []), transition.toCode]);
+  }
+  const queue = nodes.filter((node) => indegree.get(node.code) === 0).map((node) => node.code);
+  let processed = 0;
+  while (queue.length) {
+    const code = queue.shift()!;
+    processed += 1;
+    for (const target of outgoing.get(code) ?? []) {
+      rank.set(target, Math.max(rank.get(target) ?? 0, (rank.get(code) ?? 0) + 1));
+      const remaining = (indegree.get(target) ?? 1) - 1;
+      indegree.set(target, remaining);
+      if (remaining === 0) queue.push(target);
+    }
+  }
+  if (processed < nodes.length) {
+    nodes.forEach((node, index) => rank.set(node.code, index));
+  }
+
+  const maxRank = Math.max(0, ...rank.values());
+  const columnGap = 32;
+  const rankGroups = new Map<number, CustomerStatusDefinition[]>();
+  for (const node of nodes) {
+    const nodeRank = rank.get(node.code) ?? 0;
+    rankGroups.set(nodeRank, [...(rankGroups.get(nodeRank) ?? []), node]);
+  }
+  const originalOrder = new Map(nodes.map((node, index) => [node.code, index]));
+  const orderByRank = () => new Map([...rankGroups].map(([nodeRank, group]) => [
+    nodeRank,
+    new Map(group.map((node, index) => [node.code, index])),
+  ]));
+  for (let pass = 0; pass < 3; pass += 1) {
+    const currentOrder = orderByRank();
+    for (let nodeRank = 1; nodeRank <= maxRank; nodeRank += 1) {
+      const group = rankGroups.get(nodeRank);
+      if (!group) continue;
+      const barycenter = (node: CustomerStatusDefinition) => {
+        const parents = transitions
+          .filter((transition) => transition.toCode === node.code && (rank.get(transition.fromCode) ?? 0) < nodeRank)
+          .map((transition) => currentOrder.get(rank.get(transition.fromCode) ?? 0)?.get(transition.fromCode))
+          .filter((index): index is number => index !== undefined);
+        return parents.length ? parents.reduce((sum, index) => sum + index, 0) / parents.length : (originalOrder.get(node.code) ?? 0);
+      };
+      group.sort((left, right) => barycenter(left) - barycenter(right)
+        || (originalOrder.get(left.code) ?? 0) - (originalOrder.get(right.code) ?? 0));
+    }
+  }
+  const columns = Math.max(1, ...[...rankGroups.values()].map((group) => group.length));
+  const width = Math.max(viewport, columns * cardWidth + Math.max(0, columns - 1) * columnGap + 24);
+  const positions = new Map<string, StatusGraphPoint>();
+  const rowOffsets: number[] = [];
+  let nextRowY = 28;
+  for (let layer = 0; layer <= maxRank; layer += 1) {
+    rowOffsets[layer] = nextRowY;
+    nextRowY += 120;
+  }
+  for (const [nodeRank, group] of rankGroups) {
+    group.forEach((node, lane) => {
+      const column = lane;
+      const rowWidth = group.length * cardWidth + Math.max(0, group.length - 1) * columnGap;
+      const rowStartX = (width - rowWidth) / 2;
+      positions.set(node.code, {
+        x: rowStartX + cardWidth / 2 + column * (cardWidth + columnGap),
+        y: rowOffsets[nodeRank] + 26,
+      });
+    });
+  }
+  return { width, height: Math.max(120, nextRowY - 70), cardWidth, columns, positions, ranks: rank };
+}
+
+function statusGraphEdge(
+  from: StatusGraphPoint,
+  to: StatusGraphPoint,
+  cardWidth: number,
+  branchIndex: number,
+  branchCount: number,
+  targetBranchIndex: number,
+  targetBranchCount: number,
+  graphWidth: number,
+) {
+  const branchSpacing = branchCount > 1
+    ? Math.min(14, (statusGraphCardHeight - 16) / (branchCount - 1))
+    : 0;
+  const branchOffset = (branchIndex - (branchCount - 1) / 2) * branchSpacing;
+  const targetBranchSpacing = targetBranchCount > 1
+    ? Math.min(14, (statusGraphCardHeight - 16) / (targetBranchCount - 1))
+    : 0;
+  const targetBranchOffset = (targetBranchIndex - (targetBranchCount - 1) / 2) * targetBranchSpacing;
+  const arrowClearance = 2;
+  if (to.y > from.y) {
+    const start = { x: from.x + branchOffset, y: from.y + statusGraphCardHeight / 2 };
+    const end = { x: to.x + targetBranchOffset, y: to.y - statusGraphCardHeight / 2 - arrowClearance };
+    const channelY = (start.y + end.y) / 2;
+    return {
+      d: `M ${start.x} ${start.y} V ${channelY} H ${end.x} V ${end.y}`,
+    };
+  }
+  const start = { x: from.x - cardWidth / 2, y: from.y + branchOffset };
+  const end = { x: to.x - cardWidth / 2 - arrowClearance, y: to.y + targetBranchOffset };
+  const channelX = Math.max(4, Math.min(graphWidth - 4, 8 + (branchIndex + targetBranchIndex) * 10));
+  return {
+    d: `M ${start.x} ${start.y} H ${channelX} V ${end.y} H ${end.x}`,
+  };
+}
+
 type CustomerStatusHistoryItem = {
   id: string;
   fromStatus: string;
@@ -216,6 +346,9 @@ const statusLabels: Record<string, string> = {
 };
 function customerStatusBadgeClass(status: string, definitions: CustomerStatusDefinition[]) {
   return customerStatusColorClass(definitions.find((definition) => definition.code === status)?.color ?? 'gray');
+}
+function customerStatusBadgeStyle(status: string, definitions: CustomerStatusDefinition[]) {
+  return customerStatusColorStyle(definitions.find((definition) => definition.code === status)?.color ?? 'gray');
 }
 const matchReasonLabels: Record<string, string> = {
   PHONE: 'Trùng số điện thoại',
@@ -899,6 +1032,8 @@ export function CustomerWorkspace({
 }: Props) {
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerStatusDefinitions, setCustomerStatusDefinitions] = useState<CustomerStatusDefinition[]>([]);
+  const [customerStatusWorkflow, setCustomerStatusWorkflow] = useState<CustomerStatusWorkflow>({ isEnforced: false, transitions: [] });
+  const [workflowCanvasWidth, setWorkflowCanvasWidth] = useState(280);
   const [selected, setSelected] = useState<Customer | null>(null);
   const [requests, setRequests] = useState<LoanRequest[]>([]);
   const [contracts, setContracts] = useState<Contract[]>([]);
@@ -929,6 +1064,7 @@ export function CustomerWorkspace({
   const [notice, setNotice] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const [showEdit, setShowEdit] = useState(false);
+  const [statusProgressOpen, setStatusProgressOpen] = useState(false);
   const [deleteCustomerConfirmOpen, setDeleteCustomerConfirmOpen] = useState(false);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
@@ -982,22 +1118,100 @@ export function CustomerWorkspace({
   const customerListRequestVersion = useRef(0);
   const mobileDetailTriggerRef = useRef<HTMLElement | null>(null);
   const mobileDetailCloseRef = useRef<HTMLButtonElement>(null);
-  const workflowScrollerRef = useRef<HTMLOListElement>(null);
-  const currentWorkflowStatusRef = useRef<HTMLLIElement>(null);
-  const [canScrollWorkflowLeft, setCanScrollWorkflowLeft] = useState(false);
-  const [canScrollWorkflowRight, setCanScrollWorkflowRight] = useState(false);
-
+  const workflowCanvasRef = useRef<HTMLDivElement>(null);
   const activeBranches = useMemo(() => branches.filter((branch) => branch.status === 'ACTIVE'), [branches]);
   const activeCustomerStatuses = useMemo(
     () => customerStatusDefinitions.filter((status) => status.isActive),
     [customerStatusDefinitions],
   );
+  const customerStatusDiagramNodes = useMemo(() => {
+    const activeStatuses = customerStatusDefinitions.filter((status) => status.isActive);
+    if (!selected) return activeStatuses;
+    const currentStatus = customerStatusDefinitions.find((status) => status.code === selected.status);
+    if (currentStatus) return currentStatus.isActive ? activeStatuses : [...activeStatuses, currentStatus];
+    return [...activeStatuses, {
+      code: selected.status,
+      name: customerStatusName(selected.status, customerStatusDefinitions),
+      color: 'gray',
+      sortOrder: customerStatusDefinitions.length,
+      isActive: false,
+      isSystem: false,
+      customerCount: 1,
+      historyCount: 0,
+      usageCount: 1,
+    }];
+  }, [customerStatusDefinitions, selected]);
+  const customerStatusDiagramNodeIndex = useMemo(
+    () => new Map(customerStatusDiagramNodes.map((status, index) => [status.code, index])),
+    [customerStatusDiagramNodes],
+  );
+  const customerStatusDiagramTransitions = useMemo(() => {
+    const visibleCodes = new Set(customerStatusDiagramNodes.map(({ code }) => code));
+    if (customerStatusWorkflow.transitions.length || customerStatusWorkflow.isEnforced) {
+      const seen = new Set<string>();
+      return customerStatusWorkflow.transitions.filter((transition) => {
+        const key = `${transition.fromCode}:${transition.toCode}`;
+        if (transition.fromCode === transition.toCode
+          || !visibleCodes.has(transition.fromCode)
+          || !visibleCodes.has(transition.toCode)
+          || seen.has(key)) return false;
+        seen.add(key);
+        return true;
+      });
+    }
+    return activeCustomerStatuses.slice(0, -1).map((status, index) => ({
+      fromCode: status.code,
+      toCode: activeCustomerStatuses[index + 1].code,
+      requiresReason: false,
+      isDisplayOnly: true,
+    }));
+  }, [activeCustomerStatuses, customerStatusDiagramNodes, customerStatusWorkflow]);
+  const customerStatusGraphLayout = useMemo(
+    () => layoutCustomerStatusGraph(customerStatusDiagramNodes, customerStatusDiagramTransitions, workflowCanvasWidth),
+    [customerStatusDiagramNodes, customerStatusDiagramTransitions, workflowCanvasWidth],
+  );
+
+  useEffect(() => {
+    const canvas = workflowCanvasRef.current;
+    if (!canvas) return;
+    const updateWidth = () => {
+      const width = Math.floor(canvas.getBoundingClientRect().width);
+      if (width > 0) setWorkflowCanvasWidth(width);
+    };
+    updateWidth();
+    const observer = new ResizeObserver(updateWidth);
+    observer.observe(canvas);
+    return () => observer.disconnect();
+  }, [selected?.id, mobileDetailOpen, statusProgressOpen]);
   const selectableCustomerStatuses = useMemo(() => {
     const currentStatus = customerStatusDefinitions.find((status) => status.code === selected?.status);
-    return currentStatus && !currentStatus.isActive
-      ? [...activeCustomerStatuses, currentStatus]
-      : activeCustomerStatuses;
-  }, [activeCustomerStatuses, customerStatusDefinitions, selected?.status]);
+    const visitedStatuses = new Set([
+      ...(selected?.visitedStatuses ?? []),
+      ...statusHistory.flatMap((entry) => [entry.fromStatus, entry.toStatus]),
+    ]);
+    if (selected?.status) visitedStatuses.add(selected.status);
+    const currentStatusIsInWorkflow = customerStatusWorkflow.transitions.some((transition) =>
+      transition.fromCode === selected?.status || transition.toCode === selected?.status,
+    );
+    const allowedCodes = customerStatusWorkflow.isEnforced && currentStatusIsInWorkflow
+      ? new Set([
+          ...visitedStatuses,
+          ...customerStatusWorkflow.transitions
+            .filter((transition) => transition.fromCode === selected?.status)
+            .map((transition) => transition.toCode),
+        ])
+      : null;
+    const available = customerStatusDefinitions.filter((status) =>
+      status.isActive || status.code === selected?.status || visitedStatuses.has(status.code),
+    );
+    const filtered = allowedCodes ? available.filter((status) => allowedCodes.has(status.code)) : available;
+    return currentStatus && !filtered.some((status) => status.code === currentStatus.code)
+      ? [...filtered, currentStatus]
+      : filtered;
+  }, [customerStatusDefinitions, customerStatusWorkflow, selected?.status, selected?.visitedStatuses, statusHistory]);
+  const selectedStatusTransition = customerStatusWorkflow.transitions.find(
+    (transition) => transition.fromCode === selected?.status && transition.toCode === statusDraft,
+  );
   const activeLoanProducts = useMemo(() => loanProducts.filter((product) => product.status === 'ACTIVE'), [loanProducts]);
   const selectedRequestProduct = activeLoanProducts.find((product) => product.id === requestProductId) ?? null;
   const selectedPhoneTelUri = selected ? phoneToTelUri(selected.phone) : null;
@@ -1252,6 +1466,7 @@ export function CustomerWorkspace({
     const loadOptions = async () => {
       const lookups: Promise<void>[] = [];
       lookups.push(request<CustomerStatusDefinition[]>('/customer-statuses', {}, accessToken).then(setCustomerStatusDefinitions));
+      lookups.push(request<CustomerStatusWorkflow>('/customer-statuses/transitions', {}, accessToken).then(setCustomerStatusWorkflow));
       if (canReadBranches) {
         lookups.push(request<BranchOption[]>('/access/branches', {}, accessToken).then(setBranches));
       }
@@ -1370,51 +1585,6 @@ export function CustomerWorkspace({
       mobileDetailTriggerRef.current = null;
     };
   }, [mobileDetailOpen]);
-
-  useEffect(() => {
-    const element = workflowScrollerRef.current;
-    if (!element) {
-      setCanScrollWorkflowLeft(false);
-      setCanScrollWorkflowRight(false);
-      return;
-    }
-
-    const updateScrollState = () => {
-      setCanScrollWorkflowLeft(element.scrollLeft > 1);
-      setCanScrollWorkflowRight(element.scrollLeft + element.clientWidth < element.scrollWidth - 1);
-    };
-    const currentStatus = currentWorkflowStatusRef.current;
-    if (currentStatus && element.clientWidth > 0) {
-      const currentStatusLeft = currentStatus.getBoundingClientRect().left
-        - element.getBoundingClientRect().left
-        + element.scrollLeft;
-      element.scrollTo({
-        left: Math.max(0, currentStatusLeft - (element.clientWidth - currentStatus.offsetWidth) / 2),
-        behavior: 'auto',
-      });
-    }
-    updateScrollState();
-    element.addEventListener('scroll', updateScrollState, { passive: true });
-    const observer = new ResizeObserver(updateScrollState);
-    observer.observe(element);
-    return () => {
-      element.removeEventListener('scroll', updateScrollState);
-      observer.disconnect();
-    };
-  }, [activeCustomerStatuses, loadingDetail, mobileDetailOpen, selected?.id, selected?.status]);
-
-  const workflowMaskImage = canScrollWorkflowLeft && canScrollWorkflowRight
-    ? 'linear-gradient(to right, transparent, black 32px, black calc(100% - 32px), transparent)'
-    : canScrollWorkflowLeft
-      ? 'linear-gradient(to right, transparent, black 32px)'
-      : canScrollWorkflowRight
-        ? 'linear-gradient(to left, transparent, black 32px)'
-        : undefined;
-
-  function scrollCustomerWorkflow(direction: -1 | 1) {
-    const element = workflowScrollerRef.current;
-    if (element) element.scrollBy({ left: direction * element.clientWidth * 0.8, behavior: 'smooth' });
-  }
 
   async function createCustomer(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -2127,7 +2297,10 @@ export function CustomerWorkspace({
                           <td className="px-4 py-3 tabular-nums text-slate-700">{customer.phone}</td>
                           {canViewCustomerBranch && <td className="px-4 py-3 text-slate-700">{customer.branchName ?? branches.find((branch) => branch.id === customer.branchId)?.name ?? '—'}</td>}
                           <td className="px-4 py-3">
-                            <span className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(customer.status, customerStatusDefinitions)}`}>
+                            <span
+                              className={`inline-flex rounded-full border px-2.5 py-1 text-xs font-semibold ${customerStatusBadgeClass(customer.status, customerStatusDefinitions)}`}
+                              style={customerStatusBadgeStyle(customer.status, customerStatusDefinitions)}
+                            >
                               {customerStatusName(customer.status, customerStatusDefinitions)}
                             </span>
                           </td>
@@ -2249,11 +2422,15 @@ export function CustomerWorkspace({
                 )}
                 {!selectedPhoneTelUri && <p className="col-span-2 text-sm text-red-700" role="alert">Không thể tạo mã QR vì số điện thoại không đúng định dạng.</p>}
                 <div className="col-span-2 flex min-w-0 flex-wrap items-center gap-2">
-                  <span className={`inline-flex max-w-full rounded-full border px-2.5 py-1 text-xs font-semibold [overflow-wrap:anywhere] ${customerStatusBadgeClass(selected.status, customerStatusDefinitions)}`}>
+                  <span
+                    className={`inline-flex max-w-full rounded-full border px-2.5 py-1 text-xs font-semibold [overflow-wrap:anywhere] ${customerStatusBadgeClass(selected.status, customerStatusDefinitions)}`}
+                    style={customerStatusBadgeStyle(selected.status, customerStatusDefinitions)}
+                  >
                     {customerStatusName(selected.status, customerStatusDefinitions)}
                   </span>
                   <div className="flex shrink-0 items-center gap-2">
                     {canManageCustomers && !loadingDetail && selected.cccd !== undefined && !showEdit && <button type="button" onClick={() => setShowEdit(true)} className={secondaryButtonClass}>Sửa hồ sơ</button>}
+                    {!loadingDetail && <button type="button" onClick={() => setStatusProgressOpen(true)} className={secondaryButtonClass}>Tiến trình trạng thái</button>}
                     {canDeleteCustomers && !loadingDetail && <Button
                       type="button"
                       variant="outline"
@@ -2333,61 +2510,143 @@ export function CustomerWorkspace({
                       </AccordionItem>
                     </div>}
 
-                  <section className="border-t border-slate-200 py-4" aria-label="Quy trình xử lý khách hàng">
-                    <div className="relative min-w-0">
-                      <ol
-                        ref={workflowScrollerRef}
-                        className="scrollbar-clean flex min-w-0 items-center gap-2 overflow-x-auto py-2"
-                        style={{ maskImage: workflowMaskImage, WebkitMaskImage: workflowMaskImage }}
-                        aria-label={`Quy trình khách hàng; trạng thái hiện tại: ${customerStatusName(selected.status, customerStatusDefinitions)}`}
-                      >
-                        {activeCustomerStatuses.map((status, index) => (
-                          <li key={status.code} ref={selected.status === status.code ? currentWorkflowStatusRef : undefined} className="flex shrink-0 items-center gap-2">
-                            <div aria-current={selected.status === status.code ? 'step' : undefined} className={`rounded-lg border px-3 py-2 text-xs font-medium ${selected.status === status.code ? 'border-teal-600 bg-teal-700 text-white ring-2 ring-teal-200' : 'border-slate-200 bg-white text-slate-700'}`}>
-                              {status.name}
-                              {selected.status === status.code && <span className="ml-1.5 font-semibold">· Hiện tại</span>}
-                            </div>
-                            {index < activeCustomerStatuses.length - 1 && <span aria-hidden="true" className="text-slate-400">→</span>}
-                          </li>
-                        ))}
-                        {!activeCustomerStatuses.some((status) => status.code === selected.status) && (
-                          <li ref={currentWorkflowStatusRef} className="shrink-0">
-                            <div aria-current="step" className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-medium text-amber-950">
-                              {customerStatusName(selected.status, customerStatusDefinitions)} · Ẩn khỏi quy trình
-                            </div>
-                          </li>
-                        )}
-                      </ol>
-                      {canScrollWorkflowLeft && (
-                        <div className="pointer-events-none absolute inset-y-0 left-0 hidden items-center pl-1 [@media(any-pointer:fine)]:flex">
-                          <Button
-                            className="pointer-events-auto size-8 min-h-8 rounded-full border-slate-300 bg-white"
-                            variant="outline"
-                            size="icon-sm"
-                            type="button"
-                            aria-label="Cuộn quy trình khách hàng sang trái"
-                            onClick={() => scrollCustomerWorkflow(-1)}
-                          >
-                            <ChevronLeft aria-hidden="true" />
-                          </Button>
-                        </div>
-                      )}
-                      {canScrollWorkflowRight && (
-                        <div className="pointer-events-none absolute inset-y-0 right-0 hidden items-center pr-1 [@media(any-pointer:fine)]:flex">
-                          <Button
-                            className="pointer-events-auto size-8 min-h-8 rounded-full border-slate-300 bg-white"
-                            variant="outline"
-                            size="icon-sm"
-                            type="button"
-                            aria-label="Cuộn quy trình khách hàng sang phải"
-                            onClick={() => scrollCustomerWorkflow(1)}
-                          >
-                            <ChevronRight aria-hidden="true" />
-                          </Button>
-                        </div>
-                      )}
+                  <Dialog
+                    open={statusProgressOpen}
+                    modal
+                    disablePointerDismissal
+                    onOpenChange={(open, eventDetails) => {
+                      if (open || eventDetails.reason === 'close-press') setStatusProgressOpen(open);
+                    }}
+                  >
+                    <DialogContent
+                      className="flex max-h-[calc(100dvh-2rem)] w-fit flex-col overflow-hidden max-w-[calc(100vw-2rem)] sm:max-w-none"
+                      style={{
+                        width: `min(${customerStatusGraphLayout.width + 48}px, calc(100vw - 2rem))`,
+                        maxWidth: 'calc(100vw - 2rem)',
+                      }}
+                      closeLabel="Đóng tiến trình trạng thái"
+                    >
+                      <DialogHeader className="shrink-0">
+                        <DialogTitle>Sơ đồ luồng chuyển đổi trạng thái</DialogTitle>
+                        <DialogDescription>Tiến trình trạng thái hiện tại của khách hàng {selected.fullName}.</DialogDescription>
+                      </DialogHeader>
+                  <section className="flex min-h-0 flex-col gap-2 py-2" aria-label="Sơ đồ chuyển đổi trạng thái khách hàng">
+                    <div className="min-w-0">
+                      <div ref={workflowCanvasRef} className="max-h-[min(62dvh,720px)] w-full max-w-full overflow-auto overscroll-contain rounded-xl border border-slate-200 bg-slate-50/70 p-2 sm:p-4">
+                            <svg
+                              viewBox={`0 0 ${customerStatusGraphLayout.width} ${customerStatusGraphLayout.height}`}
+                              role="img"
+                              aria-label={`Sơ đồ trạng thái khách hàng. Trạng thái hiện tại: ${customerStatusName(selected.status, customerStatusDefinitions)}.`}
+                              className="block h-auto max-w-none"
+                              style={{ width: `${customerStatusGraphLayout.width}px` }}
+                            >
+                              <title>Sơ đồ chuyển đổi trạng thái khách hàng</title>
+                              <defs>
+                                {customerStatusDiagramNodes.map((status, index) => {
+                                  const color = customerStatusColorHex(status.color);
+                                  return (
+                                    <marker key={status.code} id={`customer-status-arrow-${index}`} markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto" markerUnits="userSpaceOnUse">
+                                      <path d="M 0 0 L 9 4.5 L 0 9 z" fill={color} />
+                                    </marker>
+                                  );
+                                })}
+                              </defs>
+
+                              {customerStatusDiagramTransitions.map((transition) => {
+                                const fromIndex = customerStatusDiagramNodeIndex.get(transition.fromCode);
+                                const toIndex = customerStatusDiagramNodeIndex.get(transition.toCode);
+                                if (fromIndex === undefined || toIndex === undefined) return null;
+                                const fromPoint = customerStatusGraphLayout.positions.get(transition.fromCode);
+                                const toPoint = customerStatusGraphLayout.positions.get(transition.toCode);
+                                if (!fromPoint || !toPoint) return null;
+                                const siblingTransitions = customerStatusDiagramTransitions
+                                  .filter(({ fromCode }) => fromCode === transition.fromCode)
+                                  .sort((left, right) => (customerStatusGraphLayout.positions.get(left.toCode)?.x ?? 0)
+                                    - (customerStatusGraphLayout.positions.get(right.toCode)?.x ?? 0));
+                                const branchIndex = siblingTransitions.findIndex(({ toCode }) => toCode === transition.toCode);
+                                const incomingTransitions = customerStatusDiagramTransitions
+                                  .filter(({ toCode }) => toCode === transition.toCode)
+                                  .sort((left, right) => (customerStatusGraphLayout.positions.get(left.fromCode)?.x ?? 0)
+                                    - (customerStatusGraphLayout.positions.get(right.fromCode)?.x ?? 0));
+                                const targetBranchIndex = incomingTransitions.findIndex(({ fromCode }) => fromCode === transition.fromCode);
+                                const geometry = statusGraphEdge(
+                                  fromPoint,
+                                  toPoint,
+                                  customerStatusGraphLayout.cardWidth,
+                                  branchIndex,
+                                  siblingTransitions.length,
+                                  targetBranchIndex,
+                                  incomingTransitions.length,
+                                  customerStatusGraphLayout.width,
+                                );
+                                const startsHere = transition.fromCode === selected.status;
+                                const fromStatus = customerStatusDiagramNodes[fromIndex];
+                                const toStatus = customerStatusDiagramNodes[toIndex];
+                                const edgeColor = customerStatusColorHex(fromStatus.color);
+                                return (
+                                  <g key={`${transition.fromCode}:${transition.toCode}`}>
+                                    <path
+                                      d={geometry.d}
+                                      fill="none"
+                                      stroke={edgeColor}
+                                      strokeWidth={startsHere ? 2.75 : 2.25}
+                                      strokeDasharray={transition.requiresReason ? '7 5' : transition.isDisplayOnly || !fromStatus.isActive || !toStatus.isActive ? '2 4' : undefined}
+                                      markerEnd={`url(#customer-status-arrow-${fromIndex})`}
+                                      opacity={startsHere ? 1 : 0.72}
+                                    />
+                                  </g>
+                                );
+                              })}
+
+                              {customerStatusDiagramNodes.map((status, index) => {
+                                const point = customerStatusGraphLayout.positions.get(status.code);
+                                if (!point) return null;
+                                const outgoingCount = customerStatusDiagramTransitions.filter(({ fromCode }) => fromCode === status.code).length;
+                                const isCurrent = status.code === selected.status;
+                                const maxLabelLength = Math.max(12, Math.floor((customerStatusGraphLayout.cardWidth - 48) / 7));
+                                const label = status.name.length > maxLabelLength ? `${status.name.slice(0, maxLabelLength - 1)}…` : status.name;
+                                return (
+                                  <g key={status.code} aria-current={isCurrent ? 'step' : undefined} opacity={status.isActive ? 1 : 0.65}>
+                                    <title>{`${status.name}${isCurrent ? ' — trạng thái hiện tại' : ''}${!status.isActive ? ' — đã ngừng dùng' : ''}`}</title>
+                                    <rect
+                                      x={point.x - customerStatusGraphLayout.cardWidth / 2}
+                                      y={point.y - statusGraphCardHeight / 2}
+                                      width={customerStatusGraphLayout.cardWidth}
+                                      height={statusGraphCardHeight}
+                                      rx="14"
+                                      fill={isCurrent ? '#f0fdfa' : 'white'}
+                                      stroke={isCurrent ? '#0f766e' : '#cbd5e1'}
+                                      strokeWidth={isCurrent ? 3 : 1.5}
+                                    />
+                                    <circle cx={point.x - customerStatusGraphLayout.cardWidth / 2 + 16} cy={point.y - 7} r="5" fill={customerStatusColorHex(status.color)} />
+                                    <text x={point.x - customerStatusGraphLayout.cardWidth / 2 + 27} y={point.y - 4} fontSize="11" fontWeight="600" fill="#0f172a">{label}</text>
+                                    <text x={point.x - customerStatusGraphLayout.cardWidth / 2 + 27} y={point.y + 15} fontSize="9" fill="#64748b">
+                                      {isCurrent ? 'Hiện tại' : !status.isActive ? 'Đã ngừng dùng' : status.code === 'CONVERTED' || outgoingCount === 0 ? 'Trạng thái kết thúc' : 'Trạng thái quy trình'}
+                                    </text>
+                                    {status.code === 'CONVERTED' && (
+                                      <text x={point.x + customerStatusGraphLayout.cardWidth / 2 - 8} y={point.y - 12} textAnchor="end" fontSize="8" fill="#64748b" className="border-red-500 text-red-700">Kết thúc</text>
+                                    )}
+                                  </g>
+                                );
+                              })}
+                            </svg>
+                      </div>
+                      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-slate-500">
+                        <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-teal-700" />Trạng thái hiện tại</span>
+                        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-5 bg-slate-400" />Chuyển đổi không bắt buộc ghi chú</span>
+                        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-5 border-t border-dashed border-slate-500" />Bắt buộc ghi chú</span>
+                        <span className="inline-flex items-center gap-1.5"><span className="h-0.5 w-5 border-t border-dotted border-slate-400" />Nhánh xem trước hoặc trạng thái đã ngừng dùng</span>
+                      </div>
+                      <p className={`mt-1 text-xs ${customerStatusWorkflow.isEnforced ? 'text-teal-800' : 'text-amber-700'}`}>
+                        {customerStatusWorkflow.isEnforced
+                          ? 'Quy tắc đang được thực thi; chỉ các nhánh đã cấu hình được chấp nhận.'
+                          : 'Sơ đồ đang ở chế độ xem trước; thao tác chuyển trạng thái vẫn linh hoạt.'}
+                        {selected.status !== 'CONVERTED' && ' Duyệt hợp đồng đủ điều kiện vẫn có thể tự động chuyển sang Đã chuyển đổi.'}
+                      </p>
                     </div>
                   </section>
+                    </DialogContent>
+                  </Dialog>
 
                   <section className="border-t border-slate-200 py-4" aria-labelledby="customer-status-heading">
                     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -2417,10 +2676,24 @@ export function CustomerWorkspace({
                           {customerStatusName(statusDraft, customerStatusDefinitions)}
                         </span>
                       </div> */}
-                      <label className="grid gap-1 text-sm font-medium text-slate-800">Ghi chú (không bắt buộc)
-                        <textarea value={statusReason} onChange={(event) => setStatusReason(event.target.value)} minLength={2} maxLength={1000} rows={2} className={inputClass} />
+                      <label className="grid gap-1 text-sm font-medium text-slate-800">
+                        Ghi chú {selectedStatusTransition?.requiresReason ? '(bắt buộc)' : '(không bắt buộc)'}
+                        <textarea
+                          value={statusReason}
+                          onChange={(event) => setStatusReason(event.target.value)}
+                          minLength={2}
+                          maxLength={1000}
+                          rows={2}
+                          required={Boolean(selectedStatusTransition?.requiresReason)}
+                          className={inputClass}
+                        />
                       </label>
-                      <button disabled={saving || (statusDraft === selected.status && statusReason.trim().length < 2)} className={secondaryButtonClass}>
+                      <button
+                        disabled={saving
+                          || (statusDraft === selected.status && statusReason.trim().length < 2)
+                          || (selectedStatusTransition?.requiresReason === true && statusReason.trim().length < 2)}
+                        className={secondaryButtonClass}
+                      >
                         {statusDraft === selected.status ? 'Lưu ghi chú' : 'Lưu trạng thái'}
                       </button>
                     </form>}
@@ -2454,11 +2727,17 @@ export function CustomerWorkspace({
                                         </span>
                                       ) : (
                                         <>
-                                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.fromStatus, customerStatusDefinitions)}`}>
+                                          <span
+                                            className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.fromStatus, customerStatusDefinitions)}`}
+                                            style={customerStatusBadgeStyle(entry.fromStatus, customerStatusDefinitions)}
+                                          >
                                             {customerStatusName(entry.fromStatus, customerStatusDefinitions)}
                                           </span>
                                           <span className="text-slate-400" aria-hidden="true">→</span>
-                                          <span className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.toStatus, customerStatusDefinitions)}`}>
+                                          <span
+                                            className={`inline-flex rounded-full border px-2 py-0.5 text-xs font-semibold ${customerStatusBadgeClass(entry.toStatus, customerStatusDefinitions)}`}
+                                            style={customerStatusBadgeStyle(entry.toStatus, customerStatusDefinitions)}
+                                          >
                                             {customerStatusName(entry.toStatus, customerStatusDefinitions)}
                                           </span>
                                         </>

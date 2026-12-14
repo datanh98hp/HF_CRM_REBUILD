@@ -413,8 +413,27 @@ model CustomerStatusDefinition {
   isSystem  Boolean  @default(false)
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
+  outgoingTransitions CustomerStatusTransition[] @relation("CustomerStatusTransitionFrom")
+  incomingTransitions CustomerStatusTransition[] @relation("CustomerStatusTransitionTo")
 
   @@index([isActive, sortOrder])
+}
+
+model CustomerStatusTransition {
+  fromCode       String @db.VarChar(64)
+  toCode         String @db.VarChar(64)
+  requiresReason Boolean @default(false)
+  fromStatus     CustomerStatusDefinition @relation("CustomerStatusTransitionFrom", fields: [fromCode], references: [code], onDelete: Cascade)
+  toStatus       CustomerStatusDefinition @relation("CustomerStatusTransitionTo", fields: [toCode], references: [code], onDelete: Cascade)
+
+  @@id([fromCode, toCode])
+  @@index([toCode])
+}
+
+model CustomerStatusWorkflowConfig {
+  id        Int      @id @default(1)
+  isEnforced Boolean @default(false)
+  updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }
 
 model DuplicateCandidate {

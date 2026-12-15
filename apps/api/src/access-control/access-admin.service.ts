@@ -288,20 +288,37 @@ export class AccessAdminService {
       },
     };
     if (branchIds === undefined) {
-      return this.prisma.user.findMany({
-        where: { id: actor.id, deletedAt: null },
-        select: userSelect,
-      });
+      const managedBranches = await this.prisma.branch.findMany({ where: { managerUserId: actor.id }, select: { id: true } });
+      if (!managedBranches.length) {
+        return this.prisma.user.findMany({
+          where: { id: actor.id, deletedAt: null },
+          select: userSelect,
+        });
+      }
+      branchIds = managedBranches.map(({ id }) => id);
     }
 
-    if (branchIds !== null && !(await this.access.hasPermission(actor.id, 'users.read', AccessScope.ALL))) {
-      const managedBranches = await this.prisma.branch.findMany({ where: { managerUserId: actor.id }, select: { id: true } });
-      if (managedBranches.length) branchIds = managedBranches.map(({ id }) => id);
-    }
     let adviserBranchIds: string[] | null = null;
     if (branchIds !== null) {
       const branches = await this.prisma.branch.findMany({ select: { id: true, parentId: true } });
       const branchById = new Map(branches.map((branch) => [branch.id, branch]));
+      if (!(await this.access.hasPermission(actor.id, 'users.read', AccessScope.ALL))) {
+        const managedBranches = await this.prisma.branch.findMany({ where: { managerUserId: actor.id }, select: { id: true } });
+        if (managedBranches.length) {
+          const managedBranchIds = new Set(managedBranches.map(({ id }) => id));
+          let changed = true;
+          while (changed) {
+            changed = false;
+            for (const branch of branches) {
+              if (branch.parentId && managedBranchIds.has(branch.parentId) && !managedBranchIds.has(branch.id)) {
+                managedBranchIds.add(branch.id);
+                changed = true;
+              }
+            }
+          }
+          branchIds = [...managedBranchIds];
+        }
+      }
       const assignableBranches = new Set(branchIds);
       for (const branchId of branchIds) {
         const visited = new Set<string>();

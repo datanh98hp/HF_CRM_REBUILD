@@ -326,7 +326,7 @@ export class CustomerImportWorkerService {
 
     for (const group of chunks(phoneValues, 500)) {
       const matches = await tx.customer.findMany({
-        where: { phoneNormalized: { in: group } },
+        where: { deletedAt: null, phoneNormalized: { in: group } },
         select: { normalizedName: true, phoneNormalized: true },
       });
       for (const match of matches) {
@@ -336,7 +336,7 @@ export class CustomerImportWorkerService {
     }
     for (const group of chunks(emailValues, 500)) {
       const matches = await tx.customer.findMany({
-        where: { emailNormalized: { in: group } },
+        where: { deletedAt: null, emailNormalized: { in: group } },
         select: { emailNormalized: true },
       });
       for (const match of matches) {
@@ -347,6 +347,7 @@ export class CustomerImportWorkerService {
     for (const group of chunks(nameBirthdayPairs, 250)) {
       const matches = await tx.customer.findMany({
         where: {
+          deletedAt: null,
           OR: group.map(({ normalizedName, dateOfBirth }) => ({ normalizedName, dateOfBirth })),
         },
         select: { normalizedName: true, dateOfBirth: true },

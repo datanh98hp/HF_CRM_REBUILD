@@ -118,24 +118,25 @@ function currentChartIndex(period: ReportPeriod, start: string) {
 }
 
 function formatNumber(value: number, maximumFractionDigits = 0) {
-  return value.toLocaleString('vi-VN', { maximumFractionDigits });
+  return Math.round(value).toLocaleString('vi-VN');
 }
 
 function formatCompactCurrency(value: number) {
   const absolute = Math.abs(value);
-  if (absolute >= 1_000_000_000) return `${formatNumber(value / 1_000_000_000, 2)} tỷ đ`;
-  if (absolute >= 1_000_000) return `${formatNumber(value / 1_000_000, 1)} tr đ`;
+  if (absolute >= 1_000_000_000) return `${formatNumber(value / 1_000_000_000)} tỷ đ`;
+  if (absolute >= 1_000_000) return `${formatNumber(value / 1_000_000)} tr đ`;
   return `${formatNumber(value)} đ`;
 }
 
 function formatFullCurrency(value: number | string) {
-  return `${formatVndAmount(value)} đ`;
+  const amount = Number(value);
+  return `${formatVndAmount(Number.isFinite(amount) ? Math.round(amount) : value)} đ`;
 }
 
 function metricValue(metric: Metric) {
   if (metric.value === null) return '—';
   if (metric.format === 'currency') return formatCompactCurrency(Number(metric.value));
-  if (metric.format === 'percent') return `${formatNumber(Number(metric.value), 2)}%`;
+  if (metric.format === 'percent') return `${formatNumber(Number(metric.value))}%`;
   return formatNumber(Number(metric.value));
 }
 
@@ -198,8 +199,8 @@ function ReportChart({ data, isCurrentPeriod }: { data: ReportPayload; isCurrent
       </div>
       {hasData ? (
         <div role="img" aria-label={`${data.trendTitle}: ${series.length
-          ? series.map((item) => `${item.label}: ${item.values.map((value, index) => `${data.trend[index]?.label ?? index}, ${formatNumber(value, 2)}`).join('; ')}`).join('. ')
-          : data.trend.map(({ label, value }) => `${label}, ${formatNumber(value, 2)}`).join('; ')}`}>
+          ? series.map((item) => `${item.label}: ${item.values.map((value, index) => `${data.trend[index]?.label ?? index}, ${formatNumber(value)}`).join('; ')}`).join('. ')
+          : data.trend.map(({ label, value }) => `${label}, ${formatNumber(value)}`).join('; ')}`}>
           <div className="reports-chart-plot">
             {data.trend.map((point, index) => {
               const height = point.value > 0 && maximum > 0 ? Math.max(4, (point.value / maximum) * 100) : 0;
@@ -303,7 +304,7 @@ function ReportStatuses({ data }: { data: ReportPayload }) {
               <Badge variant="outline" className={`shrink-0 ${statusBadgeClass(status.key)}`}>{status.label}</Badge>
               <span className="text-right text-sm tabular-nums text-foreground">
                 {formatNumber(status.count)}
-                <span className="ml-2 text-xs text-muted-foreground">{formatNumber(status.percentage, 1)}%</span>
+                <span className="ml-2 text-xs text-muted-foreground">{formatNumber(status.percentage)}%</span>
               </span>
             </li>
           ))}
@@ -338,6 +339,7 @@ function ReportTable({ table }: { table: ReportPayload['table'] }) {
   }, [table.columns.length, table.rows.length]);
 
   const hasOverflow = canScrollLeft || canScrollRight;
+  const isLatestPlansTable = table.title === 'Kế hoạch mới nhất';
   const maskImage = hasOverflow
     ? `linear-gradient(to right, ${canScrollLeft ? 'transparent' : '#000'} 0, #000 28px, #000 calc(100% - 28px), ${canScrollRight ? 'transparent' : '#000'} 100%)`
     : 'none';
@@ -351,7 +353,22 @@ function ReportTable({ table }: { table: ReportPayload['table'] }) {
       {table.rows.length ? (
         <div className="reports-table-frame">
           <div ref={scroller} className="reports-table-viewport overflow-x-auto" style={{ maskImage, WebkitMaskImage: maskImage }}>
-            <table className="w-full border-collapse text-left text-sm" style={{ minWidth: table.columns.length > 5 ? 900 : 680 }}>
+            <table
+              className={`w-full border-collapse text-left text-sm ${isLatestPlansTable ? 'table-fixed' : ''}`}
+              style={{ minWidth: table.columns.length > 5 ? 900 : 680 }}
+            >
+              {isLatestPlansTable && (
+                <colgroup>
+                  {table.columns.map((column) => (
+                    <col
+                      key={column.key}
+                      style={{
+                        width: column.key === 'name' ? '36%' : column.key === 'branches' ? '24%' : column.key === 'period' ? '26%' : '14%',
+                      }}
+                    />
+                  ))}
+                </colgroup>
+              )}
               <thead>
                 <tr className="border-y border-border bg-muted/40 text-xs text-muted-foreground">
                   {table.columns.map((column, index) => (
@@ -383,7 +400,11 @@ function ReportTable({ table }: { table: ReportPayload['table'] }) {
                               : column.format === 'number' && value !== null
                                 ? formatNumber(Number(value))
                                 : column.format === 'percent' && value !== null
-                                  ? `${formatNumber(Number(value), 2)}%`
+                                  ? `${formatNumber(Number(value))}%`
+                            : isLatestPlansTable && column.key === 'name'
+                              ? <span className="block w-full truncate" title={String(value ?? '—')}>{value ?? '—'}</span>
+                              : isLatestPlansTable && column.format === 'text'
+                                ? <span className="block w-full truncate" title={String(value ?? '—')}>{value ?? '—'}</span>
                                 : value ?? '—'}
                         </td>
                       );
@@ -406,7 +427,7 @@ function ReportTable({ table }: { table: ReportPayload['table'] }) {
                             : column.format === 'number' && value !== null && value !== undefined
                               ? formatNumber(Number(value))
                               : column.format === 'percent' && value !== null && value !== undefined
-                                ? `${formatNumber(Number(value), 2)}%`
+                                ? `${formatNumber(Number(value))}%`
                                 : value ?? '—'}
                         </td>
                       );

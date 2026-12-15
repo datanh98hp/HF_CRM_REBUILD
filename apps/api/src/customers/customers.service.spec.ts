@@ -661,7 +661,7 @@ describe('CustomersService contract approval', () => {
       where: {
         userId: actor.id,
         branchId: null,
-        role: { key: 'ADMIN' },
+        role: { key: { in: ['ADMIN', 'OPERATOR'] } },
         user: { status: 'ACTIVE', deletedAt: null },
       },
       select: { id: true },

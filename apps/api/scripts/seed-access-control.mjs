@@ -78,6 +78,91 @@ const sampleTaskIds = [
   '8a5b2c10-1d67-4f91-a002-000000000002',
   '8a5b2c10-1d67-4f91-a002-000000000003',
 ];
+
+const customerStatusSeed = [
+  ['NEW', 'Mới', 'green', 0, false],
+  ['ASSIGNED', 'Phân công', 'cyan', 1, true],
+  ['CONTACTED', 'Đã liên hệ', 'amber', 2, false],
+  ['NO_ANSWER', 'Không nghe máy', 'red', 3, false],
+  ['INTERESTED', 'Quan tâm', 'green', 4, false],
+  ['FOLLOW_UP', 'Chăm sóc tiếp', 'orange', 5, false],
+  ['QUALIFIED', 'Đủ điều kiện', 'cyan', 6, false],
+  ['IN_PROGRESS', 'Đang xử lý HS', 'blue', 7, false],
+  ['REJECTED', 'Từ chối', 'red', 8, false],
+  ['CONVERTED', 'Đã có khoản vay', 'green', 9, true],
+  ['PROCESSED', 'Đã xử lý', 'green', 10, false],
+];
+const customerStatusTransitionSeed = [
+  ['NEW', 'ASSIGNED', false],
+  ['ASSIGNED', 'CONTACTED', false],
+  ['CONTACTED', 'NO_ANSWER', false],
+  ['CONTACTED', 'INTERESTED', false],
+  ['CONTACTED', 'FOLLOW_UP', false],
+  ['CONTACTED', 'QUALIFIED', false],
+  ['INTERESTED', 'QUALIFIED', true],
+  ['FOLLOW_UP', 'QUALIFIED', true],
+  ['QUALIFIED', 'IN_PROGRESS', false],
+  ['QUALIFIED', 'REJECTED', false],
+  ['IN_PROGRESS', 'CONVERTED', true],
+  ['IN_PROGRESS', 'PROCESSED', true],
+];
+
+async function seedCustomerStatusWorkflow(tx) {
+  for (const [code, name, color, sortOrder, isSystem] of customerStatusSeed) {
+    await tx.customerStatusDefinition.upsert({
+      where: { code },
+      create: { code, name, color, sortOrder, isActive: true, isSystem },
+      update: {},
+    });
+  }
+
+  if (await tx.customerStatusTransition.count() === 0) {
+    await tx.customerStatusTransition.createMany({
+      data: customerStatusTransitionSeed.map(([fromCode, toCode, requiresReason]) => ({ fromCode, toCode, requiresReason })),
+      skipDuplicates: true,
+    });
+    await tx.customerStatusWorkflowConfig.upsert({
+      where: { id: 1 },
+      create: { id: 1, isEnforced: true },
+      update: { isEnforced: true },
+    });
+    process.stdout.write(`Seeded ${customerStatusTransitionSeed.length} customer status transitions.\n`);
+  } else {
+    await tx.customerStatusWorkflowConfig.upsert({
+      where: { id: 1 },
+      create: { id: 1, isEnforced: false },
+      update: {},
+    });
+  }
+}
+
+async function seedProductionLoanRequest(tx, createdById) {
+  if (configuredNodeEnv !== 'production') return;
+  const id = '8a5b2c10-1d67-4f91-a007-000000000101';
+  if (await tx.loanRequest.findUnique({ where: { id }, select: { id: true } })) return;
+  const customer = await tx.customer.findFirst({
+    where: { deletedAt: null },
+    orderBy: { createdAt: 'asc' },
+    select: { id: true, branchId: true },
+  });
+  if (!customer) {
+    process.stdout.write('Skipped sample loan request: no existing customer is available; customer seeding is disabled.\n');
+    return;
+  }
+  await tx.loanRequest.create({
+    data: {
+      id,
+      customerId: customer.id,
+      branchId: customer.branchId,
+      source: LoanRequestSource.ADVISING,
+      topic: 'Yêu cầu vay mẫu do seed',
+      notes: 'Bản ghi minh họa được tạo bởi seed; không phải yêu cầu vay thật do khách hàng gửi.',
+      status: LoanRequestStatus.OPEN,
+      recordedById: createdById,
+    },
+  });
+  process.stdout.write('Seeded one clearly marked sample loan request for an existing customer.\n');
+}
 const sampleTaskResultIds = [
   '8a5b2c10-1d67-4f91-a003-000000000001',
   '8a5b2c10-1d67-4f91-a003-000000000002',
@@ -755,6 +840,7 @@ try {
         update: {},
       });
     }
+    await seedCustomerStatusWorkflow(tx);
 
     const systemRoles = [
       ['OPERATOR', 'Platform operator'],
@@ -831,6 +917,7 @@ try {
     }
 
     await seedBusinessSamples(tx, roles, admin.id);
+    await seedProductionLoanRequest(tx, admin.id);
   });
   process.stdout.write('Access control catalog and bootstrap operator are ready.\n');
 } finally {

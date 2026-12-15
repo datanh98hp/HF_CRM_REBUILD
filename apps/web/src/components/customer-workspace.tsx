@@ -1,4 +1,4 @@
-'use client';
+﻿'use client';
 
 import { type FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -10,7 +10,7 @@ import {
 } from '@/components/ui/select';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Download, FileText, History, Trash2, Upload, X } from 'lucide-react';
+import { Download, FileText, History, Phone, Trash2, Upload, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { AccordionItem } from '@/components/ui/accordion';
 import { Toast } from '@/components/ui/toast';
@@ -1066,6 +1066,7 @@ export function CustomerWorkspace({
   const [showEdit, setShowEdit] = useState(false);
   const [statusProgressOpen, setStatusProgressOpen] = useState(false);
   const [deleteCustomerConfirmOpen, setDeleteCustomerConfirmOpen] = useState(false);
+  const [pendingDeleteCustomer, setPendingDeleteCustomer] = useState<Customer | null>(null);
   const [fullName, setFullName] = useState('');
   const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
@@ -1175,7 +1176,15 @@ export function CustomerWorkspace({
     const canvas = workflowCanvasRef.current;
     if (!canvas) return;
     const updateWidth = () => {
-      const width = Math.floor(canvas.getBoundingClientRect().width);
+      const bounds = canvas.getBoundingClientRect();
+      const styles = window.getComputedStyle(canvas);
+      const horizontalInsets = [
+        styles.paddingLeft,
+        styles.paddingRight,
+        styles.borderLeftWidth,
+        styles.borderRightWidth,
+      ].reduce((total, value) => total + (Number.parseFloat(value) || 0), 0);
+      const width = Math.floor(bounds.width - horizontalInsets);
       if (width > 0) setWorkflowCanvasWidth(width);
     };
     updateWidth();
@@ -1190,15 +1199,18 @@ export function CustomerWorkspace({
       ...statusHistory.flatMap((entry) => [entry.fromStatus, entry.toStatus]),
     ]);
     if (selected?.status) visitedStatuses.add(selected.status);
-    const currentStatusIsInWorkflow = customerStatusWorkflow.transitions.some((transition) =>
+    const currentStatusIsInWorkflow = customerStatusDiagramTransitions.some((transition) =>
       transition.fromCode === selected?.status || transition.toCode === selected?.status,
     );
-    const allowedCodes = customerStatusWorkflow.isEnforced && currentStatusIsInWorkflow
+    const shouldLimitToWorkflow = customerStatusWorkflow.isEnforced || customerStatusWorkflow.transitions.length > 0;
+    const allowedCodes = shouldLimitToWorkflow
       ? new Set([
           ...visitedStatuses,
-          ...customerStatusWorkflow.transitions
-            .filter((transition) => transition.fromCode === selected?.status)
-            .map((transition) => transition.toCode),
+          ...(currentStatusIsInWorkflow
+            ? customerStatusDiagramTransitions
+              .filter((transition) => transition.fromCode === selected?.status)
+              .map((transition) => transition.toCode)
+            : customerStatusDiagramTransitions.flatMap((transition) => [transition.fromCode, transition.toCode])),
         ])
       : null;
     const available = customerStatusDefinitions.filter((status) =>
@@ -1208,8 +1220,8 @@ export function CustomerWorkspace({
     return currentStatus && !filtered.some((status) => status.code === currentStatus.code)
       ? [...filtered, currentStatus]
       : filtered;
-  }, [customerStatusDefinitions, customerStatusWorkflow, selected?.status, selected?.visitedStatuses, statusHistory]);
-  const selectedStatusTransition = customerStatusWorkflow.transitions.find(
+  }, [customerStatusDefinitions, customerStatusDiagramTransitions, customerStatusWorkflow, selected?.status, selected?.visitedStatuses, statusHistory]);
+  const selectedStatusTransition = customerStatusDiagramTransitions.find(
     (transition) => transition.fromCode === selected?.status && transition.toCode === statusDraft,
   );
   const activeLoanProducts = useMemo(() => loanProducts.filter((product) => product.status === 'ACTIVE'), [loanProducts]);
@@ -1674,8 +1686,8 @@ export function CustomerWorkspace({
   }
 
   async function deleteCustomer() {
-    if (!selected) return;
-    const deletedCustomerId = selected.id;
+    if (!pendingDeleteCustomer) return;
+    const deletedCustomerId = pendingDeleteCustomer.id;
     setError('');
     setNotice('');
     setSaving(true);
@@ -1684,7 +1696,7 @@ export function CustomerWorkspace({
         method: 'DELETE',
       }, accessToken);
       selectionVersion.current += 1;
-      setSelected(null);
+      setSelected((current) => current?.id === deletedCustomerId ? null : current);
       setCustomers((current) => current.filter((customer) => customer.id !== deletedCustomerId));
       setBulkSelectedCustomers((current) => {
         const next = new Map(current);
@@ -1703,6 +1715,7 @@ export function CustomerWorkspace({
       setShowAssignmentForm(false);
       setMobileDetailOpen(false);
       setDeleteCustomerConfirmOpen(false);
+      setPendingDeleteCustomer(null);
       setNotice('Đã xóa mềm hồ sơ khách hàng. Hợp đồng, yêu cầu vay, lịch sử và các thông tin liên quan vẫn được lưu.');
     } catch (err) {
       setError(errorMessage(err, 'Không thể xóa hồ sơ khách hàng.'));
@@ -2056,18 +2069,21 @@ export function CustomerWorkspace({
       {error && <Toast message={error} variant="error" onDismiss={() => setError('')} />}
       {notice && <Toast message={notice} onDismiss={() => setNotice('')} />}
 
-      <Dialog open={deleteCustomerConfirmOpen} onOpenChange={setDeleteCustomerConfirmOpen}>
+      <Dialog open={deleteCustomerConfirmOpen} onOpenChange={(open) => {
+        setDeleteCustomerConfirmOpen(open);
+        if (!open) setPendingDeleteCustomer(null);
+      }}>
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Xóa mềm hồ sơ khách hàng?</DialogTitle>
             <DialogDescription>
-              Hồ sơ {selected?.fullName ? `“${selected.fullName}”` : 'này'} sẽ bị ẩn khỏi danh sách khách hàng.
+              Hồ sơ {pendingDeleteCustomer?.fullName ? `“${pendingDeleteCustomer.fullName}”` : 'này'} sẽ bị ẩn khỏi danh sách khách hàng.
               Hợp đồng, yêu cầu vay, lịch sử và các thông tin liên quan vẫn được giữ nguyên trong hệ thống.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={saving} onClick={() => setDeleteCustomerConfirmOpen(false)}>Hủy</Button>
-            <Button type="button" variant="destructive" disabled={saving || !selected} onClick={() => void deleteCustomer()}>
+            <Button type="button" variant="destructive" disabled={saving || !pendingDeleteCustomer} onClick={() => void deleteCustomer()}>
               {saving ? 'Đang xóa…' : 'Xóa mềm hồ sơ'}
             </Button>
           </DialogFooter>
@@ -2259,13 +2275,13 @@ export function CustomerWorkspace({
                   {bulkSelectedCustomers.size > 0 && canReadUsers && eligibleBulkAdvisers.length === 0 && <p className="text-xs text-amber-800 sm:col-span-2 xl:col-span-full">Không có nhân viên ADVISING đang hoạt động trong phạm vi chi nhánh của toàn bộ khách đã chọn.</p>}
                 </form>}
                 <div className="overflow-x-auto">
-                  <table className="w-full min-w-[680px] text-left text-sm">
+                  <table className={`w-full ${canDeleteCustomers ? 'min-w-[760px]' : 'min-w-[680px]'} text-left text-sm`}>
                     <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
                       <tr>
                         {canAssignCustomers && <th className="w-12 px-4 py-3">
                           <input type="checkbox" aria-label="Chọn tất cả khách hàng trên trang này" checked={paginatedCustomers.length > 0 && paginatedCustomers.every((customer) => bulkSelectedCustomers.has(customer.id))} onChange={(event) => toggleCurrentPageSelection(event.target.checked)} className="size-4 accent-teal-700" />
                         </th>}
-                        <th className="px-4 py-3">Khách hàng</th><th className="px-4 py-3">Liên hệ</th>{canViewCustomerBranch && <th className="px-4 py-3">Chi nhánh</th>}<th className="px-4 py-3">Trạng thái</th><th className="px-4 py-3">Số hợp đồng</th>
+                        <th className="px-4 py-3">Khách hàng</th><th className="px-4 py-3 text-center"><span className="sr-only">Liên hệ</span><Phone aria-hidden="true" className="mx-auto size-4" /></th>{canViewCustomerBranch && <th className="px-4 py-3">Chi nhánh</th>}<th className="px-4 py-3">Trạng thái</th><th className="px-4 py-3">Số hợp đồng</th>{canDeleteCustomers && <th className="sticky right-0 z-10 bg-slate-50 px-4 py-3 text-center">Thao tác</th>}
                       </tr>
                     </thead>
                     <tbody>
@@ -2294,7 +2310,15 @@ export function CustomerWorkspace({
                             <p className="font-semibold text-slate-950">{customer.fullName}</p>
                             <p className="mt-0.5 text-xs text-slate-500">{customer.email ?? 'Chưa có email'}</p>
                           </td>
-                          <td className="px-4 py-3 tabular-nums text-slate-700">{customer.phone}</td>
+                          <td className="px-4 py-3 text-center" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                            {phoneToTelUri(customer.phone)
+                              ? <a href={phoneToTelUri(customer.phone)!} aria-label={`Gọi ${customer.fullName}, ${customer.phone}`} title={customer.phone} className="inline-flex size-9 items-center justify-center rounded-lg text-teal-700 transition-colors hover:bg-teal-50 hover:text-teal-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700">
+                                <Phone aria-hidden="true" className="size-4" />
+                              </a>
+                              : <span aria-label={`Số điện thoại không hợp lệ: ${customer.phone}`} title={customer.phone} className="inline-flex size-9 items-center justify-center text-slate-400">
+                                <Phone aria-hidden="true" className="size-4" />
+                              </span>}
+                          </td>
                           {canViewCustomerBranch && <td className="px-4 py-3 text-slate-700">{customer.branchName ?? branches.find((branch) => branch.id === customer.branchId)?.name ?? '—'}</td>}
                           <td className="px-4 py-3">
                             <span
@@ -2305,6 +2329,11 @@ export function CustomerWorkspace({
                             </span>
                           </td>
                           <td className="px-4 py-3 tabular-nums text-slate-700">{customer.contractCount}</td>
+                          {canDeleteCustomers && <td className="sticky right-0 z-[1] bg-inherit px-4 py-2 text-center" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                            <Button type="button" variant="ghost" size="icon" aria-label={`Xóa mềm hồ sơ ${customer.fullName}`} title="Xóa mềm hồ sơ" disabled={saving} className="text-red-700 hover:bg-red-50 hover:text-red-800" onClick={() => { setPendingDeleteCustomer(customer); setDeleteCustomerConfirmOpen(true); }}>
+                              <Trash2 aria-hidden="true" className="size-4" />
+                            </Button>
+                          </td>}
                         </tr>
                       ))}
                     </tbody>
@@ -2431,16 +2460,6 @@ export function CustomerWorkspace({
                   <div className="flex shrink-0 items-center gap-2">
                     {canManageCustomers && !loadingDetail && selected.cccd !== undefined && !showEdit && <button type="button" onClick={() => setShowEdit(true)} className={secondaryButtonClass}>Sửa hồ sơ</button>}
                     {!loadingDetail && <button type="button" onClick={() => setStatusProgressOpen(true)} className={secondaryButtonClass}>Tiến trình trạng thái</button>}
-                    {canDeleteCustomers && !loadingDetail && <Button
-                      type="button"
-                      variant="outline"
-                      disabled={saving}
-                      className="border-red-200 text-red-700 hover:bg-red-50 hover:text-red-800"
-                      onClick={() => setDeleteCustomerConfirmOpen(true)}
-                    >
-                      <Trash2 aria-hidden="true" className="size-4" />
-                      Xóa mềm
-                    </Button>}
                   </div>
                 </div>
               </div>
@@ -2448,8 +2467,13 @@ export function CustomerWorkspace({
               {loadingDetail
                 ? <p className="py-6 text-sm text-slate-600">Đang tải chi tiết hồ sơ…</p>
                 : <>
-                  {showEdit
-                    ? <form onSubmit={updateCustomer} className="my-4 grid gap-3 border-b border-slate-200 pb-4 sm:grid-cols-2">
+                  {showEdit && <Dialog open={showEdit} onOpenChange={setShowEdit}>
+                    <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col overflow-hidden sm:max-w-3xl" closeLabel="Đóng">
+                      <DialogHeader className="shrink-0 pr-10">
+                        <DialogTitle>Sửa hồ sơ khách hàng</DialogTitle>
+                        <DialogDescription>Cập nhật thông tin của khách hàng {selected.fullName}.</DialogDescription>
+                      </DialogHeader>
+                      <form id="edit-customer-form" onSubmit={updateCustomer} className="grid min-h-0 gap-3 overflow-y-auto py-1 sm:grid-cols-2">
                       <label className="grid gap-1 text-sm font-medium text-slate-800">Họ tên *
                         <input name="fullName" defaultValue={selected.fullName} minLength={2} maxLength={160} required className={inputClass} />
                       </label>
@@ -2487,14 +2511,16 @@ export function CustomerWorkspace({
                           {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
                         </select>
                       </label>}
-                      <div className="flex items-end gap-2 sm:col-span-2">
-                        <button type="submit" disabled={saving} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/85 disabled:cursor-not-allowed disabled:opacity-60">
+                      </form>
+                      <DialogFooter className="shrink-0">
+                        <button type="button" disabled={saving} onClick={() => setShowEdit(false)} className={secondaryButtonClass}>Hủy</button>
+                        <button type="submit" form="edit-customer-form" disabled={saving} className="rounded-lg bg-primary px-4 py-2.5 text-sm font-medium text-primary-foreground hover:bg-primary/85 disabled:cursor-not-allowed disabled:opacity-60">
                           {saving ? 'Đang lưu…' : 'Lưu thay đổi'}
                         </button>
-                        <button type="button" disabled={saving} onClick={() => setShowEdit(false)} className={secondaryButtonClass}>Hủy</button>
-                      </div>
-                    </form>
-                    : <div className="my-4">
+                      </DialogFooter>
+                    </DialogContent>
+                  </Dialog>}
+                  <div className="my-4">
                       <AccordionItem title="Thông tin chi tiết hồ sơ" headingLevel={4}>
                         <dl className="grid grid-cols-2 gap-3 text-sm">
                           <div><dt className="text-slate-500">Nguồn</dt><dd className="mt-1 break-words font-medium text-slate-900">{selected.provenance}</dd></div>
@@ -2508,7 +2534,7 @@ export function CustomerWorkspace({
                           <div><dt className="text-slate-500">Tạo lúc</dt><dd className="mt-1 font-medium text-slate-900">{date(selected.createdAt)}</dd></div>
                         </dl>
                       </AccordionItem>
-                    </div>}
+                  </div>
 
                   <Dialog
                     open={statusProgressOpen}
@@ -2521,7 +2547,7 @@ export function CustomerWorkspace({
                     <DialogContent
                       className="flex max-h-[calc(100dvh-2rem)] w-fit flex-col overflow-hidden max-w-[calc(100vw-2rem)] sm:max-w-none"
                       style={{
-                        width: `min(${customerStatusGraphLayout.width + 48}px, calc(100vw - 2rem))`,
+                        width: `min(${customerStatusGraphLayout.width + 82}px, calc(100vw - 2rem))`,
                         maxWidth: 'calc(100vw - 2rem)',
                       }}
                       closeLabel="Đóng tiến trình trạng thái"

@@ -501,7 +501,8 @@ export class ReportsService {
     if (selection.adviserId) {
       clauses.push({ assignments: { some: { adviserId: selection.adviserId, endedAt: null } } });
     }
-    return clauses.length ? { AND: clauses } : {};
+    clauses.push({ deletedAt: null });
+    return { AND: clauses };
   }
 
   private contractScope(
@@ -1177,19 +1178,19 @@ export class ReportsService {
     const customerTotal = customerReport.metrics.find(({ key }) => key === 'new')?.value ?? 0;
     const planTotal = planReport.metrics.find(({ key }) => key === 'created')?.value ?? 0;
     const loanTotal = loanReport.metrics.find(({ key }) => key === 'applications')?.value ?? 0;
-    const disbursed = loanReport.metrics.find(({ key }) => key === 'disbursedAmount')?.value ?? '0.00';
+    const disbursed = Number(loanReport.metrics.find(({ key }) => key === 'disbursedAmount')?.value ?? 0);
     const table: ReportTable = {
       title: 'Tổng hợp theo nghiệp vụ',
       columns: [
         { key: 'name', label: 'Nghiệp vụ', format: 'text' },
-        { key: 'value', label: 'Kết quả', format: 'text' },
+        { key: 'value', label: 'Kết quả', format: 'number' },
         { key: 'note', label: 'Ghi chú', format: 'text' },
       ],
       rows: [
         { id: 'customers', name: 'Khách hàng mới', value: customerTotal, note: 'Hồ sơ tạo trong kỳ' },
         { id: 'plans', name: 'Kế hoạch', value: planTotal, note: 'Kế hoạch tạo trong kỳ' },
         { id: 'loans', name: 'Hợp đồng vay', value: loanTotal, note: 'Hợp đồng tạo trong kỳ' },
-        { id: 'disbursed', name: 'Giải ngân thực tế', value: `${disbursed} đ`, note: 'Tiền ghi nhận giải ngân trong kỳ' },
+        { id: 'disbursed', name: 'Giải ngân thực tế', value: disbursed, note: 'Tiền ghi nhận giải ngân trong kỳ' },
       ],
     };
     return this.response(

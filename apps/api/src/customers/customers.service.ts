@@ -293,6 +293,7 @@ export class CustomersService {
       const cccd = dto.cccd?.trim() || null;
       const duplicateMatches = await tx.customer.findMany({
         where: {
+          deletedAt: null,
           OR: [
             { phoneNormalized },
             ...(cccd ? [{ cccd }] : []),
@@ -331,7 +332,7 @@ export class CustomersService {
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2034') {
         const duplicate = await this.prisma.customer.findMany({
-          where: { OR: [{ phoneNormalized }, ...(dto.cccd?.trim() ? [{ cccd: dto.cccd.trim() }] : [])] },
+          where: { deletedAt: null, OR: [{ phoneNormalized }, ...(dto.cccd?.trim() ? [{ cccd: dto.cccd.trim() }] : [])] },
           select: { phoneNormalized: true, cccd: true },
           take: 20,
         });
@@ -510,15 +511,15 @@ export class CustomersService {
       if (!definition) throw new BadRequestException({ code: 'CUSTOMER_STATUS_NOT_FOUND' });
       if (!definition.isActive) throw new ConflictException({ code: 'CUSTOMER_STATUS_INACTIVE' });
       const workflow = await tx.customerStatusWorkflowConfig?.findUnique?.({ where: { id: 1 } });
-      if (workflow?.isEnforced) {
-        const [transitions, history] = await Promise.all([
-          tx.customerStatusTransition.findMany(),
-          tx.customerStatusHistory.findMany({
-            where: { customerId },
-            orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-            select: { fromStatus: true, toStatus: true },
-          }),
-        ]);
+      const transitions = typeof tx.customerStatusTransition?.findMany === 'function'
+        ? await tx.customerStatusTransition.findMany()
+        : [];
+      if (workflow?.isEnforced || transitions.length > 0) {
+        const history = await tx.customerStatusHistory.findMany({
+          where: { customerId },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          select: { fromStatus: true, toStatus: true },
+        });
         const previouslyVisited = new Set<string>([customer.status]);
         for (const entry of history) {
           previouslyVisited.add(entry.fromStatus);
@@ -527,11 +528,14 @@ export class CustomersService {
         const currentStatusIsInWorkflow = transitions.some((item: { fromCode: string; toCode: string }) =>
           item.fromCode === customer.status || item.toCode === customer.status,
         );
+        const destinationIsInWorkflow = transitions.some((item: { fromCode: string; toCode: string }) =>
+          item.fromCode === dto.status || item.toCode === dto.status,
+        );
         const reversePath = previouslyVisited.has(dto.status);
         const transition = transitions.find((item: { fromCode: string; toCode: string }) =>
           item.fromCode === customer.status && item.toCode === dto.status,
         );
-        if (currentStatusIsInWorkflow && !reversePath && !transition) {
+        if (!reversePath && (currentStatusIsInWorkflow ? !transition : !destinationIsInWorkflow)) {
           throw new ConflictException({ code: 'CUSTOMER_STATUS_TRANSITION_NOT_ALLOWED' });
         }
         if (!reversePath && transition?.requiresReason && !reason) {
@@ -796,7 +800,7 @@ export class CustomersService {
       if (!definition) throw new NotFoundException({ code: 'CUSTOMER_STATUS_NOT_FOUND' });
       if (definition.isSystem) throw new ConflictException({ code: 'CUSTOMER_STATUS_REQUIRED' });
       const [customerCount, historyCount] = await Promise.all([
-        tx.customer.count({ where: { status: code } }),
+        tx.customer.count({ where: { status: code, deletedAt: null } }),
         tx.customerStatusHistory.count({ where: { OR: [{ fromStatus: code }, { toStatus: code }] } }),
       ]);
       if (customerCount || historyCount) {
@@ -2734,7 +2738,7 @@ export class CustomersService {
       where: {
         userId: actor.id,
         branchId: null,
-        role: { key: 'ADMIN' },
+        role: { key: { in: ['ADMIN', 'OPERATOR'] } },
         user: { status: 'ACTIVE', deletedAt: null },
       },
       select: { id: true },

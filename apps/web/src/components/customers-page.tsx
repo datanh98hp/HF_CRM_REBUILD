@@ -33,7 +33,10 @@ export function CustomersPage() {
         request={request}
         targetCustomerId={targetCustomerId}
         canManageCustomers={can('customers.manage')}
-        canDeleteCustomers={Boolean(staff?.roles.some((role) => role.key === 'ADMIN' && role.scope.global))}
+        canDeleteCustomers={Boolean(staff?.roles.some((role) =>
+          ['ADMIN', 'OPERATOR'].includes(role.key.toUpperCase())
+            && (role.scope?.global === true || role.scope?.branch === undefined),
+        ))}
         canChangeCustomerBranch={Boolean(staff?.permissions.some((item) => item.key === 'customers.manage' && item.scopes.includes('ALL')))}
         canAssignCustomers={can('customers.assign')}
         canReviewDuplicates={can('customers.duplicates.review')}

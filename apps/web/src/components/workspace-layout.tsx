@@ -6,9 +6,10 @@ import { AppShell } from '@/components/app-shell';
 import { useCrmSession } from '@/components/crm-session';
 import type { PermissionScope } from '@/components/crm-session';
 
-type Section = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
+type Section = 'dashboard' | 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
 const sectionPaths: Record<Exclude<Section, null>, string> = {
   customers: '/customers',
+  dashboard: '/dashboard',
   'customer-import': '/customers/import',
   'customer-statuses': '/customers/statuses',
   products: '/loan-products',
@@ -70,6 +71,7 @@ export function WorkspaceLayout({
   return (
     <AppShell
       activeSection={activeSection}
+      canAccessDashboard={can('customers.read') || can('loan-contracts.read') || can('tasks.read')}
       displayName={staff.displayName}
       username={staff.username}
       canReadUsers={can('users.read')}

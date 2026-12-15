@@ -1,0 +1,136 @@
+'use client';
+
+import { useEffect, useMemo, useState } from 'react';
+import { Activity, ArrowRight, CalendarCheck2, FilePlus2, HeartHandshake, RefreshCw, CalendarDays, ClipboardList, Clock3, UsersRound, BriefcaseBusiness } from 'lucide-react';
+import { useRouter } from 'next/navigation';
+import { WorkspaceLayout } from '@/components/workspace-layout';
+import { useCrmSession } from '@/components/crm-session';
+import { request } from '@/lib/crm-api';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+
+type DashboardData = {
+  date: string;
+  careToday: number;
+  contractsToday: number;
+  loanRequestsToday: number;
+  customerStatuses: { code: string; name: string; color: string; count: number }[];
+  tasksToday: { id: string; title: string; dueAt: string | null; planName: string; status: string; assignee: string }[];
+  tasksNext7Days: { id: string; title: string; dueAt: string | null; planName: string; status: string; assignee: string }[];
+  available: { customers: boolean; contracts: boolean; loanRequests: boolean; tasks: boolean };
+};
+
+const colors = ['#176b87', '#18a999', '#e6a23c', '#7066d3', '#df6f55', '#4299a1', '#78909c'];
+const taskStatus: Record<string, string> = { TODO: 'Chưa thực hiện', IN_PROGRESS: 'Đang làm', COMPLETED: 'Hoàn thành' };
+
+function StatusChart({ statuses }: { statuses: DashboardData['customerStatuses'] }) {
+  const total = statuses.reduce((sum, item) => sum + item.count, 0);
+  let offset = 0;
+  const gradient = statuses.length
+    ? statuses.map((item, index) => {
+      const start = offset;
+      offset += total ? item.count / total * 100 : 0;
+      return `${item.color || colors[index % colors.length]} ${start}% ${offset}%`;
+    }).join(', ')
+    : '#e5e7eb 0% 100%';
+  return (
+    <div className="dashboard-status-chart">
+      <div className="dashboard-donut" style={{ background: `conic-gradient(${gradient})` }} aria-label={`Tổng cộng ${total} hồ sơ`}>
+        <div className="dashboard-donut-center"><strong>{total}</strong><span>hồ sơ</span></div>
+      </div>
+      <div className="dashboard-status-legend">
+        {statuses.map((item, index) => <div className="dashboard-legend-row" key={item.code}>
+          <span className="dashboard-legend-dot" style={{ background: item.color || colors[index % colors.length] }} />
+          <span>{item.name}</span><strong>{item.count}</strong>
+        </div>)}
+        {!statuses.length && <p className="text-sm text-muted-foreground">Chưa có danh mục trạng thái.</p>}
+      </div>
+    </div>
+  );
+}
+
+export function DashboardPage() {
+  const router = useRouter();
+  const { session, can } = useCrmSession();
+  const [data, setData] = useState<DashboardData | null>(null);
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [version, setVersion] = useState(0);
+  const canReadCustomers = can('customers.read');
+  const canReadContracts = can('loan-contracts.read');
+  const canReadLoanRequests = can('loan-requests.read');
+  const canReadTasks = can('tasks.read');
+  const dateLabel = useMemo(() => data ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(`${data.date}T12:00:00+07:00`)) : '', [data]);
+  const upcomingTaskGroups = useMemo(() => {
+    const groups = new Map<string, { title: string; entries: DashboardData['tasksNext7Days'] }>();
+    for (const task of data?.tasksNext7Days ?? []) {
+      if (task.status === 'COMPLETED') continue;
+      const key = task.title.trim().toLocaleLowerCase('vi-VN');
+      const group = groups.get(key) ?? { title: task.title, entries: [] };
+      group.entries.push(task);
+      groups.set(key, group);
+    }
+    return [...groups.values()];
+  }, [data]);
+
+  useEffect(() => {
+    if (!session) return;
+    let active = true;
+    setLoading(true);
+    request<DashboardData>('/dashboard', {}, session.accessToken)
+      .then((result) => { if (active) { setData(result); setError(''); } })
+      .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Không thể tải dữ liệu dashboard.'); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, [session, version]);
+
+  const stats = [
+    { label: 'Khách hàng đã chăm sóc', value: data?.careToday, icon: HeartHandshake, hint: 'Lượt cập nhật chăm sóc hôm nay', enabled: canReadCustomers },
+    { label: 'Hợp đồng được tạo', value: data?.contractsToday, icon: FilePlus2, hint: 'Hợp đồng trong ngày hôm nay', enabled: canReadContracts },
+    { label: 'Số lượng yêu cầu', value: data?.loanRequestsToday, icon: ClipboardList, hint: 'Yêu cầu được tạo hôm nay', enabled: canReadLoanRequests },
+  ].filter((item) => item.enabled);
+
+  return <WorkspaceLayout activeSection="dashboard" requiredPermission={['customers.read', 'loan-contracts.read', 'tasks.read']}>
+    <div className="dashboard-page">
+      <div className="dashboard-heading">
+        <div><p className="dashboard-eyebrow">TỔNG QUAN CÔNG VIỆC</p><h1>Dashboard</h1><p>{dateLabel || 'Đang tải ngày làm việc…'} · Số liệu theo phạm vi được phân quyền</p></div>
+        <Button variant="outline" onClick={() => setVersion((current) => current + 1)} disabled={loading}><RefreshCw size={16} className={loading ? 'dashboard-spin' : ''} /> Cập nhật</Button>
+      </div>
+      {error && <div className="dashboard-error" role="alert">{error}</div>}
+      <div className="dashboard-stat-grid">
+        {stats.map((stat) => <Card className="dashboard-stat-card" key={stat.label}>
+          <CardContent><span className="dashboard-stat-icon"><stat.icon size={20} /></span><p>{stat.label}</p><strong>{loading ? '—' : stat.value ?? 0}</strong><small>{stat.hint}</small></CardContent>
+        </Card>)}
+        {!stats.length && <Card className="dashboard-stat-card"><CardContent><p>Dữ liệu tổng quan</p><strong>—</strong><small>Liên hệ quản trị viên để được cấp quyền xem dữ liệu.</small></CardContent></Card>}
+      </div>
+      <div className="dashboard-main-grid dashboard-work-grid">
+        {canReadTasks && <Card className="dashboard-panel"><CardHeader><div className="dashboard-panel-title"><span><CalendarCheck2 size={19} /></span><div><CardTitle>Kế hoạch & lịch công việc hôm nay</CardTitle><p>{data?.tasksToday.length ?? 0} công việc được giao trong ngày</p></div></div></CardHeader><CardContent>
+          {loading ? <div className="dashboard-task-skeleton" /> : data?.tasksToday.length ? <div className="dashboard-task-list">{data.tasksToday.map((task) => <div className="dashboard-task-row" key={task.id}><span className="dashboard-task-time">{task.dueAt ? new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(task.dueAt)) : 'Cả ngày'}</span><div className="dashboard-task-info"><strong>{task.title}</strong><span>{task.planName} · {task.assignee}</span></div><span className={`dashboard-task-status status-${task.status.toLowerCase()}`}>{taskStatus[task.status] ?? task.status}</span></div>)}</div> : <div className="dashboard-empty"><CalendarCheck2 size={28} /><p>Hôm nay chưa có công việc được giao.</p></div>}
+          <button className="dashboard-link" onClick={() => router.push('/tasks/calendar')}>Mở lịch công việc <ArrowRight size={15} /></button>
+        </CardContent></Card>}
+      {canReadTasks && <Card className="dashboard-panel dashboard-upcoming-panel"><CardHeader><div className="dashboard-panel-title"><span><CalendarDays size={19} /></span><div><CardTitle>Công việc cần làm trong 7 ngày tới</CardTitle><p>{data?.tasksNext7Days.filter((task) => task.status !== 'COMPLETED').length ?? 0} công việc chưa hoàn thành, theo phạm vi được giao</p></div></div></CardHeader><CardContent>
+        {loading ? <div className="dashboard-task-skeleton" /> : upcomingTaskGroups.length ? <div className="dashboard-task-list">{upcomingTaskGroups.map((group) => {
+          const dueTimes = group.entries.map((task) => task.dueAt).filter((value): value is string => Boolean(value));
+          const earliestDue = dueTimes.sort((left, right) => left.localeCompare(right))[0];
+          const assignees = [...new Set(group.entries.map((task) => task.assignee))];
+          const plans = [...new Set(group.entries.map((task) => task.planName))];
+          const statuses = [...new Set(group.entries.map((task) => task.status))];
+          return <article className="dashboard-task-group" key={group.title.toLocaleLowerCase('vi-VN')}>
+            <div className="dashboard-task-group-details">
+              <h3 title={group.title}>{group.title}</h3>
+              <p className="dashboard-task-meta"><Clock3 size={14} /><span>{earliestDue ? new Intl.DateTimeFormat('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(earliestDue)) : 'Chưa hạn'}</span></p>
+              <p className="dashboard-task-meta"><UsersRound size={14} /><span>{assignees.join(', ')}</span></p>
+              <p className="dashboard-task-meta"><BriefcaseBusiness size={14} /><span title={plans.join(', ')}>{plans.join(', ')}</span></p>
+            </div>
+            <div className="dashboard-task-group-statuses">{statuses.map((status) => <span className={`dashboard-task-status status-${status.toLowerCase()}`} key={status}><i />{taskStatus[status] ?? status}</span>)}</div>
+          </article>;
+        })}</div> : <div className="dashboard-empty"><CalendarDays size={28} /><p>Không có công việc cần làm trong 7 ngày tới.</p></div>}
+        <button className="dashboard-link" onClick={() => router.push('/tasks/calendar')}>Mở lịch công việc <ArrowRight size={15} /></button>
+      </CardContent></Card>}
+      </div>
+      {!loading && data && !data.available.customers && !data.available.contracts && !data.available.loanRequests && !data.available.tasks && <p className="dashboard-no-scope">Tài khoản hiện chưa có phạm vi dữ liệu cho Dashboard.</p>}
+      {canReadCustomers && <Card className="dashboard-panel dashboard-status-panel"><CardHeader><div className="dashboard-panel-title"><span><Activity size={19} /></span><div><CardTitle>Hồ sơ theo trạng thái</CardTitle><p>Phân bố khách hàng trong phạm vi được giao</p></div></div></CardHeader><CardContent>{loading ? <div className="dashboard-chart-placeholder" /> : data && <StatusChart statuses={data.customerStatuses} />}</CardContent></Card>}
+    </div>
+  </WorkspaceLayout>;
+}
+

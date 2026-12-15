@@ -122,7 +122,7 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
     }
     if (!staff) return;
     if (pathname === '/' || pathname === '/login') {
-      router.replace('/profile');
+      router.replace('/dashboard');
     }
   }, [loading, mustChangePassword, pathname, router, session, staff]);
 

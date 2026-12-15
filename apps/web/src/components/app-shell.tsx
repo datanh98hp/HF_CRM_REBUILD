@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import {
   Building2,
   CalendarDays,
+  LayoutDashboard,
   ChartNoAxesColumn,
   CheckSquare,
   ChevronDown,
@@ -29,10 +30,11 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { NotificationCenter } from '@/components/notification-center';
 
-type AccessSection = 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
+type AccessSection = 'dashboard' | 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
 type ShellProps = {
   children: ReactNode;
   activeSection: AccessSection;
+  canAccessDashboard: boolean;
   displayName: string;
   username: string;
   canReadUsers: boolean;
@@ -71,6 +73,7 @@ function initials(displayName: string) {
 export function AppShell({
   children,
   activeSection,
+  canAccessDashboard,
   displayName,
   username,
   canReadUsers,
@@ -123,6 +126,7 @@ export function AppShell({
   }
 
   const allGroups: { label: string; icon?: LucideIcon; items: NavItem[] }[] = [
+    { label: 'Tổng quan', items: canAccessDashboard ? [{ key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, section: 'dashboard' }] : [] },
     {
       label: 'Khách hàng & tư vấn',
       items: [
@@ -176,7 +180,9 @@ export function AppShell({
     if (activeGroup) setOpenGroups((current) => current.includes(activeGroup) ? current : [...current, activeGroup]);
   }, [activeSection]);
 
-  const currentLabel = activeSection === 'customers'
+  const currentLabel = activeSection === 'dashboard'
+    ? 'Dashboard'
+    : activeSection === 'customers'
     ? 'Khách hàng'
     : activeSection === 'products'
       ? 'Sản phẩm vay'

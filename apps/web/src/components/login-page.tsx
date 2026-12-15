@@ -18,7 +18,7 @@ export function LoginPage() {
     try {
       const session = await login(username, password);
       setPassword('');
-      router.replace(session.passwordChangeRequired ? '/change-password' : '/profile');
+      router.replace(session.passwordChangeRequired ? '/change-password' : '/dashboard');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Đăng nhập thất bại.');
     } finally {

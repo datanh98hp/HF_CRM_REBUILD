@@ -11,11 +11,13 @@ import { PlansModule } from './plans/plans.module.js';
 import { CustomerImportsModule } from './customer-imports/customer-imports.module.js';
 import { ReportsModule } from './reports/reports.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
+import { DashboardModule } from './dashboard/dashboard.module.js';
 
 @Module({
   imports: [
     RuntimeConfigModule,
     NotificationsModule,
+    DashboardModule,
     PrismaModule,
     BackgroundQueueModule,
     AccessControlModule,

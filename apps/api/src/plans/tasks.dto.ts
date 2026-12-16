@@ -63,6 +63,37 @@ export class CreateTaskDto {
   dueAt?: string;
 }
 
+export class UpdateTaskDto {
+  @IsOptional()
+  @IsString()
+  @Length(2, 160)
+  title?: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 2000)
+  description?: string | null;
+
+  @IsOptional()
+  @IsDateString()
+  dueAt?: string | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMinSize(1)
+  @ArrayMaxSize(100)
+  @ArrayUnique()
+  @IsUUID(undefined, { each: true })
+  assigneeIds?: string[];
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 3 })
+  @Min(0)
+  @Max(9999999999999)
+  target?: number;
+}
+
 export class SubmitTaskResultDto {
   @Type(() => Number)
   @IsNumber({ allowNaN: false, allowInfinity: false, maxDecimalPlaces: 3 })

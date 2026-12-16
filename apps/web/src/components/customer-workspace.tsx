@@ -32,6 +32,7 @@ import { loanContractStatusLabel } from '@/lib/loan-contract-status-config';
 import { LoanContractStatusBadge } from '@/lib/loan-contract-status';
 import { formatVndAmount } from '@/lib/currency';
 import { loanTypeOptions } from '@/lib/loan-type-options';
+import { useCrmSession } from '@/components/crm-session';
 
 type Request = <T>(path: string, options?: RequestInit, accessToken?: string) => Promise<T>;
 
@@ -78,6 +79,7 @@ type CustomerStatusTransition = { fromCode: string; toCode: string; requiresReas
 type CustomerStatusWorkflow = { isEnforced: boolean; transitions: CustomerStatusTransition[] };
 
 const statusGraphCardHeight = 52;
+const MASKED_CUSTOMER_PHONE = '0xxxxxxxxx';
 
 type StatusGraphPoint = { x: number; y: number };
 
@@ -491,6 +493,7 @@ function ContractDetailsDialog({
   request,
   canManageContracts,
   canManageContractDocuments,
+  maskCustomerPhone,
   onContractUpdated,
   onClose,
 }: {
@@ -500,6 +503,7 @@ function ContractDetailsDialog({
   request: Request;
   canManageContracts: boolean;
   canManageContractDocuments: boolean;
+  maskCustomerPhone: boolean;
   onContractUpdated: (contract: Contract) => void;
   onClose: () => void;
 }) {
@@ -740,7 +744,7 @@ function ContractDetailsDialog({
               <dl className="mt-2 grid gap-x-6 sm:grid-cols-2">
                 {[
                   ['Khách hàng', customer?.fullName ?? '—'],
-                  ['Số điện thoại', customer?.phone ?? '—'],
+                  ['Số điện thoại', customer ? (maskCustomerPhone ? MASKED_CUSTOMER_PHONE : customer.phone) : '—'],
                   ['CCCD', customer?.cccd ?? '—'],
                   ['Trạng thái', label(contract.status)],
                   ['Sản phẩm vay', contract.loanProduct?.name ?? contract.packageName],
@@ -1030,6 +1034,9 @@ export function CustomerWorkspace({
   canReviewContracts,
   canReadLoanProducts,
 }: Props) {
+  const { staff } = useCrmSession();
+  const customerPhoneReadOnly = Boolean(staff?.roles.some(({ key }) => key === 'ADVISING' || key === 'MANAGE'));
+  const canEditCustomerPhone = !customerPhoneReadOnly;
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [customerStatusDefinitions, setCustomerStatusDefinitions] = useState<CustomerStatusDefinition[]>([]);
   const [customerStatusWorkflow, setCustomerStatusWorkflow] = useState<CustomerStatusWorkflow>({ isEnforced: false, transitions: [] });
@@ -1661,7 +1668,7 @@ export function CustomerWorkspace({
         method: 'PATCH',
         body: JSON.stringify({
           fullName: value('fullName'),
-          phone: value('phone'),
+          ...(canEditCustomerPhone ? { phone: value('phone') } : {}),
           email: optional('email'),
           dateOfBirth: optional('dateOfBirth'),
           cccd: optional('cccd'),
@@ -2412,7 +2419,7 @@ export function CustomerWorkspace({
                   <p className="text-xs font-semibold tracking-[0.12em] text-teal-700">HỒ SƠ KHÁCH HÀNG</p>
                   <h2 id="customer-detail-heading" className="mt-1 break-words text-xl font-semibold text-slate-950">{selected.fullName}</h2>
                   <p className="mt-1 grid min-w-0 gap-0.5 text-sm text-slate-600">
-                    <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]">{selected.phone}</span>
+                    <span className="min-w-0 tabular-nums [overflow-wrap:anywhere]">{customerPhoneReadOnly ? MASKED_CUSTOMER_PHONE : selected.phone}</span>
                     <span className="min-w-0 [overflow-wrap:anywhere]">{selected.email ?? 'Chưa có email'}</span>
                   </p>
                 </div>
@@ -2478,7 +2485,9 @@ export function CustomerWorkspace({
                         <input name="fullName" defaultValue={selected.fullName} minLength={2} maxLength={160} required className={inputClass} />
                       </label>
                       <label className="grid gap-1 text-sm font-medium text-slate-800">Số điện thoại *
-                        <input name="phone" defaultValue={selected.phone} type="tel" minLength={8} maxLength={32} required className={inputClass} />
+                        {canEditCustomerPhone
+                          ? <input name="phone" defaultValue={selected.phone} type="tel" minLength={8} maxLength={32} required className={inputClass} />
+                          : <input value={MASKED_CUSTOMER_PHONE} type="text" disabled aria-label="Số điện thoại được ẩn và không thể chỉnh sửa" className={`${inputClass} cursor-not-allowed bg-slate-100 text-slate-500`} />}
                       </label>
                       <label className="grid gap-1 text-sm font-medium text-slate-800">Email
                         <input name="email" defaultValue={selected.email ?? ''} type="email" maxLength={254} className={inputClass} />
@@ -2858,7 +2867,7 @@ export function CustomerWorkspace({
                           <div className="flex flex-wrap items-start justify-between gap-2">
                             <div>
                               <p className="font-medium text-slate-900">{candidate.candidateCustomer.fullName}</p>
-                              <p className="mt-1 text-sm text-slate-600">{candidate.candidateCustomer.phone} · {candidate.candidateCustomer.email ?? 'Chưa có email'}</p>
+                              <p className="mt-1 text-sm text-slate-600">{customerPhoneReadOnly ? MASKED_CUSTOMER_PHONE : candidate.candidateCustomer.phone} · {candidate.candidateCustomer.email ?? 'Chưa có email'}</p>
                               <p className="mt-1 text-xs text-slate-500">{candidate.matchReasons.map((reason) => matchReasonLabels[reason] ?? reason).join(' · ')}</p>
                             </div>
                             <span className="rounded-full bg-amber-50 px-2 py-1 text-xs font-medium text-amber-900">{label(candidate.status)}</span>
@@ -3192,6 +3201,7 @@ export function CustomerWorkspace({
         request={request}
         canManageContracts={canManageContracts}
         canManageContractDocuments={canManageContractDocuments}
+        maskCustomerPhone={customerPhoneReadOnly}
         onContractUpdated={(updated) => {
           setContracts((current) => current.map((item) => item.id === updated.id ? updated : item));
           setViewingContract(updated);

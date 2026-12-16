@@ -125,8 +125,8 @@ export function AppShell({
     setMobileOpen(false);
   }
 
-  const allGroups: { label: string; icon?: LucideIcon; items: NavItem[] }[] = [
-    { label: 'Tổng quan', items: canAccessDashboard ? [{ key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard, section: 'dashboard' }] : [] },
+  const allGroups: { label: string; icon?: LucideIcon; items: NavItem[]; direct?: boolean }[] = [
+    { label: 'Tổng quan', icon: LayoutDashboard, direct: true, items: canAccessDashboard ? [{ key: 'dashboard', label: 'Tổng quan', icon: LayoutDashboard, section: 'dashboard' }] : [] },
     {
       label: 'Khách hàng & tư vấn',
       items: [
@@ -258,6 +258,20 @@ export function AppShell({
         <nav className="crm-nav">
           {groups.map((group) => group.items.length > 0 && (
             <div className="crm-nav-group" key={group.label}>
+              {group.direct ? (
+                <Button
+                  className={cn('crm-nav-item crm-nav-top-level', activeSection === group.items[0].section && 'is-active')}
+                  variant="ghost"
+                  type="button"
+                  title={group.label}
+                  aria-current={activeSection === group.items[0].section ? 'page' : undefined}
+                  onClick={() => navigate(group.items[0].section ?? null)}
+                >
+                  {(() => { const GroupIcon = group.icon ?? group.items[0].icon; return <GroupIcon aria-hidden="true" />; })()}
+                  <span className="crm-nav-label">{group.label}</span>
+                </Button>
+              ) : (
+              <>
               <Button className="crm-nav-heading" variant="ghost" type="button" aria-expanded={openGroups.includes(group.label)} onClick={() => setOpenGroups((current) => current.includes(group.label) ? current.filter((label) => label !== group.label) : [...current, group.label])}>
                 {(() => { const GroupIcon = group.icon ?? group.items[0].icon; return <GroupIcon className="crm-nav-group-icon" aria-hidden="true" />; })()}
                 <span>{group.label}</span><ChevronDown className="crm-nav-group-chevron" aria-hidden="true" />
@@ -298,6 +312,8 @@ export function AppShell({
                   </Button>
                 );
               })}
+              </>
+              )}
             </div>
           ))}
         </nav>

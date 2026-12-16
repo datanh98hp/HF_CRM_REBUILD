@@ -20,6 +20,7 @@ type Tab = 'audit' | 'care';
 
 const emptyFilters: Filters = { from: '', to: '', action: '', actorId: '', data: '', adviserId: '', result: '', search: '' };
 const resultOptions = ['NEW', 'CONTACTED', 'QUALIFIED', 'IN_PROGRESS', 'CONVERTED', 'CLOSED'];
+const MASKED_CUSTOMER_PHONE = '0xxxxxxxxx';
 
 function localDate(value: string) { return new Date(value).toLocaleString('vi-VN'); }
 function queryString(values: Record<string, string | number | undefined>) {
@@ -30,6 +31,7 @@ function queryString(values: Record<string, string | number | undefined>) {
 
 export function AuditPage() {
   const { session, staff, can } = useCrmSession();
+  const maskCustomerPhone = Boolean(staff?.roles.some(({ key }) => key === 'ADVISING' || key === 'MANAGE'));
   const [tab, setTab] = useState<Tab>('audit');
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [appliedFilters, setAppliedFilters] = useState<Filters>(emptyFilters);
@@ -212,7 +214,7 @@ export function AuditPage() {
     </> : <>
       <p className="text-sm text-slate-600">{care?.total ?? 0} bản ghi · trang {care?.page ?? 1} / {care?.totalPages ?? 1}</p>
       <div className="overflow-x-auto rounded-xl border bg-white"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-slate-50"><tr>{['Thời gian', 'Khách hàng', 'Điện thoại', 'Địa chỉ', 'Người chăm sóc', 'Kết quả', 'Ghi chú'].map((label) => <th className="px-4 py-3 font-medium" key={label}>{label}</th>)}</tr></thead><tbody>
-        {care?.items.map((item) => <tr className="border-t align-top" key={item.id}><td className="whitespace-nowrap px-4 py-3">{localDate(item.occurredAt)}</td><td className="px-4 py-3">{item.customer.fullName}</td><td className="px-4 py-3">{item.customer.phone}</td><td className="px-4 py-3"><div className="max-w-[30ch] break-words">{item.customer.address ?? '—'}</div></td><td className="px-4 py-3">{item.adviser ?? '—'}</td><td className="px-4 py-3">{item.result}</td><td className="max-w-sm whitespace-pre-wrap px-4 py-3">{item.notes}</td></tr>)}
+        {care?.items.map((item) => <tr className="border-t align-top" key={item.id}><td className="whitespace-nowrap px-4 py-3">{localDate(item.occurredAt)}</td><td className="px-4 py-3">{item.customer.fullName}</td><td className="px-4 py-3">{maskCustomerPhone ? MASKED_CUSTOMER_PHONE : item.customer.phone}</td><td className="px-4 py-3"><div className="max-w-[30ch] break-words">{item.customer.address ?? '—'}</div></td><td className="px-4 py-3">{item.adviser ?? '—'}</td><td className="px-4 py-3">{item.result}</td><td className="max-w-sm whitespace-pre-wrap px-4 py-3">{item.notes}</td></tr>)}
         {(!care || care.items.length === 0) && <tr><td colSpan={7} className="p-8 text-center text-slate-500">{busy ? 'Đang tải…' : 'Không có dữ liệu phù hợp.'}</td></tr>}
       </tbody></table></div>
       <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-200 px-1 py-3"><p className="text-xs tabular-nums text-slate-600">Hiển thị {care?.total ? (page - 1) * pageSize + 1 : 0}–{Math.min(page * pageSize, care?.total ?? 0)} lịch sử · Trang {care?.page ?? page}</p><div className="flex items-center gap-3"><label id="care-page-size-label" className="text-xs text-slate-600">Mỗi trang</label><Select value={String(pageSize)} onValueChange={changePageSize}><SelectTrigger aria-labelledby="care-page-size-label" className="w-[4.5rem] bg-white"><SelectValue /></SelectTrigger><SelectContent align="end">{[10, 20, 50, 100].map((size) => <SelectItem key={size} value={String(size)}>{size}</SelectItem>)}</SelectContent></Select><nav aria-label="Phân trang lịch sử chăm sóc" className="flex items-center gap-1"><button type="button" aria-label="Trang trước" disabled={page <= 1 || busy} onClick={() => changePage(page - 1)} className="inline-flex size-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-50">‹</button><span aria-current="page" className="min-w-12 text-center text-sm tabular-nums text-slate-700">Trang {care?.page ?? page} / {Math.max(1, care?.totalPages ?? 0)}</span><button type="button" aria-label="Trang sau" disabled={busy || page >= (care?.totalPages ?? 0)} onClick={() => changePage(page + 1)} className="inline-flex size-9 items-center justify-center rounded-lg text-slate-600 hover:bg-slate-100 disabled:opacity-50">›</button></nav></div></div>

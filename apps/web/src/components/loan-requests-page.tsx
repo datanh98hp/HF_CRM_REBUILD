@@ -42,6 +42,7 @@ type LoanRequestPage = {
 type ApiRequest = <T>(path: string, options?: RequestInit, accessToken?: string) => Promise<T>;
 
 const pageSizeOptions = [10, 20, 50, 100] as const;
+const MASKED_CUSTOMER_PHONE = '0xxxxxxxxx';
 const statusLabels: Record<LoanRequest['status'], string> = {
   OPEN: 'Đang mở',
   CLOSED: 'Đã đóng',
@@ -81,7 +82,8 @@ function visiblePages(page: number, pageCount: number) {
 }
 
 export function LoanRequestsPage() {
-  const { session, can } = useCrmSession();
+  const { session, can, staff } = useCrmSession();
+  const maskCustomerPhone = Boolean(staff?.roles.some(({ key }) => key === 'ADVISING' || key === 'MANAGE'));
   if (!session) {
     return <main className="loading-screen"><span className="spinner" aria-hidden="true" /><p>Đang tải yêu cầu vay…</p></main>;
   }
@@ -92,6 +94,7 @@ export function LoanRequestsPage() {
         accessToken={session.accessToken}
         apiRequest={request}
         canManage={can('loan-requests.manage')}
+        maskCustomerPhone={maskCustomerPhone}
       />
     </WorkspaceLayout>
   );
@@ -101,10 +104,12 @@ function LoanRequestsWorkspace({
   accessToken,
   apiRequest,
   canManage,
+  maskCustomerPhone,
 }: {
   accessToken: string;
   apiRequest: ApiRequest;
   canManage: boolean;
+  maskCustomerPhone: boolean;
 }) {
   const [items, setItems] = useState<LoanRequest[]>([]);
   const [searchText, setSearchText] = useState('');
@@ -349,7 +354,7 @@ function LoanRequestsWorkspace({
                       </div>
                       <div className="min-w-0">
                         <dt className="text-slate-500">Điện thoại</dt>
-                        <dd className="mt-0.5 truncate text-slate-800" title={item.customerPhone}>{item.customerPhone || '—'}</dd>
+                        <dd className="mt-0.5 truncate text-slate-800" title={maskCustomerPhone ? MASKED_CUSTOMER_PHONE : item.customerPhone}>{maskCustomerPhone ? MASKED_CUSTOMER_PHONE : item.customerPhone || '—'}</dd>
                       </div>
                     </dl>
                   </div>

@@ -421,6 +421,15 @@ export class CustomersService {
     const customer = await this.customerOrThrow(customerId);
     this.assertStaff(actor);
     await this.assertCustomerAccess(actor, 'customers.manage', customer);
+    if (dto.phone !== undefined) {
+      const user = await this.prisma.user.findUnique({
+        where: { id: actor.id },
+        select: { roleGrants: { select: { role: { select: { key: true } } } } },
+      });
+      if (user?.roleGrants.some(({ role }) => role.key === 'ADVISING' || role.key === 'MANAGE')) {
+        throw new ForbiddenException({ code: 'CUSTOMER_PHONE_READ_ONLY_FOR_ROLE' });
+      }
+    }
     const nextBranchId = dto.branchId ?? customer.branchId;
     if (nextBranchId !== customer.branchId) {
       if (!(await this.access.hasPermission(actor.id, 'customers.manage', AccessScope.ALL))) {

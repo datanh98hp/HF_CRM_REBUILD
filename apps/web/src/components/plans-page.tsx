@@ -242,6 +242,12 @@ export function PlansPage() {
     [catalogItems],
   );
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) ?? null;
+  const canEditSelectedPlan = Boolean(selectedPlan && (
+    canManagePlans ||
+    selectedPlan.createdById === staff?.id ||
+    staff?.roles.some((role) => ['ADMIN', 'OPERATOR'].includes(role.key) && role.scope.global)
+  ) && (selectedPlan.status !== 'PENDING_APPROVAL' || selectedPlan.createdById === staff?.id ||
+    staff?.roles.some((role) => ['ADMIN', 'OPERATOR'].includes(role.key) && role.scope.global)));
   const planBranches = useMemo(() => {
     const uniqueBranches = new Map<string, Pick<BranchOption, "id" | "code" | "name">>();
     for (const plan of plans) {
@@ -1226,7 +1232,7 @@ export function PlansPage() {
           )}
         </div>
 
-        {canManagePlans && selectedPlan && (
+        {canEditSelectedPlan && selectedPlan && (
           <Dialog
             open={editDialogOpen}
             disablePointerDismissal
@@ -1242,6 +1248,11 @@ export function PlansPage() {
                 <DialogTitle>Chỉnh sửa kế hoạch</DialogTitle>
                 <DialogDescription>{selectedPlan.name}</DialogDescription>
               </DialogHeader>
+              {selectedPlan.status === "PENDING_APPROVAL" && (
+                <p className="rounded-md border border-amber-500/30 bg-amber-500/5 p-3 text-sm text-amber-800 dark:text-amber-200" role="status">
+                  Lưu thay đổi sẽ rút kế hoạch khỏi hàng chờ duyệt và đưa về trạng thái nháp. Bạn cần gửi duyệt lại sau khi chỉnh sửa.
+                </p>
+              )}
               {editError && (
                 <p
                   className="rounded-md border border-destructive/30 bg-destructive/5 p-3 text-sm text-destructive"
@@ -1880,7 +1891,7 @@ export function PlansPage() {
                           {archiving ? "Đang lưu trữ…" : "Lưu trữ"}
                         </Button>
                       )}
-                      {canManagePlans && (
+                      {canEditSelectedPlan && (
                         <Button
                           type="button"
                           variant="outline"

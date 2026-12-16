@@ -13,6 +13,7 @@ import {
   Image as ImageIcon,
   ListFilter,
   Plus,
+  Pencil,
   RotateCw,
   Trash2,
   Upload,
@@ -21,6 +22,7 @@ import {
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
+import { Combobox } from '@/components/ui/combobox';
 import {
   Dialog,
   DialogContent,
@@ -125,6 +127,7 @@ type TaskView = 'OPEN' | 'ALL';
 type ReviewDecision = 'NEEDS_INFO' | 'REJECTED';
 
 const ALL_BRANCHES = '__all__';
+const ALL_ASSIGNEES = '';
 const TASK_EVIDENCE_MAX_FILES = 5;
 const TASK_EVIDENCE_MAX_FILE_SIZE = 10 * 1024 * 1024;
 const TASK_EVIDENCE_MAX_TOTAL_SIZE = 25 * 1024 * 1024;
@@ -198,6 +201,12 @@ function formatDate(value: string) {
   }).format(new Date(value));
 }
 
+function dateTimeLocalValue(value: string | null) {
+  if (!value) return '';
+  const date = new Date(value);
+  return new Date(date.getTime() - date.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+
 function dateKey(value: Date) {
   const parts = new Intl.DateTimeFormat('en-CA', {
     year: 'numeric',
@@ -214,11 +223,14 @@ function dateKey(value: Date) {
 function dueLabel(task: TaskRecord) {
   if (taskVerificationStatus(task) === 'VERIFIED') return 'Hoàn thành';
   if (!task.dueAt) return 'Chưa đặt hạn';
-  const dueDay = dateKey(new Date(task.dueAt));
-  const today = dateKey(new Date());
-  if (today > dueDay) return `Quá hạn ${Math.floor((today - dueDay) / 86_400_000)} ngày`;
-  if (today === dueDay) return 'Hôm nay';
-  return formatDate(task.dueAt);
+  return new Intl.DateTimeFormat('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    timeZone: 'Asia/Ho_Chi_Minh',
+  }).format(new Date(task.dueAt));
 }
 
 function dueTone(label: string) {
@@ -260,7 +272,7 @@ function errorMessage(cause: unknown, fallback: string) {
 }
 
 function withinPlanPeriod(date: string, plan: Plan) {
-  const instant = Date.parse(`${date}T00:00:00.000Z`);
+  const instant = Date.parse(date.length === 16 ? `${date}:00` : `${date}T23:59:59.999+07:00`);
   const periodEndExclusive = Date.parse(plan.periodEnd) + 86_400_000;
   return instant >= Date.parse(plan.periodStart) && instant < periodEndExclusive;
 }
@@ -508,6 +520,7 @@ export function TasksPage() {
   const [refreshVersion, setRefreshVersion] = useState(0);
   const [taskView, setTaskView] = useState<TaskView>('OPEN');
   const [branchFilter, setBranchFilter] = useState(ALL_BRANCHES);
+  const [assigneeFilter, setAssigneeFilter] = useState(ALL_ASSIGNEES);
   const [notice, setNotice] = useState('');
   const [assignableUsers, setAssignableUsers] = useState<ManagedUser[]>([]);
   const [loadingUsers, setLoadingUsers] = useState(false);
@@ -515,6 +528,9 @@ export function TasksPage() {
   const [usersRequestVersion, setUsersRequestVersion] = useState(0);
 
   const [taskDialogOpen, setTaskDialogOpen] = useState(false);
+  const [taskDialogMode, setTaskDialogMode] = useState<'CREATE' | 'EDIT'>('CREATE');
+  const [taskEditAssignees, setTaskEditAssignees] = useState<Person[]>([]);
+  const [loadingTaskEditContext, setLoadingTaskEditContext] = useState(false);
   const [taskCreating, setTaskCreating] = useState(false);
   const [taskFormError, setTaskFormError] = useState('');
   const [taskDraft, setTaskDraft] = useState({
@@ -527,10 +543,12 @@ export function TasksPage() {
     target: '',
   });
   const branchRecipients = useMemo(
-    () => assignableUsers.filter((user) => user.roleGrants.some(
-      ({ branch, role }) => branch?.id === taskDraft.branchId && role.key !== 'CUSTOMER',
-    )),
-    [assignableUsers, taskDraft.branchId],
+    () => taskDialogMode === 'EDIT'
+      ? taskEditAssignees
+      : assignableUsers.filter((user) => user.roleGrants.some(
+        ({ branch, role }) => branch?.id === taskDraft.branchId && role.key !== 'CUSTOMER',
+      )),
+    [assignableUsers, taskDialogMode, taskDraft.branchId, taskEditAssignees],
   );
 
   const [resultDialogOpen, setResultDialogOpen] = useState(false);
@@ -562,16 +580,35 @@ export function TasksPage() {
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) ?? null;
   const activePlans = plans.filter((plan) => plan.status === 'ACTIVE');
   const selectedMetric = selectedPlan?.metrics.find(({ id }) => id === taskDraft.metricId);
+  const hideBranchFilter = Boolean(staff?.roles.some(({ key }) => key === 'AVISING'));
   const branchFilteredTasks = useMemo(
-    () => tasks.filter((task) => branchFilter === ALL_BRANCHES || task.branchId === branchFilter),
-    [branchFilter, tasks],
+    () => tasks.filter((task) => hideBranchFilter || branchFilter === ALL_BRANCHES || task.branchId === branchFilter),
+    [branchFilter, hideBranchFilter, tasks],
   );
-  const openTaskCount = branchFilteredTasks.filter((task) => task.status !== 'COMPLETED').length;
+  const assigneeOptions = useMemo(() => {
+    const people = new Map<string, Person>();
+    for (const task of branchFilteredTasks) people.set(task.assignee.id, task.assignee);
+    return [...people.values()].sort((left, right) => left.displayName.localeCompare(right.displayName, 'vi'));
+  }, [branchFilteredTasks]);
+  const hideAssigneeFilter = Boolean(staff?.roles.some(({ key }) => key === 'AVISING'));
+  const assigneeFilteredTasks = useMemo(
+    () => branchFilteredTasks.filter((task) => hideAssigneeFilter || assigneeFilter === ALL_ASSIGNEES || task.assignee.id === assigneeFilter),
+    [assigneeFilter, branchFilteredTasks, hideAssigneeFilter],
+  );
+  const openTaskCount = assigneeFilteredTasks.filter((task) => task.status !== 'COMPLETED').length;
   const visibleTasks = useMemo(() => {
-    if (taskView === 'OPEN') return branchFilteredTasks.filter((task) => task.status !== 'COMPLETED');
-    return branchFilteredTasks;
-  }, [branchFilteredTasks, taskView]);
+    if (taskView === 'OPEN') return assigneeFilteredTasks.filter((task) => task.status !== 'COMPLETED');
+    return assigneeFilteredTasks;
+  }, [assigneeFilteredTasks, taskView]);
   const selectedTask = visibleTasks.find((task) => task.id === selectedTaskId) ?? null;
+  const canEditSelectedTask = Boolean(selectedTask && (
+    canManageTasks || selectedTask.createdBy.id === staff?.id ||
+    staff?.roles.some(({ key, scope }) => ['ADMIN', 'OPERATOR'].includes(key) && scope.global)
+  ));
+  const canEditTaskAssignments = Boolean(selectedTask && (
+    selectedTask.createdBy.id === staff?.id ||
+    staff?.roles.some(({ key, scope }) => ['ADMIN', 'OPERATOR'].includes(key) && scope.global)
+  ));
   const latestResult = selectedTask?.results[0] ?? null;
   const pendingVerification = Boolean(latestResult && !latestResult.verification);
   const canVerifySelected = Boolean(
@@ -688,6 +725,7 @@ export function TasksPage() {
   useEffect(() => {
     setTaskView(requestedTaskTarget ? 'ALL' : 'OPEN');
     setBranchFilter(ALL_BRANCHES);
+    setAssigneeFilter(ALL_ASSIGNEES);
     setNotice('');
   }, [requestedTaskTarget, selectedPlanId]);
 
@@ -733,7 +771,7 @@ export function TasksPage() {
     let active = true;
     setAssignableUsers([]);
     setUsersError('');
-    if (!accessToken || !canManageTasks || !canReadUsers) {
+    if (!accessToken || !(canManageTasks || canEditSelectedTask) || !canReadUsers) {
       setLoadingUsers(false);
       return () => { active = false; };
     }
@@ -756,7 +794,7 @@ export function TasksPage() {
       });
 
     return () => { active = false; };
-  }, [accessToken, canManageTasks, canReadUsers, usersRequestVersion]);
+  }, [accessToken, canManageTasks, canEditSelectedTask, canReadUsers, usersRequestVersion]);
 
   useEffect(() => {
     if (!visibleTasks.length) {
@@ -773,6 +811,7 @@ export function TasksPage() {
   }, [selectedTaskId]);
 
   function openTaskDialog() {
+    setTaskDialogMode('CREATE');
     setTaskDraft({
       metricId: '',
       branchId: '',
@@ -784,6 +823,97 @@ export function TasksPage() {
     });
     setTaskFormError('');
     setTaskDialogOpen(true);
+  }
+
+  function openEditTaskDialog(task: TaskRecord) {
+    setTaskDialogMode('EDIT');
+    setTaskEditAssignees(tasks.filter((item) => item.taskId === task.taskId).map((item) => item.assignee));
+    setTaskDraft({
+      metricId: task.metric.id,
+      branchId: task.branchId,
+      title: task.title,
+      description: task.description ?? '',
+      dueAt: dateTimeLocalValue(task.dueAt),
+      assigneeIds: tasks.filter((item) => item.taskId === task.taskId).map((item) => item.assignee.id),
+      target: task.target === null ? '' : String(task.target),
+    });
+    setTaskFormError('');
+    setTaskDialogOpen(true);
+    const isTaskCreator = task.createdBy.id === staff?.id;
+    const isAdmin = Boolean(staff?.roles.some(({ key, scope }) => ['ADMIN', 'OPERATOR'].includes(key) && scope.global));
+    if (isTaskCreator || isAdmin) {
+      setLoadingTaskEditContext(true);
+      void request<{ assigneeIds: string[]; target: number | null; assignees: Person[] }>(
+        `/tasks/${task.taskId}/edit-context`, {}, accessToken,
+      ).then((context) => {
+        setTaskEditAssignees(context.assignees);
+        setTaskDraft((current) => ({
+          ...current,
+          assigneeIds: context.assigneeIds,
+          target: context.target === null ? current.target : String(context.target),
+        }));
+      }).catch((cause) => {
+        setTaskFormError(errorMessage(cause, 'Không thể tải danh sách người nhận.'));
+      }).finally(() => setLoadingTaskEditContext(false));
+    }
+  }
+
+  async function updateTask(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!accessToken || !selectedTask || !canEditSelectedTask) {
+      setTaskFormError('Bạn không có quyền sửa công việc này.');
+      return;
+    }
+    const title = taskDraft.title.trim();
+    if (title.length < 2 || title.length > 160) {
+      setTaskFormError('Tên công việc cần có từ 2 đến 160 ký tự.');
+      return;
+    }
+    if (taskDraft.dueAt && selectedPlan && !withinPlanPeriod(taskDraft.dueAt, selectedPlan)) {
+      setTaskFormError('Hạn chót phải nằm trong kỳ của kế hoạch.');
+      return;
+    }
+    if (canEditTaskAssignments) {
+      const targetValue = Number(taskDraft.target);
+      if (!taskDraft.assigneeIds.length || taskDraft.assigneeIds.length > 100 ||
+        taskDraft.assigneeIds.some((id) => !branchRecipients.some((user) => user.id === id))) {
+        setTaskFormError('Hãy chọn ít nhất một người nhận hợp lệ trong danh sách.');
+        return;
+      }
+      if (!/^\d+(?:\.\d{1,3})?$/.test(taskDraft.target) || !Number.isFinite(targetValue) || targetValue < 0) {
+        setTaskFormError('Chỉ tiêu phải là số không âm, tối đa 3 chữ số thập phân.');
+        return;
+      }
+    }
+    setTaskCreating(true);
+    setTaskFormError('');
+    try {
+      const updated = await request<TaskRecord[]>(`/tasks/${selectedTask.taskId}`, {
+        method: 'PATCH',
+        body: JSON.stringify({
+          title,
+          description: taskDraft.description,
+          dueAt: taskDraft.dueAt ? new Date(taskDraft.dueAt).toISOString() : null,
+          ...(canEditTaskAssignments ? {
+            assigneeIds: taskDraft.assigneeIds,
+            target: Number(taskDraft.target),
+          } : {}),
+        }),
+      }, accessToken);
+      setTasks((current) => [
+        ...current.filter((item) => item.taskId !== selectedTask.taskId),
+        ...updated,
+      ]);
+      const selectedReplacement = updated.find((item) => item.assignee.id === selectedTask.assignee.id) ?? updated[0];
+      if (selectedReplacement) setSelectedTaskId(selectedReplacement.id);
+      setTaskDialogOpen(false);
+      setNotice('Đã cập nhật công việc.');
+      setRefreshVersion((current) => current + 1);
+    } catch (cause) {
+      setTaskFormError(errorMessage(cause, 'Không thể cập nhật công việc.'));
+    } finally {
+      setTaskCreating(false);
+    }
   }
 
   async function createTask(event: FormEvent<HTMLFormElement>) {
@@ -843,7 +973,7 @@ export function TasksPage() {
           assigneeIds: taskDraft.assigneeIds,
           target: targetValue,
           ...(taskDraft.description.trim() ? { description: taskDraft.description.trim() } : {}),
-          ...(taskDraft.dueAt ? { dueAt: new Date(`${taskDraft.dueAt}T00:00:00.000Z`).toISOString() } : {}),
+          ...(taskDraft.dueAt ? { dueAt: (taskDraft.dueAt.length === 16 ? new Date(taskDraft.dueAt) : new Date(`${taskDraft.dueAt}T23:59:59.999+07:00`)).toISOString() } : {}),
         }),
       }, accessToken);
       if (!created.length) throw new Error('Máy chủ không trả về danh sách công việc đã giao.');
@@ -1224,25 +1354,44 @@ export function TasksPage() {
                     aria-pressed={taskView === 'ALL'}
                     onClick={() => setTaskView('ALL')}
                   >
-                    Tất cả <span className="tabular-nums">{branchFilteredTasks.length}</span>
+                    Tất cả <span className="tabular-nums">{assigneeFilteredTasks.length}</span>
                   </Button>
                 </div>
-                <Select value={branchFilter} onValueChange={(value) => setBranchFilter(value ?? ALL_BRANCHES)}>
-                  <SelectTrigger className="h-10 w-full bg-card sm:w-[220px]" aria-label="Lọc theo chi nhánh">
-                    <ListFilter aria-hidden="true" className="text-muted-foreground" />
-                    <SelectValue>
-                      {branchFilter === ALL_BRANCHES
-                          ? 'Lọc'
-                          : selectedPlan.branches.find((branch) => branch.id === branchFilter)?.name ?? 'Lọc'}
-                    </SelectValue>
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value={ALL_BRANCHES}>Tất cả chi nhánh</SelectItem>
-                    {selectedPlan.branches.map((branch) => (
-                      <SelectItem key={branch.id} value={branch.id}>{branch.name}</SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <div className="flex min-w-0 flex-col gap-2 sm:flex-row">
+                  {!hideBranchFilter && (
+                    <Select value={branchFilter} onValueChange={(value) => {
+                      setBranchFilter(value ?? ALL_BRANCHES);
+                      setAssigneeFilter(ALL_ASSIGNEES);
+                    }}>
+                      <SelectTrigger className="h-10 w-full bg-card sm:w-[190px]" aria-label="Lọc theo chi nhánh">
+                        <ListFilter aria-hidden="true" className="text-muted-foreground" />
+                        <SelectValue>
+                          {branchFilter === ALL_BRANCHES
+                            ? 'Lọc chi nhánh'
+                            : selectedPlan.branches.find((branch) => branch.id === branchFilter)?.name ?? 'Lọc chi nhánh'}
+                        </SelectValue>
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={ALL_BRANCHES}>Tất cả chi nhánh</SelectItem>
+                        {selectedPlan.branches.map((branch) => (
+                          <SelectItem key={branch.id} value={branch.id}>{branch.name}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  )}
+                  {!hideAssigneeFilter && (
+                    <Combobox
+                      className="w-full sm:w-[190px]"
+                      value={assigneeFilter}
+                      onValueChange={setAssigneeFilter}
+                      ariaLabel="Người nhận"
+                      placeholder="Tất cả người nhận"
+                      searchPlaceholder="Tìm người nhận"
+                      emptyMessage="Không tìm thấy người nhận."
+                      options={assigneeOptions.map((person) => ({ value: person.id, label: person.displayName }))}
+                    />
+                  )}
+                </div>
               </div>
 
               <div className="grid min-h-[32rem] min-w-0 grid-cols-1 lg:grid-cols-[minmax(16rem,0.9fr)_minmax(0,1.6fr)]">
@@ -1295,7 +1444,15 @@ export function TasksPage() {
                             Cập nhật {formatDate(selectedTask.updatedAt)}
                           </p>
                         </div>
-                        <StatusBadge task={selectedTask} />
+                        <div className="flex shrink-0 items-center gap-2">
+                          {canEditSelectedTask && (
+                            <Button type="button" size="sm" variant="outline" onClick={() => openEditTaskDialog(selectedTask)}>
+                              <Pencil data-icon="inline-start" />
+                              Chỉnh sửa
+                            </Button>
+                          )}
+                          <StatusBadge task={selectedTask} />
+                        </div>
                       </div>
 
                       {selectedTask.description && (
@@ -1547,11 +1704,70 @@ export function TasksPage() {
       <Dialog open={taskDialogOpen} onOpenChange={setTaskDialogOpen}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
-            <DialogTitle>Tạo task</DialogTitle>
+            <DialogTitle>{taskDialogMode === 'EDIT' ? 'Chỉnh sửa công việc' : 'Tạo task'}</DialogTitle>
             <DialogDescription>
-              Một nội dung công việc sẽ được tạo thành nhiệm vụ riêng cho từng nhân viên được chọn.
+              {taskDialogMode === 'EDIT'
+                ? 'Cập nhật tên công việc, hạn chót và mô tả.'
+                : 'Một nội dung công việc sẽ được tạo thành nhiệm vụ riêng cho từng nhân viên được chọn.'}
             </DialogDescription>
           </DialogHeader>
+          {taskDialogMode === 'EDIT' ? (
+            <form className="flex flex-col gap-4" onSubmit={(event) => { void updateTask(event); }}>
+              <div className="space-y-1.5">
+                <Label htmlFor="task-title">Tên công việc <span className="text-red-600">*</span></Label>
+                <Input id="task-title" className="h-11 bg-card text-base md:h-10 md:text-sm" value={taskDraft.title} maxLength={160} onChange={(event) => setTaskDraft((current) => ({ ...current, title: event.target.value }))} required />
+              </div>
+              {canEditTaskAssignments && (
+                <>
+                  <fieldset className="min-w-0 space-y-2" disabled={loadingTaskEditContext || taskCreating}>
+                    <legend className="text-sm font-medium">Người nhận việc <span className="text-red-600">*</span></legend>
+                    {loadingTaskEditContext ? (
+                      <p className="rounded-lg border border-border p-3 text-sm text-muted-foreground" role="status">Đang tải danh sách nhân viên…</p>
+                    ) : taskEditAssignees.length === 0 ? (
+                      <p className="rounded-lg border border-border p-3 text-sm text-muted-foreground">Không có nhân viên trong chi nhánh của công việc.</p>
+                    ) : (
+                      <div className="max-h-44 overflow-y-auto rounded-xl border border-border p-1 scrollbar-clean">
+                        {taskEditAssignees.map((user) => (
+                          <label key={user.id} className="flex min-h-10 cursor-pointer items-center gap-3 rounded-lg px-3 text-sm hover:bg-muted">
+                            <input
+                              type="checkbox"
+                              className="size-4 accent-primary"
+                              checked={taskDraft.assigneeIds.includes(user.id)}
+                              onChange={(event) => setTaskDraft((current) => ({
+                                ...current,
+                                assigneeIds: event.target.checked
+                                  ? [...current.assigneeIds, user.id]
+                                  : current.assigneeIds.filter((id) => id !== user.id),
+                              }))}
+                            />
+                            <span className="min-w-0 truncate">{user.displayName} <span className="text-muted-foreground">@{user.username}</span></span>
+                          </label>
+                        ))}
+                      </div>
+                    )}
+                  </fieldset>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="task-edit-target">Chỉ tiêu cho mỗi người nhận <span className="text-red-600">*</span></Label>
+                    <Input id="task-edit-target" type="number" min="0" max="9999999999999" step="0.001" className="h-11 bg-card text-base md:h-10 md:text-sm" value={taskDraft.target} onChange={(event) => setTaskDraft((current) => ({ ...current, target: event.target.value }))} required />
+                    <p className="text-xs text-muted-foreground">Chỉ tiêu này được áp dụng riêng cho từng người nhận đã chọn.</p>
+                  </div>
+                </>
+              )}
+              <div className="space-y-1.5">
+                <Label htmlFor="task-due">Hạn chót (ngày, giờ, phút)</Label>
+                <Input id="task-due" type="datetime-local" className="h-11 bg-card text-base md:h-10 md:text-sm" value={taskDraft.dueAt} onChange={(event) => setTaskDraft((current) => ({ ...current, dueAt: event.target.value }))} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="task-description">Mô tả</Label>
+                <Textarea id="task-description" className="min-h-24 bg-card md:text-sm" value={taskDraft.description} maxLength={2000} onChange={(event) => setTaskDraft((current) => ({ ...current, description: event.target.value }))} />
+              </div>
+              {taskFormError && <p className="text-sm text-red-700 dark:text-red-300" role="alert">{taskFormError}</p>}
+              <DialogFooter>
+                <Button className="min-h-11 md:min-h-10" variant="outline" type="button" onClick={() => setTaskDialogOpen(false)}>Hủy</Button>
+                <Button className="min-h-11 md:min-h-10" type="submit" disabled={taskCreating}>{taskCreating ? 'Đang lưu…' : 'Lưu thay đổi'}</Button>
+              </DialogFooter>
+            </form>
+          ) : (
           <form className="flex flex-col gap-4" onSubmit={(event) => { void createTask(event); }}>
             <div className="space-y-1.5">
               <Label htmlFor="task-title">Tên công việc <span className="text-red-600">*</span></Label>
@@ -1725,10 +1941,10 @@ export function TasksPage() {
               </p>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="task-due">Hạn chót</Label>
+              <Label htmlFor="task-due">Hạn chót (ngày, giờ, phút)</Label>
               <Input
                 id="task-due"
-                type="date"
+                type="datetime-local"
                 className="h-11 bg-card text-base md:h-10 md:text-sm"
                 value={taskDraft.dueAt}
                 onChange={(event) => setTaskDraft((current) => ({ ...current, dueAt: event.target.value }))}
@@ -1757,6 +1973,7 @@ export function TasksPage() {
               </Button>
             </DialogFooter>
           </form>
+          )}
         </DialogContent>
       </Dialog>
 

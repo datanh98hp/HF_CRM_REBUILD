@@ -116,7 +116,7 @@ export class DashboardService {
       contractsToday,
       loanRequestsToday,
       customerStatuses: definitions.map((item) => ({ ...item, count: counts.get(item.code) ?? 0 })),
-      tasksToday: (taskScopes.length ? tasks : []).filter((task) => task.dueAt !== null && task.dueAt < end).flatMap((task) => task.assignments.map((assignment) => ({
+      tasksToday: (taskScopes.length ? tasks : []).filter((task) => task.dueAt !== null && task.dueAt >= start && task.dueAt < end).flatMap((task) => task.assignments.map((assignment) => ({
         id: assignment.id, title: task.title, dueAt: task.dueAt?.toISOString() ?? null,
         planName: task.plan.name, status: assignment.status, assignee: assignment.assignee.displayName,
       }))),

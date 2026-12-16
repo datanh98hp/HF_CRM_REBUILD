@@ -386,9 +386,6 @@ export class PlansService {
       include: planInclude,
     });
     if (!current) throw new NotFoundException({ code: 'PLAN_NOT_FOUND' });
-    if (current.status === PlanStatus.PENDING_APPROVAL) {
-      throw new ConflictException({ code: 'PLAN_PENDING_APPROVAL_CANNOT_BE_EDITED' });
-    }
     if (dto.status && dto.status !== PlanStatus.ARCHIVED) {
       throw new BadRequestException({ code: 'PLAN_STATUS_REQUIRES_APPROVAL_FLOW' });
     }
@@ -410,16 +407,26 @@ export class PlansService {
       ...addBranchIds.filter((branchId) => !currentBranchIds.includes(branchId)),
     ];
     const accessBranchIds = [...new Set([...currentBranchIds, ...nextBranchIds])];
-    if (accessBranchIds.length === 0) {
-      await this.access.assertPermission(actor.id, 'plans.manage', AccessScope.ALL);
-    } else {
-      for (const branchId of accessBranchIds) {
+    const isCreator = current.createdById === actor.id;
+    const isAdmin = Boolean(await this.prisma.userRoleGrant.findFirst({
+      where: { userId: actor.id, branchId: null, role: { key: { in: ['ADMIN', 'OPERATOR'] } } },
+      select: { id: true },
+    }));
+    if (current.status === PlanStatus.PENDING_APPROVAL && !isCreator && !isAdmin) {
+      throw new ConflictException({ code: 'PLAN_PENDING_APPROVAL_CANNOT_BE_EDITED' });
+    }
+    if (!isCreator && !isAdmin) {
+      if (accessBranchIds.length === 0) {
+        await this.access.assertPermission(actor.id, 'plans.manage', AccessScope.ALL);
+      } else {
+        for (const branchId of accessBranchIds) {
           await this.access.assertResourceAccess(
             actor.id,
             'plans.manage',
             undefined,
             { ownerId: current.createdById, assigneeId: current.createdById, branchId },
           );
+        }
       }
     }
 
@@ -443,7 +450,9 @@ export class PlansService {
       }
     }
 
-    const nextStatus = dto.status ?? current.status;
+    const nextStatus = current.status === PlanStatus.PENDING_APPROVAL
+      ? PlanStatus.DRAFT
+      : dto.status ?? current.status;
     const removedBranchIds = removeBranchIds;
     const plan = await this.prisma.$transaction(async (tx) => {
       if (removedBranchIds.length) {
@@ -462,7 +471,7 @@ export class PlansService {
         data: {
           ...(dto.periodStart ? { periodStart } : {}),
           ...(dto.periodEnd ? { periodEnd } : {}),
-          ...(dto.status ? { status: dto.status } : {}),
+          ...(nextStatus !== current.status ? { status: nextStatus } : dto.status ? { status: dto.status } : {}),
         },
         include: planInclude,
       });

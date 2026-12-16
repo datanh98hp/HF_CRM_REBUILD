@@ -63,8 +63,15 @@ export function DashboardPage() {
   const dateLabel = useMemo(() => data ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(`${data.date}T12:00:00+07:00`)) : '', [data]);
   const upcomingTaskGroups = useMemo(() => {
     const groups = new Map<string, { title: string; entries: DashboardData['tasksNext7Days'] }>();
-    for (const task of data?.tasksNext7Days ?? []) {
-      if (task.status === 'COMPLETED') continue;
+    const nearestTasks = (data?.tasksNext7Days ?? [])
+      .filter((task) => task.status !== 'COMPLETED')
+      .sort((left, right) => {
+        if (!left.dueAt) return right.dueAt ? 1 : 0;
+        if (!right.dueAt) return -1;
+        return left.dueAt.localeCompare(right.dueAt);
+      })
+      .slice(0, 5);
+    for (const task of nearestTasks) {
       const key = task.title.trim().toLocaleLowerCase('vi-VN');
       const group = groups.get(key) ?? { title: task.title, entries: [] };
       group.entries.push(task);
@@ -108,7 +115,7 @@ export function DashboardPage() {
           {loading ? <div className="dashboard-task-skeleton" /> : data?.tasksToday.length ? <div className="dashboard-task-list">{data.tasksToday.map((task) => <div className="dashboard-task-row" key={task.id}><span className="dashboard-task-time">{task.dueAt ? new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(task.dueAt)) : 'Cả ngày'}</span><div className="dashboard-task-info"><strong>{task.title}</strong><span>{task.planName} · {task.assignee}</span></div><span className={`dashboard-task-status status-${task.status.toLowerCase()}`}>{taskStatus[task.status] ?? task.status}</span></div>)}</div> : <div className="dashboard-empty"><CalendarCheck2 size={28} /><p>Hôm nay chưa có công việc được giao.</p></div>}
           <button className="dashboard-link" onClick={() => router.push('/tasks/calendar')}>Mở lịch công việc <ArrowRight size={15} /></button>
         </CardContent></Card>}
-      {canReadTasks && <Card className="dashboard-panel dashboard-upcoming-panel"><CardHeader><div className="dashboard-panel-title"><span><CalendarDays size={19} /></span><div><CardTitle>Công việc cần làm trong 7 ngày tới</CardTitle><p>{data?.tasksNext7Days.filter((task) => task.status !== 'COMPLETED').length ?? 0} công việc chưa hoàn thành, theo phạm vi được giao</p></div></div></CardHeader><CardContent>
+      {canReadTasks && <Card className="dashboard-panel dashboard-upcoming-panel"><CardHeader><div className="dashboard-panel-title"><span><CalendarDays size={19} /></span><div><CardTitle>Công việc cần làm trong 7 ngày tới</CardTitle><p>Hiển thị tối đa 5 công việc gần đến hạn nhất, theo phạm vi được giao</p></div></div></CardHeader><CardContent>
         {loading ? <div className="dashboard-task-skeleton" /> : upcomingTaskGroups.length ? <div className="dashboard-task-list">{upcomingTaskGroups.map((group) => {
           const dueTimes = group.entries.map((task) => task.dueAt).filter((value): value is string => Boolean(value));
           const earliestDue = dueTimes.sort((left, right) => left.localeCompare(right))[0];

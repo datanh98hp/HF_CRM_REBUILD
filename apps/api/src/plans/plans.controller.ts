@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Param, ParseUUIDPipe, Patch, Post, Query
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentActor } from '../common/actor-context.js';
 import type { ActorContext, ActorRequest } from '../common/actor-context.js';
-import { RequirePermission } from '../common/auth-metadata.js';
+import { Authenticated, RequirePermission } from '../common/auth-metadata.js';
 import {
   CreatePlanDto,
   CreatePlanMetricCatalogDto,
@@ -68,7 +68,7 @@ export class PlansController {
     return this.plans.create(actor, dto, request);
   }
 
-  @RequirePermission('plans.manage')
+  @Authenticated()
   @Patch(':planId')
   update(
     @CurrentActor() actor: ActorContext,

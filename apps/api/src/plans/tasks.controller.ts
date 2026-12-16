@@ -4,6 +4,7 @@ import {
   Delete,
   Get,
   Param,
+  Patch,
   ParseUUIDPipe,
   Post,
   Query,
@@ -17,7 +18,7 @@ import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiBearerAuth, ApiConsumes, ApiTags } from '@nestjs/swagger';
 import { CurrentActor } from '../common/actor-context.js';
 import type { ActorContext, ActorRequest } from '../common/actor-context.js';
-import { RequirePermission } from '../common/auth-metadata.js';
+import { Authenticated, RequirePermission } from '../common/auth-metadata.js';
 import {
   TASK_EVIDENCE_MAX_FILE_BYTES,
   TASK_EVIDENCE_MAX_FILE_COUNT,
@@ -26,6 +27,7 @@ import {
   CreateTaskDto,
   KpiQueryDto,
   SubmitTaskResultDto,
+  UpdateTaskDto,
   VerifyTaskResultDto,
 } from './tasks.dto.js';
 import { TasksService } from './tasks.service.js';
@@ -65,6 +67,15 @@ export class TasksController {
     return this.tasks.context(actor, taskId);
   }
 
+  @Authenticated()
+  @Get('tasks/:taskId/edit-context')
+  editContext(
+    @CurrentActor() actor: ActorContext,
+    @Param('taskId', new ParseUUIDPipe()) taskId: string,
+  ) {
+    return this.tasks.editContext(actor, taskId);
+  }
+
   @RequirePermission('tasks.manage')
   @Post('plans/:planId/tasks')
   create(
@@ -74,6 +85,17 @@ export class TasksController {
     @Req() request: ActorRequest,
   ) {
     return this.tasks.create(actor, planId, dto, request);
+  }
+
+  @Authenticated()
+  @Patch('tasks/:taskId')
+  update(
+    @CurrentActor() actor: ActorContext,
+    @Param('taskId', new ParseUUIDPipe()) taskId: string,
+    @Body() dto: UpdateTaskDto,
+    @Req() request: ActorRequest,
+  ) {
+    return this.tasks.update(actor, taskId, dto, request);
   }
 
   @RequirePermission('tasks.submit')

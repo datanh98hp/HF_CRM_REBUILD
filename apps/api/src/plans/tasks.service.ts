@@ -29,7 +29,7 @@ import {
   TASK_EVIDENCE_RETENTION_DAYS,
 } from './task-evidence.constants.js';
 import { TaskEvidenceStorageService } from './task-evidence-storage.service.js';
-import { CreateTaskDto, KpiQueryDto, SubmitTaskResultDto, VerifyTaskResultDto } from './tasks.dto.js';
+import { CreateTaskDto, KpiQueryDto, SubmitTaskResultDto, UpdateTaskDto, VerifyTaskResultDto } from './tasks.dto.js';
 import { KpiPeriodType } from './plans.dto.js';
 
 export type TaskEvidenceUploadFile = {
@@ -508,6 +508,146 @@ export class TasksService {
       });
     });
     return task.assignments.map((assignment) => serializeAssignment(task, assignment));
+  }
+
+  async update(actor: ActorContext, taskId: string, dto: UpdateTaskDto, request?: ActorRequest) {
+    this.assertStaff(actor);
+    if (!Object.keys(dto).length) throw new BadRequestException({ code: 'TASK_UPDATE_EMPTY' });
+    const current = await this.prisma.task.findFirst({
+      where: { id: taskId, plan: { is: { deletedAt: null } } },
+      include: {
+        plan: { select: { periodStart: true, periodEnd: true, status: true } },
+        assignments: { include: { results: { select: { id: true }, take: 1 } } },
+      },
+    });
+    if (!current) throw new NotFoundException({ code: 'TASK_NOT_FOUND' });
+
+    const isCreator = current.createdById === actor.id;
+    const isAdmin = await this.isGlobalAdmin(actor.id);
+    if (!isCreator && !isAdmin) {
+      await this.access.assertResourceAccess(actor.id, 'tasks.manage', undefined, {
+        ownerId: current.createdById,
+        assigneeId: actor.id,
+        branchId: current.branchId,
+      });
+    }
+    const isChangingAssignments = dto.assigneeIds !== undefined || dto.target !== undefined;
+    if (isChangingAssignments && !isCreator && !isAdmin) {
+      throw new ForbiddenException({ code: 'TASK_ASSIGNMENT_EDIT_REQUIRES_CREATOR_OR_ADMIN' });
+    }
+    let addedAssigneeIds: string[] = [];
+    let removedAssignmentIds: string[] = [];
+    let finalAssigneeIds = current.assignments.map(({ assigneeId }) => assigneeId);
+    if (dto.assigneeIds !== undefined) {
+      const activeEligible = await this.prisma.user.findMany({
+        where: {
+          status: 'ACTIVE',
+          roleGrants: { some: { branchId: current.branchId, role: { key: { not: 'CUSTOMER' } } } },
+        },
+        select: { id: true },
+      });
+      const allowedIds = new Set([
+        ...current.assignments.map(({ assigneeId }) => assigneeId),
+        ...activeEligible.map(({ id }) => id),
+      ]);
+      if (dto.assigneeIds.some((id) => !allowedIds.has(id))) {
+        throw new BadRequestException({ code: 'TASK_ASSIGNEES_OUTSIDE_BRANCH' });
+      }
+      const requestedIds = new Set(dto.assigneeIds);
+      const removed = current.assignments.filter(({ assigneeId }) => !requestedIds.has(assigneeId));
+      if (removed.some((assignment) => assignment.results.length > 0)) {
+        throw new ConflictException({ code: 'TASK_ASSIGNEE_HAS_RESULTS' });
+      }
+      finalAssigneeIds = dto.assigneeIds;
+      addedAssigneeIds = dto.assigneeIds.filter((id) => !current.assignments.some((item) => item.assigneeId === id));
+      removedAssignmentIds = removed.map(({ id }) => id);
+    }
+    if (addedAssigneeIds.length && dto.target === undefined && !current.assignments[0]?.target) {
+      throw new BadRequestException({ code: 'TASK_TARGET_REQUIRED_FOR_NEW_ASSIGNEE' });
+    }
+    const dueAt = dto.dueAt === undefined
+      ? current.dueAt
+      : dto.dueAt === null || dto.dueAt === '' ? null : new Date(dto.dueAt);
+    if (dueAt && (dueAt < current.plan.periodStart || dueAt >= planPeriodEndExclusive(current.plan.periodEnd))) {
+      throw new BadRequestException({ code: 'TASK_DUE_DATE_OUTSIDE_PLAN_PERIOD' });
+    }
+    const updated = await this.prisma.$transaction(async (tx) => {
+      if (removedAssignmentIds.length) {
+        await tx.taskAssignment.deleteMany({ where: { id: { in: removedAssignmentIds } } });
+      }
+      if (addedAssigneeIds.length) {
+        const target = new Prisma.Decimal(dto.target ?? current.assignments[0].target!.toNumber());
+        await tx.taskAssignment.createMany({
+          data: addedAssigneeIds.map((assigneeId) => ({ taskId, assigneeId, target })),
+        });
+      }
+      if (dto.target !== undefined) {
+        await tx.taskAssignment.updateMany({ where: { taskId, assigneeId: { in: finalAssigneeIds } }, data: { target: new Prisma.Decimal(dto.target) } });
+      }
+      const task = await tx.task.update({
+        where: { id: taskId },
+        data: {
+          ...(dto.title !== undefined ? { title: dto.title.trim() } : {}),
+          ...(dto.description !== undefined ? { description: dto.description?.trim() || null } : {}),
+          dueAt,
+        },
+        include: taskInclude,
+      });
+      await this.audit.write(tx, {
+        actor,
+        action: 'task.updated',
+        targetType: 'task',
+        targetId: taskId,
+        branchId: task.branchId,
+        beforeState: {
+          title: current.title,
+          description: current.description, dueAt: current.dueAt?.toISOString() ?? null,
+          assignees: current.assignments.map(({ assigneeId, target }) => ({ assigneeId, target: target?.toNumber() ?? null })),
+        },
+        afterState: {
+          title: task.title,
+          description: task.description, dueAt: dueAt?.toISOString() ?? null,
+          assignees: task.assignments.map(({ assigneeId, target }) => ({ assigneeId, target: target?.toNumber() ?? null })),
+        },
+        requestId: requestId(request),
+      });
+      return task;
+    });
+    const visible = [];
+    for (const assignment of updated.assignments) {
+      if (await this.access.hasResourceAccess(actor.id, 'tasks.read', undefined, {
+        assigneeId: assignment.assigneeId,
+        branchId: updated.branchId,
+      })) visible.push(serializeAssignment(updated, assignment));
+    }
+    return visible;
+  }
+
+  async editContext(actor: ActorContext, taskId: string) {
+    this.assertStaff(actor);
+    const task = await this.prisma.task.findFirst({
+      where: { id: taskId, plan: { is: { deletedAt: null } } },
+      include: { assignments: { include: { assignee: { select: { id: true, username: true, displayName: true } } } } },
+    });
+    if (!task) throw new NotFoundException({ code: 'TASK_NOT_FOUND' });
+    if (task.createdById !== actor.id && !(await this.isGlobalAdmin(actor.id))) {
+      throw new ForbiddenException({ code: 'TASK_ASSIGNMENT_EDIT_REQUIRES_CREATOR_OR_ADMIN' });
+    }
+    const eligibleUsers = await this.prisma.user.findMany({
+      where: {
+        status: 'ACTIVE',
+        roleGrants: { some: { branchId: task.branchId, role: { key: { not: 'CUSTOMER' } } } },
+      },
+      select: { id: true, username: true, displayName: true },
+      orderBy: [{ displayName: 'asc' }, { id: 'asc' }],
+    });
+    const users = new Map(eligibleUsers.map((user) => [user.id, user]));
+    for (const assignment of task.assignments) users.set(assignment.assignee.id, assignment.assignee);
+    return {
+      assigneeIds: task.assignments.map(({ assigneeId }) => assigneeId),
+      target: task.assignments[0]?.target?.toNumber() ?? null,
+      assignees: [...users.values()],
+    };
   }
 
   async submitResult(
@@ -1070,5 +1210,12 @@ export class TasksService {
     if (actor.type !== 'STAFF') {
       throw new ForbiddenException({ code: 'STAFF_ACCESS_REQUIRED' });
     }
+  }
+
+  private async isGlobalAdmin(userId: string) {
+    return Boolean(await this.prisma.userRoleGrant.findFirst({
+      where: { userId, branchId: null, role: { key: { in: ['ADMIN', 'OPERATOR'] } } },
+      select: { id: true },
+    }));
   }
 }

@@ -31,6 +31,13 @@ function composeArgs(env, project, envFile) {
     ...filesFor(env).flatMap((file) => ['-f', resolve(root, file)])];
 }
 function compose(base, ...args) { return run('docker', [...base, ...args]); }
+function tarPath(path) {
+  if (process.platform !== 'win32') return path;
+  const normalized = path.replace(/\\/g, '/');
+  const drivePath = /^([a-z]):\/(.*)$/i.exec(normalized);
+  return drivePath ? `/${drivePath[1].toLowerCase()}/${drivePath[2]}` : normalized;
+}
+function runTar(args) { return run('tar', args, { cwd: root }); }
 function storagePaths(env, values) {
   const configured = [values.MINIO_ENDPOINT, values.MINIO_ACCESS_KEY, values.MINIO_SECRET_KEY, values.MINIO_BUCKET].some(Boolean);
   if (configured) throw new Error('MinIO/S3 is configured. Back up the object bucket separately; local bundle mode is unavailable.');
@@ -64,10 +71,11 @@ async function encryptToFile(sourcePath, outputPath, key) {
   await encryptBackupStream(createReadStream(sourcePath), createWriteStream(outputPath, { flags: 'wx', mode: 0o600 }), key);
 }
 function validateTarMembers(archivePath, allowed) {
-  const entries = run('tar', ['-tzf', archivePath]).split(/\r?\n/).filter(Boolean);
+  const entries = runTar(['-tzf', tarPath(archivePath)]).split(/\r?\n/).filter(Boolean);
   for (const entry of entries) {
-    const normalized = entry.replace(/\\/g, '/').replace(/^\.\//, '');
-    if (normalized.startsWith('/') || normalized.split('/').some((part) => part === '..') || !allowed(normalized)) {
+    const normalized = entry.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+    const parts = normalized.split('/');
+    if (!normalized || normalized.startsWith('/') || parts.some((part) => !part || part === '..') || !allowed(normalized)) {
       throw new Error('Backup archive contains an unsafe or unexpected path');
     }
   }
@@ -133,17 +141,17 @@ async function main() {
       const dumpExit = new Promise((resolveExit, reject) => { pgDump.once('error', reject); pgDump.once('close', (code) => resolveExit(code)); });
       await pipeline(pgDump.stdout, createWriteStream(dumpPath, { flags: 'wx', mode: 0o600 }));
       if (await dumpExit !== 0) throw new Error('pg_dump failed');
-      const tarArgs = ['-czf', join(stage, 'files.tar.gz')];
-      for (const store of stores) tarArgs.push('-C', dirname(store.path), store.path.split(/[\\/]/).at(-1));
-      run('tar', tarArgs, { cwd: root });
+      const tarArgs = ['-czf', tarPath(join(stage, 'files.tar.gz'))];
+      for (const store of stores) tarArgs.push('-C', tarPath(dirname(store.path)), store.path.split(/[\\/]/).at(-1));
+      runTar(tarArgs);
       const manifest = {
         format: 'hf-crm-backup-bundle-v1', environment: env, database,
         createdAt: new Date().toISOString(), files: stores.map((store) => ({ name: store.archive, path: relative(root, store.path).split(sep).join('/') })),
       };
       await writeFile(join(stage, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
       const archivePath = join(stage, 'bundle.tar.gz');
-      const packArgs = ['-czf', archivePath, '-C', stage, 'database.dump', 'files.tar.gz', 'manifest.json'];
-      run('tar', packArgs, { cwd: root });
+      const packArgs = ['-czf', tarPath(archivePath), '-C', tarPath(stage), 'database.dump', 'files.tar.gz', 'manifest.json'];
+      runTar(packArgs);
       await compose(cargs, 'start', 'api', 'worker');
       servicesStopped = false;
       await encryptToFile(archivePath, partial, key);
@@ -180,7 +188,7 @@ async function main() {
     const decryptOutput = createWriteStream(decrypted, { flags: 'wx', mode: 0o600 });
     await pipeline(decryptBackupStream(createReadStream(archiveReal), key), decryptOutput);
     validateTarMembers(decrypted, (entry) => ['database.dump', 'files.tar.gz', 'manifest.json'].includes(entry));
-    run('tar', ['-xzf', decrypted, '-C', stage]);
+    runTar(['-xzf', tarPath(decrypted), '-C', tarPath(stage)]);
     const manifest = JSON.parse(await readFile(join(stage, 'manifest.json'), 'utf8'));
     if (manifest.format !== 'hf-crm-backup-bundle-v1' || manifest.environment !== env || manifest.database !== database) throw new Error('Backup environment/database does not match restore target');
     const dbDump = join(stage, 'database.dump');
@@ -193,8 +201,12 @@ async function main() {
     }
     const extractedFiles = join(stage, 'files');
     await mkdir(extractedFiles);
-    validateTarMembers(filesTar, (entry) => !entry.startsWith('/') && entry.split('/').length === 1);
-    run('tar', ['-xzf', filesTar, '-C', extractedFiles]);
+    const storageRoots = new Set(stores.map((store) => store.path.split(/[\\/]/).at(-1)));
+    validateTarMembers(filesTar, (entry) => {
+      const [storageRoot] = entry.split('/');
+      return storageRoots.has(storageRoot);
+    });
+    runTar(['-xzf', tarPath(filesTar), '-C', tarPath(extractedFiles)]);
     for (const store of stores) {
       const source = join(extractedFiles, store.path.split(/[\\/]/).at(-1));
       if (!(await stat(source)).isDirectory()) throw new Error(`Backup is missing storage: ${store.archive}`);
@@ -212,9 +224,9 @@ async function main() {
     const restoreCode = await new Promise((resolveExit, reject) => { pgRestore.once('error', reject); pgRestore.once('close', resolveExit); });
     if (restoreCode !== 0) throw new Error(`pg_restore failed (${restoreCode})`);
 
-    const fileTarArgs = ['-czf', join(stage, 'pre-restore.tar.gz')];
-    for (const store of stores) fileTarArgs.push('-C', dirname(store.path), store.path.split(/[\\/]/).at(-1));
-    run('tar', fileTarArgs, { cwd: root });
+    const fileTarArgs = ['-czf', tarPath(join(stage, 'pre-restore.tar.gz'))];
+    for (const store of stores) fileTarArgs.push('-C', tarPath(dirname(store.path)), store.path.split(/[\\/]/).at(-1));
+    runTar(fileTarArgs);
     let filesApplied = false;
     let swapped = false;
     try {
@@ -236,7 +248,7 @@ async function main() {
         try {
           const oldFiles = join(stage, 'old-files');
           await mkdir(oldFiles);
-          run('tar', ['-xzf', join(stage, 'pre-restore.tar.gz'), '-C', oldFiles]);
+          runTar(['-xzf', tarPath(join(stage, 'pre-restore.tar.gz')), '-C', tarPath(oldFiles)]);
           for (const store of stores) {
             const restored = join(oldFiles, store.path.split(/[\\/]/).at(-1));
             await replaceDirectory(restored, store.path);

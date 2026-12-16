@@ -137,18 +137,18 @@ This imports the local Caddy root certificate into the machine-wide Windows Trus
 
 ### PostgreSQL backup and restore
 
-Run `bash scripts/backup-restore.sh backup dev` (replace `dev` with `test`, `prod`, or `prod-local` as needed) to create one AES-256-GCM encrypted bundle under the ignored repository `backup/` directory. It contains a PostgreSQL custom dump plus all local backend storage under `./data/<environment>/storage/` (contract documents, task evidence and import staging). The script requires the matching Compose stack to be running and briefly stops API/worker while it captures the database and files, then restarts them. PostgreSQL itself remains online for `pg_dump`. If MinIO/S3 is configured, the command refuses to produce a potentially incomplete local bundle; back up the matching object bucket separately first. Add `--db-only` to use the previous PostgreSQL-only backup.
+Backup and restore use separate commands. Run `bash scripts/backup.sh dev` (replace `dev` with `test`, `prod`, or `prod-local` as needed) to create one AES-256-GCM encrypted bundle under the ignored repository `backup/` directory. It contains a PostgreSQL custom dump plus all local backend storage under `./data/<environment>/storage/` (contract documents, task evidence and import staging). The script requires the matching Compose stack to be running and briefly stops API/worker while it captures the database and files, then restarts them. PostgreSQL itself remains online for `pg_dump`. If MinIO/S3 is configured, the command refuses to produce a potentially incomplete local bundle; back up the matching object bucket separately first. Add `--db-only` to create a PostgreSQL-only backup.
 
 Restore replaces the selected environment's database and local contract/task-evidence directories without an interactive confirmation. It verifies the encrypted bundle, environment/database identity, and expected storage paths; restores PostgreSQL into a temporary database; stops API/worker; snapshots existing files for rollback; restores the files; then activates the staged database. Existing DB connections are terminated during activation. Choose the environment carefully and preserve the bundle/key off-host. MinIO/S3 files require a separate approved object-store restore procedure.
 
 ```bash
-bash scripts/backup-restore.sh restore dev \
+bash scripts/restore.sh dev \
   backup/finance-crm-dev-2026-12-08T14-30-00-000Z.bundle.enc
 ```
 
 Replace the sample backup filename with the actual `.bundle.enc` file under `backup/`.
 
-The script selects the Compose project for each environment (`hf_crm`, `hf-crm-test`, `hf-crm-prod`, `hf-crm-prod-local`); set `COMPOSE_PROJECT_NAME` only when intentionally using a custom project. If the test stack uses a custom PostgreSQL volume, export the same `TEST_POSTGRES_DATA_VOLUME_NAME` used when starting it. Backups remain on this host until separately copied to approved off-site storage.
+Both scripts select the Compose project for each environment (`hf_crm`, `hf-crm-test`, `hf-crm-prod`, `hf-crm-prod-local`); set `COMPOSE_PROJECT_NAME` only when intentionally using a custom project. If the test stack uses a custom PostgreSQL volume, export the same `TEST_POSTGRES_DATA_VOLUME_NAME` used when starting it. Backups remain on this host until separately copied to approved off-site storage.
 
 ## Checks
 

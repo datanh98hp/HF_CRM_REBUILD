@@ -288,14 +288,10 @@ export class AccessAdminService {
       },
     };
     if (branchIds === undefined) {
-      const managedBranches = await this.prisma.branch.findMany({ where: { managerUserId: actor.id }, select: { id: true } });
-      if (!managedBranches.length) {
-        return this.prisma.user.findMany({
-          where: { id: actor.id, deletedAt: null },
-          select: userSelect,
-        });
-      }
-      branchIds = managedBranches.map(({ id }) => id);
+      return this.prisma.user.findMany({
+        where: { id: actor.id, deletedAt: null },
+        select: userSelect,
+      });
     }
 
     let adviserBranchIds: string[] | null = null;

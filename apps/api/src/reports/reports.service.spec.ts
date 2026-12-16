@@ -70,7 +70,7 @@ describe('ReportsService customer metrics', () => {
         },
         customer: {
           is: {
-            AND: [{ OR: [{ branchId: { in: ['branch-a'] } }] }],
+            AND: [{ OR: [{ branchId: { in: ['branch-a'] } }] }, { deletedAt: null }],
           },
         },
       },
@@ -126,7 +126,7 @@ describe('ReportsService customer metrics', () => {
                   some: { adviserId: 'adviser-a', endedAt: null },
                 },
               }],
-            }],
+            }, { deletedAt: null }],
           },
         },
         changedById: 'adviser-a',

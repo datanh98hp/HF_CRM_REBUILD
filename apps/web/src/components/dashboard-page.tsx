@@ -63,21 +63,22 @@ export function DashboardPage() {
   const dateLabel = useMemo(() => data ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(`${data.date}T12:00:00+07:00`)) : '', [data]);
   const upcomingTaskGroups = useMemo(() => {
     const groups = new Map<string, { title: string; entries: DashboardData['tasksNext7Days'] }>();
-    const nearestTasks = (data?.tasksNext7Days ?? [])
-      .filter((task) => task.status !== 'COMPLETED')
-      .sort((left, right) => {
-        if (!left.dueAt) return right.dueAt ? 1 : 0;
-        if (!right.dueAt) return -1;
-        return left.dueAt.localeCompare(right.dueAt);
-      })
-      .slice(0, 5);
-    for (const task of nearestTasks) {
+    for (const task of data?.tasksNext7Days ?? []) {
+      if (task.status === 'COMPLETED') continue;
       const key = task.title.trim().toLocaleLowerCase('vi-VN');
       const group = groups.get(key) ?? { title: task.title, entries: [] };
       group.entries.push(task);
       groups.set(key, group);
     }
-    return [...groups.values()];
+    return [...groups.values()]
+      .sort((left, right) => {
+        const leftDue = left.entries.map((task) => task.dueAt).filter((value): value is string => Boolean(value)).sort()[0];
+        const rightDue = right.entries.map((task) => task.dueAt).filter((value): value is string => Boolean(value)).sort()[0];
+        if (!leftDue) return rightDue ? 1 : 0;
+        if (!rightDue) return -1;
+        return leftDue.localeCompare(rightDue);
+      })
+      .slice(0, 5);
   }, [data]);
 
   useEffect(() => {
@@ -121,15 +122,16 @@ export function DashboardPage() {
           const earliestDue = dueTimes.sort((left, right) => left.localeCompare(right))[0];
           const assignees = [...new Set(group.entries.map((task) => task.assignee))];
           const plans = [...new Set(group.entries.map((task) => task.planName))];
-          const statuses = [...new Set(group.entries.map((task) => task.status))];
           return <article className="dashboard-task-group" key={group.title.toLocaleLowerCase('vi-VN')}>
             <div className="dashboard-task-group-details">
               <h3 title={group.title}>{group.title}</h3>
-              <p className="dashboard-task-meta"><Clock3 size={14} /><span>{earliestDue ? new Intl.DateTimeFormat('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(earliestDue)) : 'Chưa hạn'}</span></p>
               <p className="dashboard-task-meta"><UsersRound size={14} /><span>{assignees.join(', ')}</span></p>
               <p className="dashboard-task-meta"><BriefcaseBusiness size={14} /><span title={plans.join(', ')}>{plans.join(', ')}</span></p>
             </div>
-            <div className="dashboard-task-group-statuses">{statuses.map((status) => <span className={`dashboard-task-status status-${status.toLowerCase()}`} key={status}><i />{taskStatus[status] ?? status}</span>)}</div>
+            <div className="dashboard-task-group-due">
+              <Clock3 size={15} aria-hidden="true" />
+              <span>{earliestDue ? new Intl.DateTimeFormat('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(earliestDue)) : 'Chưa hạn'}</span>
+            </div>
           </article>;
         })}</div> : <div className="dashboard-empty"><CalendarDays size={28} /><p>Không có công việc cần làm trong 7 ngày tới.</p></div>}
         <button className="dashboard-link" onClick={() => router.push('/tasks/calendar')}>Mở lịch công việc <ArrowRight size={15} /></button>

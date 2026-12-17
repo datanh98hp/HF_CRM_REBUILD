@@ -60,6 +60,7 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const sessionExpiredHandled = useRef(false);
+  const staffRefreshInFlight = useRef(false);
 
   const loadStaff = useCallback(async (token: string) => {
     const profile = await request<Staff>('/auth/me', {}, token);
@@ -85,6 +86,27 @@ export function CrmSessionProvider({ children }: { children: ReactNode }) {
       });
     return () => { active = false; };
   }, [loadStaff]);
+
+  useEffect(() => {
+    if (!session || session.passwordChangeRequired) return;
+    let active = true;
+    const refreshPermissions = () => {
+      if (!active || document.visibilityState !== 'visible' || staffRefreshInFlight.current) return;
+      staffRefreshInFlight.current = true;
+      void loadStaff(session.accessToken)
+        .catch((cause: unknown) => {
+          if (active) setError(cause instanceof Error ? cause.message : 'Không thể làm mới quyền truy cập.');
+        })
+        .finally(() => { staffRefreshInFlight.current = false; });
+    };
+    window.addEventListener('focus', refreshPermissions);
+    const interval = window.setInterval(refreshPermissions, 60_000);
+    return () => {
+      active = false;
+      window.removeEventListener('focus', refreshPermissions);
+      window.clearInterval(interval);
+    };
+  }, [loadStaff, session]);
 
   useEffect(() => {
     const handleSessionExpired = () => {

@@ -17,7 +17,7 @@ export function CustomersPage() {
 
   return (
     <WorkspaceLayout activeSection="customers" requiredPermission="customers.read">
-      {can('customers.import') && (
+      {(can('customers.import', 'BRANCH') || can('customers.import', 'ALL')) && (
         <div className="mb-4 flex justify-end">
           <Link
             href="/customers/import"

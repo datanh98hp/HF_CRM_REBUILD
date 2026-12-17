@@ -1,4 +1,4 @@
-import { CustomerImportBatchStatus } from '../generated/prisma/client.js';
+import { AccessScope, CustomerImportBatchStatus } from '../generated/prisma/client.js';
 import { CustomerImportsService } from './customer-imports.service.js';
 
 describe('CustomerImportsService', () => {
@@ -64,6 +64,19 @@ describe('CustomerImportsService', () => {
     });
   });
 
+  it('rejects assigned-only imports because import requires branch or global scope', async () => {
+    const imports = new CustomerImportsService(
+      { $queryRaw: async () => [{ ready: true }] } as never,
+      { hasPermission: async (_actorId: string, _key: string, scope: AccessScope) => scope === AccessScope.ASSIGNED } as never,
+      {} as never,
+      {} as never,
+      {} as never,
+    );
+
+    await expect(imports.getReadiness({ id: 'manager-id', type: 'STAFF' }))
+      .rejects.toMatchObject({ response: { code: 'PERMISSION_DENIED' } });
+  });
+
   it('returns only sanitized failed-row numbers while their retention window is open', async () => {
     const batch = {
       id: '60c9d172-16a5-43ef-b5ec-1334f7bd4d27',
@@ -84,7 +97,7 @@ describe('CustomerImportsService', () => {
     };
     const imports = new CustomerImportsService(
       { customerImportBatch: { findUnique: async () => batch } } as never,
-      { assertPermission: async () => undefined } as never,
+      { hasPermission: async () => true } as never,
       {} as never,
       {} as never,
       {} as never,
@@ -115,7 +128,7 @@ describe('CustomerImportsService', () => {
     };
     const imports = new CustomerImportsService(
       { customerImportBatch: { findUnique: async () => batch } } as never,
-      { assertPermission: async () => undefined } as never,
+      { hasPermission: async () => true } as never,
       {} as never,
       {} as never,
       {} as never,
@@ -145,7 +158,7 @@ describe('CustomerImportsService', () => {
     };
     const imports = new CustomerImportsService(
       { customerImportBatch: { findUnique: async () => batch } } as never,
-      { assertPermission: async () => undefined } as never,
+      { hasPermission: async () => true } as never,
       {} as never,
       {} as never,
       {} as never,

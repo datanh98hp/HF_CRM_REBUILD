@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, CheckCircle2, TriangleAlert } from 'lucide-react';
 import { CalendarDays, ChevronLeft, ChevronRight, RotateCw } from 'lucide-react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -27,6 +29,7 @@ type CalendarTask = {
 const WEEKDAYS = ['T2', 'T3', 'T4', 'T5', 'T6', 'T7', 'CN'];
 const ALL_PLANS = '__all__';
 const DAY_MS = 86_400_000;
+type CalendarTaskGroup = { title: string; tasks: CalendarTask[] };
 
 function dateKey(date: Date) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -143,11 +146,10 @@ function TaskDetails({ task, today }: { task: CalendarTask; today: string }) {
 }
 
 function TaskCalendar() {
-  const { session } = useCrmSession();
+  const { session, staff } = useCrmSession();
   const [tasks, setTasks] = useState<CalendarTask[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [reloadVersion, setReloadVersion] = useState(0);
   const [selectedDate, setSelectedDate] = useState(() => startOfDay(new Date()));
   const [monthCursor, setMonthCursor] = useState(() => {
     const now = new Date();
@@ -156,33 +158,35 @@ function TaskCalendar() {
   const [view, setView] = useState<'month' | 'week'>('month');
   const [planFilter, setPlanFilter] = useState(ALL_PLANS);
   const [selectedTaskId, setSelectedTaskId] = useState('');
+  const [expandedDateKey, setExpandedDateKey] = useState<string | null>(null);
   const [detailDialogOpen, setDetailDialogOpen] = useState(false);
   const token = session?.accessToken;
   const today = dateKey(new Date());
+  const tasksQuery = useQuery({
+    queryKey: ['task-calendar', staff?.id],
+    queryFn: () => {
+      if (!token) throw new Error('Phiên đăng nhập đã hết hạn.');
+      return request<CalendarTask[]>('/tasks/calendar', {}, token);
+    },
+    enabled: Boolean(token),
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    staleTime: 5_000,
+  });
+  const refreshAll = () => { void tasksQuery.refetch(); };
 
   useEffect(() => {
-    let active = true;
+    setLoading(tasksQuery.isLoading);
     if (!token) {
-      setLoading(false);
       setTasks([]);
-      return () => { active = false; };
+      setError('');
+      return;
     }
-
-    setLoading(true);
-    setError('');
-    void request<CalendarTask[]>('/tasks/calendar', {}, token)
-      .then((result) => {
-        if (active) setTasks(result);
-      })
-      .catch((cause: unknown) => {
-        if (active) setError(errorText(cause));
-      })
-      .finally(() => {
-        if (active) setLoading(false);
-      });
-
-    return () => { active = false; };
-  }, [reloadVersion, token]);
+    if (tasksQuery.error) setError(errorText(tasksQuery.error));
+    else setError('');
+    if (tasksQuery.data) setTasks(tasksQuery.data);
+  }, [tasksQuery.data, tasksQuery.error, tasksQuery.isLoading, token]);
 
   useEffect(() => {
     const mobileViewport = window.matchMedia('(max-width: 760px)');
@@ -203,17 +207,20 @@ function TaskCalendar() {
     [planFilter, tasks],
   );
   const dateTasks = useMemo(() => {
-    const grouped = new Map<string, CalendarTask[]>();
+    const grouped = new Map<string, Map<string, CalendarTaskGroup>>();
     for (const task of visibleTasks) {
-      const key = dateKey(new Date(task.dueAt));
-      const entries = grouped.get(key) ?? [];
-      entries.push(task);
-      grouped.set(key, entries);
+      const day = dateKey(new Date(task.dueAt));
+      const groups = grouped.get(day) ?? new Map<string, CalendarTaskGroup>();
+      const titleKey = task.title.trim().toLocaleLowerCase('vi-VN');
+      const group = groups.get(titleKey) ?? { title: task.title, tasks: [] };
+      group.tasks.push(task);
+      groups.set(titleKey, group);
+      grouped.set(day, groups);
     }
-    return grouped;
+    return new Map([...grouped].map(([day, groups]) => [day, [...groups.values()]]));
   }, [visibleTasks]);
   const selectedTask = tasks.find((task) => task.id === selectedTaskId)
-    ?? dateTasks.get(dateKey(selectedDate))?.[0]
+    ?? dateTasks.get(dateKey(selectedDate))?.[0]?.tasks[0]
     ?? null;
   const overdueTasks = tasks.filter(
     (task) => !isComplete(task) && dateKey(new Date(task.dueAt)) < today,
@@ -240,17 +247,20 @@ function TaskCalendar() {
       setMonthCursor(next);
       const lastDay = new Date(next.getFullYear(), next.getMonth() + 1, 0).getDate();
       setSelectedDate(new Date(next.getFullYear(), next.getMonth(), Math.min(selectedDate.getDate(), lastDay)));
+      setExpandedDateKey(null);
       return;
     }
     setSelectedDate((current) => addDays(current, amount * 7));
+    setExpandedDateKey(null);
   }
 
   function chooseDate(date: Date) {
     setSelectedDate(date);
+    setExpandedDateKey(null);
     if (date.getMonth() !== monthCursor.getMonth() || date.getFullYear() !== monthCursor.getFullYear()) {
       setMonthCursor(new Date(date.getFullYear(), date.getMonth(), 1));
     }
-    setSelectedTaskId(dateTasks.get(dateKey(date))?.[0]?.id ?? '');
+    setSelectedTaskId(dateTasks.get(dateKey(date))?.[0]?.tasks[0]?.id ?? '');
   }
 
   const periodLabel = view === 'month'
@@ -258,13 +268,12 @@ function TaskCalendar() {
     : `${formatDate(monday(selectedDate))} – ${formatDate(addDays(monday(selectedDate), 6), true)}`;
   const monthStartKey = dateKey(new Date(monthCursor.getFullYear(), monthCursor.getMonth(), 1));
   const monthEndKey = dateKey(new Date(monthCursor.getFullYear(), monthCursor.getMonth() + 1, 0));
-  const displayedCount = visibleTasks.filter((task) => {
-    const due = dateKey(new Date(task.dueAt));
-    if (view === 'month') return due >= monthStartKey && due <= monthEndKey;
+  const displayedCount = [...dateTasks].reduce((count, [day, groups]) => {
+    if (view === 'month') return day >= monthStartKey && day <= monthEndKey ? count + groups.length : count;
     const start = dateKey(monday(selectedDate));
     const end = dateKey(addDays(monday(selectedDate), 6));
-    return due >= start && due <= end;
-  }).length;
+    return day >= start && day <= end ? count + groups.length : count;
+  }, 0);
   const calendarDates = useMemo(() => {
     if (view === 'week') {
       return Array.from({ length: 7 }, (_, index) => addDays(monday(selectedDate), index));
@@ -276,23 +285,40 @@ function TaskCalendar() {
     return Array.from({ length }, (_, index) => addDays(first, index));
   }, [monthCursor, selectedDate, view]);
 
-  function renderTaskEvent(task: CalendarTask) {
+  function renderTaskEvent(group: CalendarTaskGroup) {
+    const task = group.tasks[0];
     const due = dateKey(new Date(task.dueAt));
     const overdue = !isComplete(task) && due < today;
     const dueSoon = !isComplete(task) && due >= today
       && due <= dateKey(addDays(parseDateKey(today), 7));
-    const selected = selectedTask?.id === task.id;
+    const selected = group.tasks.some((entry) => selectedTask?.id === entry.id);
+    const assignees = [...new Map(group.tasks.map((entry) => [entry.assignee.displayName, entry.assignee.displayName])).values()];
     return <button
-      key={task.id}
+      key={`${task.title.toLocaleLowerCase('vi-VN')}:${task.planId}`}
       type="button"
       className={`group/event mt-1 flex w-full min-w-0 flex-col items-start gap-0.5 overflow-hidden rounded-md border border-border border-l-[3px] px-1.5 py-1 text-left text-xs leading-tight transition-colors hover:bg-muted ${overdue ? 'border-l-destructive bg-destructive/5' : dueSoon ? 'border-l-amber-700 bg-amber-50/70 dark:border-l-amber-300 dark:bg-amber-900/10' : isComplete(task) ? 'border-l-emerald-700 bg-emerald-50/70 dark:border-l-emerald-300 dark:bg-emerald-900/10' : 'border-l-primary bg-muted/50'} ${selected ? 'ring-1 ring-primary/40' : ''}`}
       onClick={() => chooseTask(task, true)}
       aria-pressed={selected}
-      title={`${task.title} · ${task.assignee.displayName} · ${task.planName}`}
+      title={`${group.title} · ${assignees.join(', ')} · ${task.planName}`}
     >
-      <span className="line-clamp-2 w-full break-words font-medium text-foreground">{task.title}</span>
-      <span className="hidden w-full truncate text-xs text-muted-foreground md:block">{task.assignee.displayName}</span>
-      <span className="hidden w-full truncate text-xs text-muted-foreground md:block">{displayStatus(task, today)}</span>
+      <span className="line-clamp-2 w-full break-words font-medium text-foreground">{group.title}</span>
+      <span className="flex w-full flex-wrap gap-1">{group.tasks.map((entry) => {
+        const overdue = !isComplete(entry) && due < today;
+        const approved = entry.verificationStatus === 'VERIFIED';
+        const notSubmitted = entry.verificationStatus === 'NOT_SUBMITTED';
+        const Icon = overdue ? TriangleAlert : approved ? CheckCircle2 : notSubmitted ? AlertTriangle : null;
+        const tone = overdue
+          ? 'border-red-600 bg-red-50 text-red-800 dark:border-red-400 dark:bg-red-950/30 dark:text-red-300'
+          : approved
+            ? 'border-emerald-600 bg-emerald-50 text-emerald-800 dark:border-emerald-400 dark:bg-emerald-950/30 dark:text-emerald-300'
+            : notSubmitted
+              ? 'border-amber-500 bg-amber-50 text-amber-800 dark:border-amber-400 dark:bg-amber-950/30 dark:text-amber-300'
+              : 'border-border bg-muted text-muted-foreground';
+        return <Badge key={entry.id} variant="outline" title={`${entry.assignee.displayName}: ${displayStatus(entry, today)}`} className={`h-auto max-w-full whitespace-normal break-words px-1.5 py-0.5 text-[10px] font-normal ${tone}`}>
+          {Icon && <Icon aria-hidden="true" />}
+          <span className="break-words">{entry.assignee.displayName}</span>
+        </Badge>;
+      })}</span>
     </button>;
   }
 
@@ -318,17 +344,22 @@ function TaskCalendar() {
               >
                 {date.getDate()}
               </button>
-              {entries.length > 1 && <span className="truncate text-xs text-muted-foreground">{entries.length} việc</span>}
+          {entries.length > 1 && <span className="truncate text-xs text-muted-foreground">{entries.length} việc</span>}
             </div>
             <div className="flex min-w-0 flex-col">
-              {entries.slice(0, view === 'week' ? 5 : 2).map(renderTaskEvent)}
-              {entries.length > (view === 'week' ? 5 : 2) && (
+              {entries.slice(0, view === 'week' ? 5 : expandedDateKey === key ? undefined : 2).map(renderTaskEvent)}
+              {view === 'month' && entries.length > 2 && expandedDateKey !== key && (
                 <button
                   type="button"
                   className="mt-1 truncate px-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground"
-                  onClick={() => chooseDate(date)}
+                  onClick={() => { chooseDate(date); setExpandedDateKey(key); }}
                 >
-                  +{entries.length - (view === 'week' ? 5 : 2)} việc khác
+                  +{entries.length - 2} việc khác
+                </button>
+              )}
+              {view === 'month' && expandedDateKey === key && entries.length > 2 && (
+                <button type="button" className="mt-1 px-1 text-left text-xs font-medium text-muted-foreground hover:text-foreground" onClick={() => setExpandedDateKey(null)}>
+                  Thu gọn
                 </button>
               )}
             </div>
@@ -430,7 +461,7 @@ function TaskCalendar() {
               <p className="text-sm font-medium text-destructive">Không tải được lịch công việc</p>
               <p className="mt-1 text-sm text-muted-foreground">{error}</p>
             </div>
-            <Button variant="outline" type="button" onClick={() => setReloadVersion((version) => version + 1)}>
+            <Button variant="outline" type="button" onClick={refreshAll}>
               <RotateCw aria-hidden="true" />
               Thử lại
             </Button>

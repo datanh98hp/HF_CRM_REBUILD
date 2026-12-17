@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import {
   CalendarDays,
   Check,
@@ -16,6 +17,7 @@ import {
   Pencil,
   RotateCw,
   Trash2,
+  TriangleAlert,
   Upload,
   X,
 } from 'lucide-react';
@@ -336,6 +338,12 @@ function TaskQueue({
   const horizontalListRef = useRef<HTMLDivElement>(null);
   const [canScrollLeft, setCanScrollLeft] = useState(false);
   const [canScrollRight, setCanScrollRight] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   useEffect(() => {
     const element = horizontalListRef.current;
@@ -359,6 +367,7 @@ function TaskQueue({
     const latest = task.results[0];
     const due = dueLabel(task);
     const selected = task.id === selectedTaskId;
+    const overdue = task.status !== 'COMPLETED' && Boolean(task.dueAt) && new Date(task.dueAt!).getTime() < now;
 
     return (
       <button
@@ -366,12 +375,12 @@ function TaskQueue({
         type="button"
         aria-pressed={selected}
         onClick={() => onSelect(task.id)}
-        className={`group flex min-w-0 cursor-pointer flex-col gap-2 rounded-xl border p-3 text-left transition-colors ${
+        className={`group flex min-w-0 cursor-pointer flex-col gap-2 rounded-xl border p-3 text-left transition-colors ${overdue ? 'border-red-400 bg-red-50/50 hover:bg-red-50 dark:border-red-700 dark:bg-red-950/20 dark:hover:bg-red-950/30' : ''} ${
           horizontal ? 'w-[250px] shrink-0 sm:w-auto' : 'w-full'
         } ${
-          selected
+          selected && !overdue
             ? 'border-border bg-secondary text-foreground'
-            : 'border-transparent bg-card text-foreground hover:bg-muted/70'
+            : !overdue ? 'border-transparent bg-card text-foreground hover:bg-muted/70' : 'text-foreground'
         }`}
       >
         <span className="line-clamp-2 text-sm font-medium leading-5 text-pretty" title={task.title}>
@@ -385,7 +394,8 @@ function TaskQueue({
         </span>
         <span className="flex min-w-0 items-center justify-between gap-2 text-xs text-muted-foreground">
           <span className="min-w-0 truncate" title={task.assignee.displayName}>{task.assignee.displayName}</span>
-          <span className={`shrink-0 font-medium ${dueTone(due)}`}>
+          <span className={`inline-flex shrink-0 items-center gap-1 font-medium ${overdue ? 'text-red-700 dark:text-red-400' : dueTone(due)}`}>
+            {overdue && <TriangleAlert size={13} aria-label="Quá giờ" />}
             {due}
           </span>
         </span>
@@ -577,6 +587,19 @@ export function TasksPage() {
   const [reviewSubmitting, setReviewSubmitting] = useState(false);
   const [actionError, setActionError] = useState('');
 
+  const tasksQuery = useQuery({
+    queryKey: ['plan-tasks', staff?.id, selectedPlanId],
+    queryFn: () => {
+      if (!accessToken || !selectedPlanId) throw new Error('Thiếu phiên đăng nhập hoặc kế hoạch.');
+      return request<TaskRecord[]>(`/plans/${selectedPlanId}/tasks`, {}, accessToken);
+    },
+    enabled: Boolean(accessToken && selectedPlanId),
+    refetchInterval: 20_000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
+    staleTime: 5_000,
+  });
+
   const selectedPlan = plans.find((plan) => plan.id === selectedPlanId) ?? null;
   const activePlans = plans.filter((plan) => plan.status === 'ACTIVE');
   const selectedMetric = selectedPlan?.metrics.find(({ id }) => id === taskDraft.metricId);
@@ -675,52 +698,43 @@ export function TasksPage() {
   }, [accessToken, requestedTaskTarget]);
 
   useEffect(() => {
-    let active = true;
-    setTasks([]);
-    setSelectedTaskId(null);
-    setTasksError('');
-    setKpis([]);
-    setKpiError('');
+    setLoadingTasks(tasksQuery.isLoading);
     if (!accessToken || !selectedPlanId) {
-      setLoadingTasks(false);
+      setTasks([]);
+      setSelectedTaskId(null);
+      setTasksError('');
+      return;
+    }
+    if (tasksQuery.error) setTasksError(errorMessage(tasksQuery.error, 'Không thể tải danh sách công việc.'));
+    else setTasksError('');
+    const nextTasks = tasksQuery.data;
+    if (!nextTasks) return;
+    setTasks(nextTasks);
+    const firstTask = nextTasks.find((task) => task.status !== 'COMPLETED') ?? nextTasks[0];
+    const linkedTask = nextTasks.find((task) =>
+      task.id === requestedTaskTarget || task.taskId === requestedTaskTarget,
+    );
+    setSelectedTaskId((currentId) => linkedTask?.id ?? nextTasks.find((task) => task.id === currentId)?.id ?? firstTask?.id ?? null);
+  }, [accessToken, requestedTaskTarget, selectedPlanId, tasksQuery.data, tasksQuery.error, tasksQuery.isLoading]);
+
+  useEffect(() => {
+    let active = true;
+    setKpiError('');
+    if (!accessToken || !selectedPlanId || !canReadKpi) {
       setLoadingKpis(false);
       return () => { active = false; };
     }
-
-    setLoadingTasks(true);
-    void request<TaskRecord[]>(`/plans/${selectedPlanId}/tasks`, {}, accessToken)
-      .then((nextTasks) => {
-        if (!active) return;
-        setTasks(nextTasks);
-        const firstTask = nextTasks.find((task) => task.status !== 'COMPLETED') ?? nextTasks[0];
-        const linkedTask = nextTasks.find((task) =>
-          task.id === requestedTaskTarget || task.taskId === requestedTaskTarget,
-        );
-        setSelectedTaskId(linkedTask?.id ?? firstTask?.id ?? null);
-      })
+    setLoadingKpis(true);
+    void request<Kpi[]>(`/plans/${selectedPlanId}/kpi?periodType=PLAN`, {}, accessToken)
+      .then((nextKpis) => { if (active) setKpis(nextKpis); })
       .catch((cause: unknown) => {
-        if (active) setTasksError(errorMessage(cause, 'Không thể tải danh sách công việc.'));
+        if (active) setKpiError(errorMessage(cause, 'Không thể tải KPI đã xác minh.'));
       })
       .finally(() => {
-        if (active) setLoadingTasks(false);
+        if (active) setLoadingKpis(false);
       });
-
-    if (canReadKpi) {
-      setLoadingKpis(true);
-      void request<Kpi[]>(`/plans/${selectedPlanId}/kpi?periodType=PLAN`, {}, accessToken)
-        .then((nextKpis) => { if (active) setKpis(nextKpis); })
-        .catch((cause: unknown) => {
-          if (active) setKpiError(errorMessage(cause, 'Không thể tải KPI đã xác minh.'));
-        })
-        .finally(() => {
-          if (active) setLoadingKpis(false);
-        });
-    } else {
-      setLoadingKpis(false);
-    }
-
     return () => { active = false; };
-  }, [accessToken, canReadKpi, refreshVersion, requestedTaskTarget, selectedPlanId]);
+  }, [accessToken, canReadKpi, refreshVersion, selectedPlanId]);
 
   useEffect(() => {
     setTaskView(requestedTaskTarget ? 'ALL' : 'OPEN');
@@ -1166,6 +1180,7 @@ export function TasksPage() {
 
   function refreshAll() {
     setNotice('');
+    void tasksQuery.refetch();
     setRefreshVersion((current) => current + 1);
   }
 

@@ -33,12 +33,14 @@ export function WorkspaceLayout({
   activeSection,
   requiredPermission,
   requiredPermissionScope,
+  requiredPermissionScopes,
   requiredRole,
   children,
 }: {
   activeSection: Section;
   requiredPermission?: string | string[];
   requiredPermissionScope?: PermissionScope;
+  requiredPermissionScopes?: PermissionScope[];
   requiredRole?: string | string[];
   children: ReactNode;
 }) {
@@ -48,10 +50,12 @@ export function WorkspaceLayout({
     (role) => (Array.isArray(requiredRole) ? requiredRole.includes(role.key) : role.key === requiredRole)
       && role.scope.global,
   ));
-  const allowed = hasRequiredRole && (!requiredPermission || (
-    Array.isArray(requiredPermission)
-      ? requiredPermission.some((permission) => can(permission, requiredPermissionScope))
-      : can(requiredPermission, requiredPermissionScope)
+  const permissions = requiredPermission
+    ? Array.isArray(requiredPermission) ? requiredPermission : [requiredPermission]
+    : [];
+  const scopes = requiredPermissionScopes ?? [requiredPermissionScope];
+  const allowed = hasRequiredRole && (!requiredPermission || permissions.some((permission) =>
+    scopes.some((scope) => can(permission, scope)),
   ));
 
   useEffect(() => {
@@ -79,7 +83,7 @@ export function WorkspaceLayout({
       canReadRoles={can('roles.read', 'ALL')}
       canReadAudit={can('audit.read')}
       canReadCustomers={can('customers.read')}
-      canImportCustomers={can('customers.import')}
+      canImportCustomers={can('customers.import', 'BRANCH') || can('customers.import', 'ALL')}
       canManageCustomerStatuses={Boolean(
         can('customer-statuses.manage')
         && staff?.roles.some((role) => ['ADMIN', 'OPERATOR'].includes(role.key) && role.scope.global),

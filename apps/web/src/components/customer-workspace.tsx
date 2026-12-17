@@ -2319,10 +2319,10 @@ export function CustomerWorkspace({
                           </td>
                           <td className="px-4 py-3 text-center" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
                             {phoneToTelUri(customer.phone)
-                              ? <a href={phoneToTelUri(customer.phone)!} aria-label={`Gọi ${customer.fullName}, ${customer.phone}`} title={customer.phone} className="inline-flex size-9 items-center justify-center rounded-lg text-teal-700 transition-colors hover:bg-teal-50 hover:text-teal-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700">
+                              ? <button type="button" aria-label={`Gọi ${customer.fullName}`} title={`Gọi ${customer.fullName}`} onClick={() => { window.location.href = phoneToTelUri(customer.phone)!; }} className="inline-flex size-9 items-center justify-center rounded-lg text-teal-700 transition-colors hover:bg-teal-50 hover:text-teal-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-700">
                                 <Phone aria-hidden="true" className="size-4" />
-                              </a>
-                              : <span aria-label={`Số điện thoại không hợp lệ: ${customer.phone}`} title={customer.phone} className="inline-flex size-9 items-center justify-center text-slate-400">
+                              </button>
+                              : <span aria-label="Số điện thoại không hợp lệ" title="Số điện thoại không hợp lệ" className="inline-flex size-9 items-center justify-center text-slate-400">
                                 <Phone aria-hidden="true" className="size-4" />
                               </span>}
                           </td>
@@ -2426,7 +2426,7 @@ export function CustomerWorkspace({
                 {selectedPhoneTelUri && (
                   <a
                     href={selectedPhoneTelUri}
-                    aria-label={`Gọi cho ${selected.fullName} theo số ${selected.phone}`}
+                    aria-label={`Gọi cho ${selected.fullName}`}
                     onClick={(event) => {
                       if (!window.matchMedia('(max-width: 1279px)').matches) event.preventDefault();
                     }}
@@ -2437,7 +2437,7 @@ export function CustomerWorkspace({
                       size={96}
                       level="M"
                       marginSize={4}
-                      title={`Chạm để gọi hoặc quét mã gọi đến ${selected.phone}`}
+                      title={`Chạm để gọi hoặc quét mã để gọi cho ${selected.fullName}`}
                       className="size-20 xl:size-24"
                     />
                   </a>

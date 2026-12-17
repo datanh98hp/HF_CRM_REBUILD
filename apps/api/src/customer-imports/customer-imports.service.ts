@@ -10,6 +10,7 @@ import {
 import { createHash } from 'node:crypto';
 import { extname } from 'node:path';
 import {
+  AccessScope,
   CustomerImportBatchStatus,
   CustomerImportRowStatus,
 } from '../generated/prisma/client.js';
@@ -61,7 +62,7 @@ export class CustomerImportsService {
     @Inject(PrismaService)
     private readonly prisma: Pick<PrismaService, '$queryRaw' | 'customerImportBatch' | 'branch'>,
     @Inject(AccessControlService)
-    private readonly access: Pick<AccessControlService, 'assertPermission'>,
+    private readonly access: Pick<AccessControlService, 'hasPermission'>,
     @Inject(BackgroundQueueService)
     private readonly queue: Pick<BackgroundQueueService, 'enqueue' | 'isReady' | 'hasWorkers'>,
     @Inject(CustomerImportTempStorageService)
@@ -70,7 +71,8 @@ export class CustomerImportsService {
     private readonly scanner: Pick<ClamAvScannerService, 'isAvailable'>,
   ) {}
 
-  async getReadiness(): Promise<CustomerImportReadiness> {
+  async getReadiness(actor?: ActorContext): Promise<CustomerImportReadiness> {
+    if (actor) await this.assertImportPermission(actor.id);
     const missingRequirements: string[] = [];
     await this.prisma.$queryRaw`SELECT 1`;
     const importSchema = await this.prisma.$queryRaw<Array<{ ready: boolean }>>`
@@ -130,6 +132,7 @@ export class CustomerImportsService {
     }
     const format: CustomerImportFileFormat = extension === '.csv' ? 'csv' : 'xlsx';
 
+    await this.assertImportPermission(actor.id, input.branchId);
     const existing = await this.prisma.customerImportBatch.findUnique({
       where: { createdById_idempotencyKey: { createdById: actor.id, idempotencyKey: requestKey } },
     });
@@ -140,7 +143,6 @@ export class CustomerImportsService {
       return this.serializeBatch(existing);
     }
 
-    await this.access.assertPermission(actor.id, 'customers.import', undefined, input.branchId);
     const branch = await this.prisma.branch.findFirst({
       where: { id: input.branchId, status: 'ACTIVE' },
       select: { id: true },
@@ -200,6 +202,7 @@ export class CustomerImportsService {
 
   async getHistory(actor: ActorContext) {
     this.assertStaff(actor);
+    await this.assertImportPermission(actor.id);
     const batches = await this.prisma.customerImportBatch.findMany({
       where: { createdById: actor.id },
       orderBy: { createdAt: 'desc' },
@@ -221,7 +224,7 @@ export class CustomerImportsService {
       },
     });
     if (!batch) throw new NotFoundException({ code: 'IMPORT_BATCH_NOT_FOUND' });
-    await this.access.assertPermission(actor.id, 'customers.import', undefined, batch.branchId);
+    await this.assertImportPermission(actor.id, batch.branchId);
     const failureDetailsAvailable = batch.failureDetailsExpiresAt !== null &&
       batch.failureDetailsExpiresAt > new Date();
     return {
@@ -234,6 +237,15 @@ export class CustomerImportsService {
         : [],
       failureDetailsExpired: batch.invalidRows + batch.failedInsertRows > 0 && !failureDetailsAvailable,
     };
+  }
+
+  private async assertImportPermission(actorId: string, branchId?: string): Promise<void> {
+    const allowed = branchId
+      ? await this.access.hasPermission(actorId, 'customers.import', AccessScope.ALL)
+        || await this.access.hasPermission(actorId, 'customers.import', AccessScope.BRANCH, branchId)
+      : await this.access.hasPermission(actorId, 'customers.import', AccessScope.ALL)
+        || await this.access.hasPermission(actorId, 'customers.import', AccessScope.BRANCH);
+    if (!allowed) throw new ForbiddenException({ code: 'PERMISSION_DENIED' });
   }
 
   private async markEnqueueFailure(batchId: string): Promise<void> {

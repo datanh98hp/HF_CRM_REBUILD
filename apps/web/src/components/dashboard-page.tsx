@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
-import { Activity, ArrowRight, CalendarCheck2, FilePlus2, HeartHandshake, RefreshCw, CalendarDays, ClipboardList, Clock3, UsersRound, BriefcaseBusiness } from 'lucide-react';
+import { Activity, ArrowRight, CalendarCheck2, FilePlus2, HeartHandshake, RefreshCw, CalendarDays, ClipboardList, Clock3, UsersRound, BriefcaseBusiness, CirclePlay, TriangleAlert } from 'lucide-react';
 import { useRouter } from 'next/navigation';
 import { WorkspaceLayout } from '@/components/workspace-layout';
 import { useCrmSession } from '@/components/crm-session';
@@ -11,6 +11,7 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 
 type DashboardData = {
   date: string;
+  taskStats: { from: string; asOf: string; inProgress: number; overdue: number };
   careToday: number;
   contractsToday: number;
   loanRequestsToday: number;
@@ -56,11 +57,22 @@ export function DashboardPage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState(0);
+  const [now, setNow] = useState(() => Date.now());
   const canReadCustomers = can('customers.read');
   const canReadContracts = can('loan-contracts.read');
   const canReadLoanRequests = can('loan-requests.read');
   const canReadTasks = can('tasks.read');
+  const canSubmitTasks = can('tasks.submit');
   const dateLabel = useMemo(() => data ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(`${data.date}T12:00:00+07:00`)) : '', [data]);
+  const taskPeriodLabel = useMemo(() => {
+    if (!data?.taskStats) return '';
+    const dateTime = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
+    return `Từ ${dateTime.format(new Date(data.taskStats.from))} đến ${dateTime.format(new Date(data.taskStats.asOf))}`;
+  }, [data]);
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
   const upcomingTaskGroups = useMemo(() => {
     const groups = new Map<string, { title: string; entries: DashboardData['tasksNext7Days'] }>();
     for (const task of data?.tasksNext7Days ?? []) {
@@ -96,6 +108,8 @@ export function DashboardPage() {
     { label: 'Khách hàng đã chăm sóc', value: data?.careToday, icon: HeartHandshake, hint: 'Lượt cập nhật chăm sóc hôm nay', enabled: canReadCustomers },
     { label: 'Hợp đồng được tạo', value: data?.contractsToday, icon: FilePlus2, hint: 'Hợp đồng trong ngày hôm nay', enabled: canReadContracts },
     { label: 'Số lượng yêu cầu', value: data?.loanRequestsToday, icon: ClipboardList, hint: 'Yêu cầu được tạo hôm nay', enabled: canReadLoanRequests },
+    { label: 'Task đang thực hiện', value: data?.taskStats.inProgress, icon: CirclePlay, hint: taskPeriodLabel, enabled: canReadTasks },
+    { label: 'Task quá hạn', value: data?.taskStats.overdue, icon: TriangleAlert, hint: taskPeriodLabel, enabled: canReadTasks },
   ].filter((item) => item.enabled);
 
   return <WorkspaceLayout activeSection="dashboard" requiredPermission={['customers.read', 'loan-contracts.read', 'tasks.read']}>
@@ -113,13 +127,17 @@ export function DashboardPage() {
       </div>
       <div className="dashboard-main-grid dashboard-work-grid">
         {canReadTasks && <Card className="dashboard-panel"><CardHeader><div className="dashboard-panel-title"><span><CalendarCheck2 size={19} /></span><div><CardTitle>Kế hoạch & lịch công việc hôm nay</CardTitle><p>{data?.tasksToday.length ?? 0} công việc được giao trong ngày</p></div></div></CardHeader><CardContent>
-          {loading ? <div className="dashboard-task-skeleton" /> : data?.tasksToday.length ? <div className="dashboard-task-list">{data.tasksToday.map((task) => <div className="dashboard-task-row" key={task.id}><span className="dashboard-task-time">{task.dueAt ? new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(task.dueAt)) : 'Cả ngày'}</span><div className="dashboard-task-info"><strong>{task.title}</strong><span>{task.planName} · {task.assignee}</span></div><span className={`dashboard-task-status status-${task.status.toLowerCase()}`}>{taskStatus[task.status] ?? task.status}</span></div>)}</div> : <div className="dashboard-empty"><CalendarCheck2 size={28} /><p>Hôm nay chưa có công việc được giao.</p></div>}
+          {loading ? <div className="dashboard-task-skeleton" /> : data?.tasksToday.length ? <div className="dashboard-task-list">{data.tasksToday.map((task) => {
+            const overdue = task.status !== 'COMPLETED' && Boolean(task.dueAt) && new Date(task.dueAt!).getTime() < now;
+            return <div className={`dashboard-task-row${overdue ? ' dashboard-task-row-overdue' : ''}`} key={task.id}><span className={`dashboard-task-time${overdue ? ' dashboard-task-time-overdue' : ''}`}>{overdue && <TriangleAlert size={14} aria-label="Quá giờ" />}{task.dueAt ? new Intl.DateTimeFormat('vi-VN', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(task.dueAt)) : 'Cả ngày'}</span><div className="dashboard-task-info"><strong>{task.title}</strong><span>{task.planName} · {task.assignee}</span></div><button type="button" className="dashboard-task-open-button" onClick={() => router.push(`/tasks?taskId=${encodeURIComponent(task.id)}`)}>Xem chi tiết</button></div>;
+          })}</div> : <div className="dashboard-empty"><CalendarCheck2 size={28} /><p>Hôm nay chưa có công việc được giao.</p></div>}
           <button className="dashboard-link" onClick={() => router.push('/tasks/calendar')}>Mở lịch công việc <ArrowRight size={15} /></button>
         </CardContent></Card>}
       {canReadTasks && <Card className="dashboard-panel dashboard-upcoming-panel"><CardHeader><div className="dashboard-panel-title"><span><CalendarDays size={19} /></span><div><CardTitle>Công việc cần làm trong 7 ngày tới</CardTitle><p>Hiển thị tối đa 5 công việc gần đến hạn nhất, theo phạm vi được giao</p></div></div></CardHeader><CardContent>
         {loading ? <div className="dashboard-task-skeleton" /> : upcomingTaskGroups.length ? <div className="dashboard-task-list">{upcomingTaskGroups.map((group) => {
           const dueTimes = group.entries.map((task) => task.dueAt).filter((value): value is string => Boolean(value));
           const earliestDue = dueTimes.sort((left, right) => left.localeCompare(right))[0];
+          const earliestTask = [...group.entries].sort((left, right) => (left.dueAt ?? '').localeCompare(right.dueAt ?? ''))[0];
           const assignees = [...new Set(group.entries.map((task) => task.assignee))];
           const plans = [...new Set(group.entries.map((task) => task.planName))];
           return <article className="dashboard-task-group" key={group.title.toLocaleLowerCase('vi-VN')}>
@@ -129,8 +147,8 @@ export function DashboardPage() {
               <p className="dashboard-task-meta"><BriefcaseBusiness size={14} /><span title={plans.join(', ')}>{plans.join(', ')}</span></p>
             </div>
             <div className="dashboard-task-group-due">
-              <Clock3 size={15} aria-hidden="true" />
-              <span>{earliestDue ? new Intl.DateTimeFormat('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(earliestDue)) : 'Chưa hạn'}</span>
+              <span className="dashboard-task-group-time"><Clock3 size={15} aria-hidden="true" /><span>{earliestDue ? new Intl.DateTimeFormat('vi-VN', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(earliestDue)) : 'Chưa hạn'}</span></span>
+              {canSubmitTasks && <button type="button" className="dashboard-task-result-link" onClick={() => router.push(`/tasks?taskId=${encodeURIComponent(earliestTask.id)}`)}>Gửi kết quả</button>}
             </div>
           </article>;
         })}</div> : <div className="dashboard-empty"><CalendarDays size={28} /><p>Không có công việc cần làm trong 7 ngày tới.</p></div>}

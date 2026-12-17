@@ -28,8 +28,8 @@ export class CustomerImportsController {
 
   @RequirePermission('customers.import')
   @Get('readiness')
-  readiness() {
-    return this.imports.getReadiness();
+  readiness(@CurrentActor() actor: ActorContext) {
+    return this.imports.getReadiness(actor);
   }
 
   @RequirePermission('customers.import')

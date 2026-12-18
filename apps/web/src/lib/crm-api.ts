@@ -1,6 +1,7 @@
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:3001';
 export const SESSION_EXPIRED_MESSAGE = 'Phiên đăng nhập hết hạn, vui lòng đăng nhập lại';
 export const SESSION_EXPIRED_EVENT = 'crm:session-expired';
+export const API_DATA_CHANGED_EVENT = 'crm:api-data-changed';
 
 const API_ERROR_MESSAGES: Record<string, string> = {
   CUSTOMER_DUPLICATE_IDENTITY: 'Không thể tạo khách hàng: số điện thoại hoặc CCCD đã tồn tại trong hệ thống.',
@@ -175,6 +176,11 @@ export async function request<T>(
         ? 'Phiên đăng nhập không hợp lệ hoặc đã hết hạn.'
         : 'Không thể xử lý yêu cầu. Vui lòng thử lại.'
     ));
+  }
+  const method = (options.method ?? 'GET').toUpperCase();
+  const isReadOnlyAction = path.endsWith('/calculate');
+  if (typeof window !== 'undefined' && !['GET', 'HEAD', 'OPTIONS'].includes(method) && !path.startsWith('/auth/') && !isReadOnlyAction) {
+    window.dispatchEvent(new CustomEvent(API_DATA_CHANGED_EVENT, { detail: { path, method } }));
   }
   return payload as T;
 }

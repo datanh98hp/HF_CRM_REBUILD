@@ -7,10 +7,12 @@ import { Toast } from '@/components/ui/toast';
 import { WorkspaceLayout } from '@/components/workspace-layout';
 import { branchScopes, displayRoleName, hasGlobalDataScope } from '@/lib/crm-access';
 import { request } from '@/lib/crm-api';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 export function ProfilePage() {
   const router = useRouter();
   const { session, staff, can, error, busy, logout } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const [notificationEnabled, setNotificationEnabled] = useState(true);
   const [savingNotificationSetting, setSavingNotificationSetting] = useState(false);
 
@@ -19,7 +21,7 @@ export function ProfilePage() {
     void request<{ enabled: boolean }>('/notifications/setting', {}, session.accessToken)
       .then((value) => setNotificationEnabled(value.enabled))
       .catch(() => undefined);
-  }, [session]);
+  }, [apiMutationVersion, session]);
 
   async function changeNotificationSetting(enabled: boolean) {
     if (!session) return;

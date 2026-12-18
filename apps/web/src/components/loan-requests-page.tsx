@@ -11,6 +11,7 @@ import { WorkspaceLayout } from '@/components/workspace-layout';
 import { ExpandableText } from '@/components/expandable-text';
 import { request } from '@/lib/crm-api';
 import { formatVndAmount } from '@/lib/currency';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 type LoanRequest = {
   id: string;
@@ -111,6 +112,7 @@ function LoanRequestsWorkspace({
   canManage: boolean;
   maskCustomerPhone: boolean;
 }) {
+  const apiMutationVersion = useApiMutationVersion();
   const [items, setItems] = useState<LoanRequest[]>([]);
   const [searchText, setSearchText] = useState('');
   const [search, setSearch] = useState('');
@@ -165,7 +167,7 @@ function LoanRequestsWorkspace({
       });
 
     return () => { requestVersion.current += 1; };
-  }, [accessToken, apiRequest, page, pageSize, reloadVersion, search, sourceFilter, statusFilter]);
+  }, [accessToken, apiMutationVersion, apiRequest, page, pageSize, reloadVersion, search, sourceFilter, statusFilter]);
 
   async function changeStatus(item: LoanRequest, status: LoanRequest['status']) {
     setSavingIds((current) => new Set(current).add(item.id));

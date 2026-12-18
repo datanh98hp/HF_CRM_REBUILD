@@ -6,6 +6,7 @@ import { ArrowUpRight, Bell, Check, CheckCheck, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useCrmSession } from '@/components/crm-session';
 import { apiBaseUrl, request, SESSION_EXPIRED_EVENT } from '@/lib/crm-api';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 type NotificationItem = {
   id: string;
@@ -72,6 +73,7 @@ function notificationTarget(item: NotificationItem) {
 
 export function NotificationCenter() {
   const { session } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
@@ -107,7 +109,7 @@ export function NotificationCenter() {
         if (active) setListLoaded(true);
       });
     return () => { active = false; };
-  }, [session]);
+  }, [apiMutationVersion, session]);
 
   useEffect(() => {
     if (!session || !enabled || !listLoaded) {

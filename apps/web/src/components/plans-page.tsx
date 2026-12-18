@@ -30,6 +30,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Toast } from "@/components/ui/toast";
 import { WorkspaceLayout } from "@/components/workspace-layout";
 import { useCrmSession } from "@/components/crm-session";
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 import type { BranchOption } from "@/lib/crm-access";
 import { request } from "@/lib/crm-api";
 
@@ -148,6 +149,7 @@ function useDelayedLoading(isLoading: boolean) {
 
 export function PlansPage() {
   const { session, staff, can } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const canReadPlans = can("plans.read");
   const canManagePlans = can("plans.manage");
   const canApprovePlans = can("plans.approve");
@@ -319,10 +321,10 @@ export function PlansPage() {
 
   useEffect(() => {
     let active = true;
-    setPlans([]);
-    setSelectedPlanId(null);
     setPlansError("");
     if (!accessToken || !canReadPlans) {
+      setPlans([]);
+      setSelectedPlanId(null);
       setLoadingPlans(false);
       return () => {
         active = false;
@@ -335,7 +337,7 @@ export function PlansPage() {
         if (!active) return;
         const sortedPlans = sortPlans(nextPlans);
         setPlans(sortedPlans);
-        setSelectedPlanId(sortedPlans[0]?.id ?? null);
+        setSelectedPlanId((current) => sortedPlans.some((plan) => plan.id === current) ? current : sortedPlans[0]?.id ?? null);
       })
       .catch((cause: unknown) => {
         if (active) {
@@ -353,11 +355,10 @@ export function PlansPage() {
     return () => {
       active = false;
     };
-  }, [accessToken, canReadPlans, plansRequestVersion]);
+  }, [accessToken, apiMutationVersion, canReadPlans, plansRequestVersion]);
 
   useEffect(() => {
     let active = true;
-    setTaskAssignees([]);
     setTaskAssigneesError("");
     if (
       !accessToken ||
@@ -394,6 +395,7 @@ export function PlansPage() {
     };
   }, [
     accessToken,
+    apiMutationVersion,
     canReadPlans,
     canReadTasks,
     showPlanAssigneeFilter,
@@ -465,7 +467,6 @@ export function PlansPage() {
 
   useEffect(() => {
     let active = true;
-    setCatalogItems([]);
     setCatalogError("");
     if (!accessToken || !canReadPlans) {
       setLoadingCatalog(false);
@@ -495,7 +496,7 @@ export function PlansPage() {
     return () => {
       active = false;
     };
-  }, [accessToken, canReadPlans, catalogRequestVersion]);
+  }, [accessToken, apiMutationVersion, canReadPlans, catalogRequestVersion]);
 
   useEffect(() => {
     if (!accessToken || !canReadBranches) {
@@ -540,7 +541,7 @@ export function PlansPage() {
     return () => {
       active = false;
     };
-  }, [accessToken, branchesRequestVersion, canReadBranches]);
+  }, [accessToken, apiMutationVersion, branchesRequestVersion, canReadBranches]);
 
   function updateMetric(
     index: number,

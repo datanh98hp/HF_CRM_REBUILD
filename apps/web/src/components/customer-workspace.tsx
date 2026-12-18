@@ -26,6 +26,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { downloadFile } from '@/lib/crm-api';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 import { customerStatusColorClass, customerStatusColorHex, customerStatusColorStyle } from '@/lib/customer-status-styles';
 import { loanContractHistorySummary } from '@/lib/loan-contract-history';
 import { loanContractStatusLabel } from '@/lib/loan-contract-status-config';
@@ -507,6 +508,7 @@ function ContractDetailsDialog({
   onContractUpdated: (contract: Contract) => void;
   onClose: () => void;
 }) {
+  const apiMutationVersion = useApiMutationVersion(['/loan-contracts']);
   const [documents, setDocuments] = useState<ContractDocument[]>([]);
   const [documentsLoading, setDocumentsLoading] = useState(false);
   const [documentsError, setDocumentsError] = useState('');
@@ -572,7 +574,7 @@ function ContractDetailsDialog({
     return () => {
       active = false;
     };
-  }, [accessToken, contract, request]);
+  }, [accessToken, apiMutationVersion, contract, request]);
 
   async function downloadContractDocument(document: ContractDocument) {
     setDownloadingDocumentId(document.id);
@@ -1035,6 +1037,10 @@ export function CustomerWorkspace({
   canReadLoanProducts,
 }: Props) {
   const { staff } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion([
+    '/customers', '/customer-statuses', '/loan-requests', '/loan-contracts',
+    '/loan-products', '/access/branches', '/access/users',
+  ]);
   const customerPhoneReadOnly = Boolean(staff?.roles.some(({ key }) => key === 'ADVISING' || key === 'MANAGE'));
   const canEditCustomerPhone = !customerPhoneReadOnly;
   const [customers, setCustomers] = useState<Customer[]>([]);
@@ -1124,6 +1130,8 @@ export function CustomerWorkspace({
   const customerPageCursors = useRef<Array<string | undefined>>([undefined]);
   const customerPageJumpActive = useRef(false);
   const customerListRequestVersion = useRef(0);
+  const customerPageRef = useRef(customerPage);
+  const lastCustomerMutationVersion = useRef(0);
   const mobileDetailTriggerRef = useRef<HTMLElement | null>(null);
   const mobileDetailCloseRef = useRef<HTMLButtonElement>(null);
   const workflowCanvasRef = useRef<HTMLDivElement>(null);
@@ -1505,7 +1513,7 @@ export function CustomerWorkspace({
     return () => {
       selectionVersion.current += 1;
     };
-  }, [accessToken, request, canReadBranches, canAssignCustomers, canReadUsers, canReadLoanProducts]);
+  }, [accessToken, apiMutationVersion, request, canReadBranches, canAssignCustomers, canReadUsers, canReadLoanProducts]);
 
   useEffect(() => {
     setFormulaVariables([]);
@@ -1524,25 +1532,34 @@ export function CustomerWorkspace({
       .catch((loadError: unknown) => { if (current) setFormulaInputsError(errorMessage(loadError, 'Không thể tải biến công thức.')); })
       .finally(() => { if (current) setFormulaInputsLoading(false); });
     return () => { current = false; };
-  }, [accessToken, request, contractProductId]);
+  }, [accessToken, apiMutationVersion, request, contractProductId]);
+
+  useEffect(() => { customerPageRef.current = customerPage; }, [customerPage]);
 
   useEffect(() => {
+    const refreshingAfterMutation = apiMutationVersion > lastCustomerMutationVersion.current;
+    lastCustomerMutationVersion.current = apiMutationVersion;
     const version = ++customerListRequestVersion.current;
-    customerPageCursors.current = [undefined];
-    customerPageJumpActive.current = false;
-    setCustomerPage(1);
-    setCustomerPageDraft('1');
-    setCustomerPageJumpError('');
-    setCustomers([]);
-    setHasNextCustomerPage(false);
+    const targetPage = refreshingAfterMutation ? customerPageRef.current : 1;
+    if (!refreshingAfterMutation) {
+      customerPageCursors.current = [undefined];
+      customerPageJumpActive.current = false;
+      setCustomerPage(1);
+      setCustomerPageDraft('1');
+      setCustomerPageJumpError('');
+      setCustomers([]);
+      setHasNextCustomerPage(false);
+    }
     setCustomerListError(false);
     setLoading(true);
-    const timer = window.setTimeout(() => void loadCustomers(undefined, 1, version), search ? 250 : 0);
+    const usePageIndex = customerPageJumpActive.current;
+    const cursor = customerPageCursors.current[targetPage];
+    const timer = window.setTimeout(() => void loadCustomers(usePageIndex ? undefined : cursor, targetPage, version, usePageIndex), search ? 250 : 0);
     return () => {
       window.clearTimeout(timer);
       if (customerListRequestVersion.current === version) customerListRequestVersion.current += 1;
     };
-  }, [accessToken, branchFilter, customerPageSize, request, search, statusFilter]);
+  }, [accessToken, apiMutationVersion, branchFilter, customerPageSize, request, search, statusFilter]);
 
   useEffect(() => {
     if (!targetCustomerId || loading || initialTargetCustomerId.current === targetCustomerId) return;

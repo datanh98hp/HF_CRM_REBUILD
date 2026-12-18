@@ -19,6 +19,7 @@ import { WorkspaceLayout } from '@/components/workspace-layout';
 import { useCrmSession } from '@/components/crm-session';
 import type { BranchOption } from '@/lib/crm-access';
 import { request } from '@/lib/crm-api';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 type ManagerCandidate = {
   id: string;
@@ -31,6 +32,7 @@ type ManagerCandidate = {
 export function BranchesPage() {
   const router = useRouter();
   const { session, staff, can, busy, setBusy, error, setError, notice, setNotice } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const [branches, setBranches] = useState<BranchOption[]>([]);
   const [managerCandidates, setManagerCandidates] = useState<ManagerCandidate[]>([]);
   const [targetBranchId, setTargetBranchId] = useState('');
@@ -75,7 +77,7 @@ export function BranchesPage() {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [canManageBranchManagers, session, setError]);
+  }, [apiMutationVersion, canManageBranchManagers, session, setError]);
 
   useEffect(() => {
     if (!targetBranchId || !branches.some(({ id }) => id === targetBranchId)) return;

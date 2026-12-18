@@ -21,6 +21,7 @@ import { CustomerStatusColorPicker } from '@/components/customer-status-color-pi
 import { useCrmSession } from '@/components/crm-session';
 import { WorkspaceLayout } from '@/components/workspace-layout';
 import { request } from '@/lib/crm-api';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 import {
   customerStatusColorClass,
   customerStatusColorHex,
@@ -48,6 +49,7 @@ function errorMessage(cause: unknown, fallback: string) {
 
 export function CustomerStatusCatalogPage() {
   const { session, staff, can } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const accessToken = session?.accessToken;
   const canManageStatuses = Boolean(
     can('customer-statuses.manage')
@@ -138,7 +140,7 @@ export function CustomerStatusCatalogPage() {
       });
 
     return () => { active = false; };
-  }, [accessToken, canManageStatuses]);
+  }, [accessToken, apiMutationVersion, canManageStatuses]);
 
   useEffect(() => {
     if (!requestedStatusId || !statuses.some(({ code }) => code === requestedStatusId)) return;

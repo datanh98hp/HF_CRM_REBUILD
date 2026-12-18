@@ -8,6 +8,7 @@ import { useCrmSession } from '@/components/crm-session';
 import { request } from '@/lib/crm-api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 type DashboardData = {
   date: string;
@@ -53,6 +54,7 @@ function StatusChart({ statuses }: { statuses: DashboardData['customerStatuses']
 export function DashboardPage() {
   const router = useRouter();
   const { session, can } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const [data, setData] = useState<DashboardData | null>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
@@ -102,7 +104,7 @@ export function DashboardPage() {
       .catch((cause) => { if (active) setError(cause instanceof Error ? cause.message : 'Không thể tải dữ liệu dashboard.'); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, [session, version]);
+  }, [apiMutationVersion, session, version]);
 
   const stats = [
     { label: 'Khách hàng đã chăm sóc', value: data?.careToday, icon: HeartHandshake, hint: 'Lượt cập nhật chăm sóc hôm nay', enabled: canReadCustomers },

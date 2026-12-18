@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'rea
 import { ArrowDownToLine, Check, ChevronLeft, ChevronRight, CircleAlert, FlaskConical, History, Plus, Save, Tags, Trash2, X } from 'lucide-react';
 import { WorkspaceLayout } from '@/components/workspace-layout';
 import { useCrmSession } from '@/components/crm-session';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 import { AccordionItem } from '@/components/ui/accordion';
 import { Toast } from '@/components/ui/toast';
 import { Badge } from '@/components/ui/badge';
@@ -202,6 +203,7 @@ function LoanProductsWorkspace({
   isAdmin: boolean;
   canReadBranches: boolean;
 }) {
+  const apiMutationVersion = useApiMutationVersion();
   const [products, setProducts] = useState<LoanProduct[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
   const [selectedId, setSelectedId] = useState('');
@@ -348,7 +350,7 @@ function LoanProductsWorkspace({
     if (canReadBranches) {
       void apiRequest<Branch[]>('/access/branches', {}, accessToken).then(setBranches).catch((loadError: unknown) => setError(messageFor(loadError)));
     }
-  }, [accessToken, apiRequest, canReadBranches]);
+  }, [accessToken, apiMutationVersion, apiRequest, canReadBranches]);
 
   useEffect(() => {
     setFormula(null);
@@ -370,7 +372,7 @@ function LoanProductsWorkspace({
       })
       .catch((loadError: unknown) => { if (current) setFormulaError(messageFor(loadError)); });
     return () => { current = false; };
-  }, [accessToken, apiRequest, canManageFormula, selectedProduct?.id, selectedProduct?.currentFormulaVersion]);
+  }, [accessToken, apiMutationVersion, apiRequest, canManageFormula, selectedProduct?.id, selectedProduct?.currentFormulaVersion]);
 
   useEffect(() => {
     const requestId = ++formulaHistoryRequestId.current;
@@ -400,7 +402,7 @@ function LoanProductsWorkspace({
       current = false;
       if (formulaHistoryRequestId.current === requestId) formulaHistoryRequestId.current += 1;
     };
-  }, [accessToken, apiRequest, canManageFormula, formulaHistoryReloadKey, selectedProduct?.id]);
+  }, [accessToken, apiMutationVersion, apiRequest, canManageFormula, formulaHistoryReloadKey, selectedProduct?.id]);
 
   function updateForm(field: keyof ProductForm, value: string) {
     setForm((current) => ({ ...current, [field]: value }));

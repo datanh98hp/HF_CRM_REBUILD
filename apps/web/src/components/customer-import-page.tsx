@@ -33,6 +33,7 @@ import {
 import { WorkspaceLayout } from '@/components/workspace-layout';
 import { useCrmSession } from '@/components/crm-session';
 import { request } from '@/lib/crm-api';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 type ImportReadiness = {
@@ -147,6 +148,7 @@ function formatFileSize(sizeBytes: number): string {
 
 export function CustomerImportPage() {
   const { session } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const [readiness, setReadiness] = useState<ImportReadiness | null>(null);
   const [readinessError, setReadinessError] = useState('');
   const [branches, setBranches] = useState<BranchOption[]>([]);
@@ -211,7 +213,7 @@ export function CustomerImportPage() {
       else setPageError(messageFor(batchesResult.reason, 'Không thể tải lịch sử nhập.'));
     });
     return () => { active = false; };
-  }, [session]);
+  }, [apiMutationVersion, session]);
 
   const hasPendingBatches = batches.some((batch) => ACTIVE_BATCH_STATUSES.has(batch.status));
 

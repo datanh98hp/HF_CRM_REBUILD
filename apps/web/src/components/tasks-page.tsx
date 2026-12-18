@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   CalendarDays,
   Check,
@@ -497,6 +497,7 @@ function TaskQueue({
 
 export function TasksPage() {
   const { session, staff, can } = useCrmSession();
+  const queryClient = useQueryClient();
   const accessToken = session?.accessToken;
   const canReadPlans = can('plans.read');
   const canManageTasks = can('tasks.manage');
@@ -922,7 +923,7 @@ export function TasksPage() {
       if (selectedReplacement) setSelectedTaskId(selectedReplacement.id);
       setTaskDialogOpen(false);
       setNotice('Đã cập nhật công việc.');
-      setRefreshVersion((current) => current + 1);
+      refreshTaskData(true);
     } catch (cause) {
       setTaskFormError(errorMessage(cause, 'Không thể cập nhật công việc.'));
     } finally {
@@ -994,7 +995,7 @@ export function TasksPage() {
       setSelectedTaskId(created[0].id);
       setTaskDialogOpen(false);
       setNotice(`Đã tạo công việc cho ${created.length} nhân viên.`);
-      setRefreshVersion((current) => current + 1);
+      refreshTaskData(true);
     } catch (cause) {
       setTaskFormError(errorMessage(cause, 'Không thể tạo công việc.'));
     } finally {
@@ -1076,7 +1077,7 @@ export function TasksPage() {
       setSelectedEvidenceFiles([]);
       setResultDialogOpen(false);
       setNotice('Đã nộp kết quả mới. Kết quả đang chờ xác minh.');
-      setRefreshVersion((current) => current + 1);
+      refreshTaskData(true);
     } catch (cause) {
       setResultFormError(errorMessage(cause, 'Không thể nộp kết quả.'));
     } finally {
@@ -1103,7 +1104,7 @@ export function TasksPage() {
         : status === 'NEEDS_INFO'
           ? 'Đã yêu cầu bổ sung kết quả.'
           : 'Đã từ chối kết quả.');
-      setRefreshVersion((current) => current + 1);
+      refreshTaskData(true);
     } catch (cause) {
       setActionError(errorMessage(cause, 'Không thể cập nhật trạng thái xác minh.'));
     } finally {
@@ -1156,6 +1157,7 @@ export function TasksPage() {
       })));
       setEvidenceDeletionTarget(null);
       setNotice('Đã xóa tệp minh chứng khỏi các kết quả đính kèm.');
+      refreshTaskData(true);
     } catch (cause) {
       setEvidenceDeleteError(errorMessage(cause, 'Không thể xóa tệp minh chứng.'));
     } finally {
@@ -1180,7 +1182,14 @@ export function TasksPage() {
 
   function refreshAll() {
     setNotice('');
-    void tasksQuery.refetch();
+    refreshTaskData();
+  }
+
+  function refreshTaskData(alreadyInvalidated = false) {
+    if (!alreadyInvalidated) {
+      void queryClient.invalidateQueries({ queryKey: ['plan-tasks'] });
+      void queryClient.invalidateQueries({ queryKey: ['task-calendar'] });
+    }
     setRefreshVersion((current) => current + 1);
   }
 

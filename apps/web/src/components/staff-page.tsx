@@ -22,10 +22,12 @@ import { WorkspaceLayout } from '@/components/workspace-layout';
 import { useCrmSession } from '@/components/crm-session';
 import { BranchOption, displayRoleName, ManagedUser, RoleOption } from '@/lib/crm-access';
 import { request } from '@/lib/crm-api';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 export function StaffPage() {
   const router = useRouter();
   const { session, staff, can, busy, setBusy, error, setError, notice, setNotice } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const [users, setUsers] = useState<ManagedUser[]>([]);
   const [targetUserId, setTargetUserId] = useState('');
   const [roles, setRoles] = useState<RoleOption[]>([]);
@@ -82,7 +84,7 @@ export function StaffPage() {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [canReadBranches, canReadRoles, session, setError]);
+  }, [apiMutationVersion, canReadBranches, canReadRoles, session, setError]);
 
   useEffect(() => {
     if (!targetUserId || !users.some(({ id }) => id === targetUserId)) return;

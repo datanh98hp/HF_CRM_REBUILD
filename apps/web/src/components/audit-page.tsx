@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Toast } from '@/components/ui/toast';
 import { downloadFile, request } from '@/lib/crm-api';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 type AuditEvent = { id: string; actorId: string | null; action: string; targetType: string; targetId: string | null; reason: string | null; beforeState: unknown; afterState: unknown; createdAt: string };
 type AuditPageResult = { items: AuditEvent[]; page: number; pageSize: number; total: number; totalPages: number };
@@ -31,6 +32,7 @@ function queryString(values: Record<string, string | number | undefined>) {
 
 export function AuditPage() {
   const { session, staff, can } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const maskCustomerPhone = Boolean(staff?.roles.some(({ key }) => key === 'ADVISING' || key === 'MANAGE'));
   const [tab, setTab] = useState<Tab>('audit');
   const [filters, setFilters] = useState<Filters>(emptyFilters);
@@ -57,7 +59,7 @@ export function AuditPage() {
     }
     catch (e) { setError(e instanceof Error ? e.message : 'Không thể tải nhật ký.'); }
     finally { setBusy(false); }
-  }, [session, pageSize]);
+  }, [apiMutationVersion, session, pageSize]);
 
   const loadCare = useCallback(async (nextPage: number, activeFilters: Filters, rowsPerPage = pageSize) => {
     if (!session) return;
@@ -70,7 +72,7 @@ export function AuditPage() {
     }
     catch (e) { setError(e instanceof Error ? e.message : 'Không thể tải lịch sử chăm sóc.'); }
     finally { setBusy(false); }
-  }, [session, pageSize]);
+  }, [apiMutationVersion, session, pageSize]);
 
   useEffect(() => {
     if (!session || !staff) {
@@ -133,7 +135,7 @@ export function AuditPage() {
         if (active) setUsersLoading(false);
       });
     return () => { active = false; };
-  }, [session, staff, can]);
+  }, [apiMutationVersion, session, staff, can]);
 
   useEffect(() => {
     if (tab === 'audit') void loadAudit(1, appliedFilters);

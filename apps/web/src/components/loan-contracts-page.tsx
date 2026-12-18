@@ -19,6 +19,7 @@ import {
   loanContractStatusOptions,
 } from '@/lib/loan-contract-status';
 import { useSearchParams } from 'next/navigation';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 type Contract = {
   id: string;
@@ -149,6 +150,7 @@ function ContractWorkspace({
   canManageDocuments: boolean;
   canUploadDocuments: boolean;
 }) {
+  const apiMutationVersion = useApiMutationVersion();
   const searchParams = useSearchParams();
   const requestedContractId = searchParams.get('contractId');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -235,7 +237,7 @@ function ContractWorkspace({
         if (version === requestVersion.current) setLoading(false);
       });
     return () => { requestVersion.current += 1; };
-  }, [accessToken, apiRequest, cursor, isMobileLayout, pageSize, reloadVersion, requestedContractId, searchFilter, statusFilter]);
+  }, [accessToken, apiMutationVersion, apiRequest, cursor, isMobileLayout, pageSize, reloadVersion, requestedContractId, searchFilter, statusFilter]);
 
   useEffect(() => {
     if (!selectedId) {
@@ -266,7 +268,7 @@ function ContractWorkspace({
       })
       .finally(() => { if (version === detailRequestVersion.current) setHistoryLoading(false); });
     return () => { detailRequestVersion.current += 1; };
-  }, [accessToken, apiRequest, reloadVersion, selectedId]);
+  }, [accessToken, apiMutationVersion, apiRequest, reloadVersion, selectedId]);
 
   function changeStatusFilter(value: string) {
     setStatusFilter(value);

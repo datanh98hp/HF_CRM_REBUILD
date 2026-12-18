@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { WorkspaceLayout } from '@/components/workspace-layout';
 import { Toast } from '@/components/ui/toast';
 import { useCrmSession } from '@/components/crm-session';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 import { request } from '@/lib/crm-api';
 import { formatVndAmount } from '@/lib/currency';
 
@@ -471,6 +472,7 @@ function ReportTable({ table }: { table: ReportPayload['table'] }) {
 
 export function ReportsPage({ reportType }: { reportType: ReportType }) {
   const { session } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const [period, setPeriod] = useState<ReportPeriod>('month');
   const [offset, setOffset] = useState(0);
   const [branchId, setBranchId] = useState('');
@@ -499,7 +501,7 @@ export function ReportsPage({ reportType }: { reportType: ReportType }) {
         if (active) setLoading(false);
       });
     return () => { active = false; };
-  }, [adviserId, branchId, offset, period, reloadKey, reportType, session?.accessToken]);
+  }, [adviserId, apiMutationVersion, branchId, offset, period, reloadKey, reportType, session?.accessToken]);
 
   const isCurrentPeriod = offset === 0;
   const statusHeading = useMemo(() => {

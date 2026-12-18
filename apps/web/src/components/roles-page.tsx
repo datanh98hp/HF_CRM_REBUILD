@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Fragment } from 'react';
 import { useRouter } from 'next/navigation';
 import { Plus } from 'lucide-react';
@@ -30,13 +30,16 @@ import {
   toRolePermissionInput,
 } from '@/lib/crm-access';
 import { request } from '@/lib/crm-api';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 export function RolesPage() {
   const router = useRouter();
   const { session, can, busy, setBusy, error, setError, notice, setNotice } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const [roles, setRoles] = useState<RoleOption[]>([]);
   const [permissionCatalog, setPermissionCatalog] = useState<PermissionOption[]>([]);
   const [selectedRoleKey, setSelectedRoleKey] = useState('');
+  const selectedRoleKeyRef = useRef(selectedRoleKey);
   const [requestedRoleId, setRequestedRoleId] = useState('');
   const [rolePermissionDraft, setRolePermissionDraft] = useState<RolePermission[]>([]);
   const [newRoleKey, setNewRoleKey] = useState('CUSTOM_');
@@ -54,6 +57,10 @@ export function RolesPage() {
   }, []);
 
   useEffect(() => {
+    selectedRoleKeyRef.current = selectedRoleKey;
+  }, [selectedRoleKey]);
+
+  useEffect(() => {
     if (!session) return;
     let active = true;
     void Promise.all([
@@ -65,18 +72,18 @@ export function RolesPage() {
       if (!active) return;
       setRoles(nextRoles);
       setPermissionCatalog(nextPermissions);
-      const firstRole = nextRoles.find((role) => role.key !== 'OPERATOR') ?? nextRoles[0];
-      if (firstRole) {
-        setSelectedRoleKey(firstRole.key);
-        setRolePermissionDraft(toRolePermissionInput(firstRole.permissions));
-      }
+      const selected = nextRoles.find((role) => role.key === selectedRoleKeyRef.current)
+        ?? nextRoles.find((role) => role.key !== 'OPERATOR')
+        ?? nextRoles[0];
+      setSelectedRoleKey(selected?.key ?? '');
+      setRolePermissionDraft(toRolePermissionInput(selected?.permissions ?? []));
     }).catch((cause: unknown) => {
       if (active) setError(cause instanceof Error ? cause.message : 'Không thể tải vai trò và quyền.');
     }).finally(() => {
       if (active) setLoading(false);
     });
     return () => { active = false; };
-  }, [canReadPermissions, session, setError]);
+  }, [apiMutationVersion, canReadPermissions, session, setError]);
 
   useEffect(() => {
     const role = roles.find(({ id, key }) => id === requestedRoleId || key === requestedRoleId);

@@ -18,6 +18,7 @@ import { WorkspaceLayout } from '@/components/workspace-layout';
 import { useCrmSession } from '@/components/crm-session';
 import { request } from '@/lib/crm-api';
 import { Toast } from '@/components/ui/toast';
+import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 type CatalogItem = {
   id: string;
@@ -47,6 +48,7 @@ function formatDate(value: string) {
 
 export function PlanMetricCatalogPage() {
   const { session, staff, can } = useCrmSession();
+  const apiMutationVersion = useApiMutationVersion();
   const accessToken = session?.accessToken;
   const canReadCatalog = can('plans.read');
   const canManageCatalog = Boolean(
@@ -75,10 +77,10 @@ export function PlanMetricCatalogPage() {
 
   useEffect(() => {
     let active = true;
-    setItems([]);
-    setSelectedId(null);
     setError('');
     if (!accessToken || !canReadCatalog) {
+      setItems([]);
+      setSelectedId(null);
       setLoading(false);
       return () => { active = false; };
     }
@@ -91,7 +93,9 @@ export function PlanMetricCatalogPage() {
           Number(b.isActive) - Number(a.isActive) || a.name.localeCompare(b.name, 'vi'),
         );
         setItems(sortedItems);
-        setSelectedId(sortedItems[0]?.id ?? null);
+        setSelectedId((current) => current && sortedItems.some((item) => item.id === current)
+          ? current
+          : sortedItems[0]?.id ?? null);
       })
       .catch((cause: unknown) => {
         if (active) setError(errorMessage(cause, 'Không thể tải danh mục KPI.'));
@@ -101,7 +105,7 @@ export function PlanMetricCatalogPage() {
       });
 
     return () => { active = false; };
-  }, [accessToken, canReadCatalog, requestVersion]);
+  }, [accessToken, apiMutationVersion, canReadCatalog, requestVersion]);
 
   useEffect(() => {
     if (requestedMetricId && items.some(({ id }) => id === requestedMetricId)) {

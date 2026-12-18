@@ -114,6 +114,8 @@ const emptyProductForm: ProductForm = {
   branchId: '', code: '', name: '', loanType: '', source: '', description: '', sourceUrl: '', thumbnailUrl: '',
   minTermMonths: '', maxTermMonths: '', minAmount: '', maxAmount: '', annualInterestRate: '',
 };
+const defaultInterestFormula = 'principal * annualRatePercent / 100 * termMonths / 12';
+const defaultMonthlyPaymentFormula = '(principal + principal * annualRatePercent / 100 * termMonths / 12) / termMonths';
 
 function formatCurrency(value: string) {
   return formatVndAmount(value);
@@ -356,9 +358,15 @@ function LoanProductsWorkspace({
   useEffect(() => {
     setFormula(null);
     setFormulaError('');
-    if (!selectedProduct || !canManageFormula || selectedProduct.currentFormulaVersion === 0) {
+    if (!selectedProduct || !canManageFormula) {
       setInterestFormula('');
       setMonthlyPaymentFormula('');
+      setVariablesJson('[]');
+      return;
+    }
+    if (selectedProduct.currentFormulaVersion === 0) {
+      setInterestFormula(defaultInterestFormula);
+      setMonthlyPaymentFormula(defaultMonthlyPaymentFormula);
       setVariablesJson('[]');
       return;
     }
@@ -930,8 +938,8 @@ function LoanProductsWorkspace({
               {canManageFormula && <section className="p-4 sm:p-5" aria-labelledby="formula-heading">
                 <div className="mb-4 flex items-start justify-between gap-3"><div><h3 id="formula-heading" className="font-semibold text-slate-950">Công thức tính * - (Đang áp dụng lãi suất cố định / năm)</h3><p className="mt-1 text-sm text-slate-600">{selectedProduct.currentFormulaVersion ? `Phiên bản hiện hành ${selectedProduct.currentFormulaVersion}` : 'Chưa có phiên bản công thức'}</p></div><FlaskConical aria-hidden="true" className="size-4 text-slate-500" /></div>
                 <form onSubmit={saveFormula} className="grid grid-cols-1 gap-3">
-                    <ProductField label="Công thức lãi *"><Input className={`${inputClass} font-mono`} value={interestFormula} onChange={(event) => setInterestFormula(event.target.value)} placeholder="principal * annualRatePercent / 100" required /></ProductField>
-                    <ProductField label="Công thức khoản trả tháng *"><Input className={`${inputClass} font-mono`} value={monthlyPaymentFormula} onChange={(event) => setMonthlyPaymentFormula(event.target.value)} placeholder="Nhập biểu thức đã được phê duyệt" required /></ProductField>
+                    <ProductField label="Công thức lãi *"><Input className={`${inputClass} font-mono`} value={interestFormula} onChange={(event) => setInterestFormula(event.target.value)} required /></ProductField>
+                    <ProductField label="Công thức khoản trả tháng *"><Input className={`${inputClass} font-mono`} value={monthlyPaymentFormula} onChange={(event) => setMonthlyPaymentFormula(event.target.value)} required /></ProductField>
                     <label className="grid gap-1.5 text-sm font-medium text-slate-800">Biến bổ sung (JSON)<textarea className="min-h-28 rounded-lg border border-input bg-white px-3 py-2 font-mono text-base focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm" value={variablesJson} onChange={(event) => setVariablesJson(event.target.value)} aria-invalid={Boolean(formulaError)} /></label>
                     <AccordionItem title="Cách sử dụng biến và công thức">
                       <div className="grid gap-3">

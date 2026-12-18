@@ -95,6 +95,8 @@ function contractDateCode(now = new Date()): string {
 }
 
 const paymentMethodValues = ['MONTHLY_INTEREST_PRINCIPAL_END', 'PRINCIPAL_AND_INTEREST', 'PRINCIPAL_GRACE'] as const;
+const defaultLoanInterestFormula = 'principal * annualRatePercent / 100 * termMonths / 12';
+const defaultLoanMonthlyPaymentFormula = '(principal + principal * annualRatePercent / 100 * termMonths / 12) / termMonths';
 
 function isRealEstateLoanType(value: string | null | undefined) {
   const normalized = (value ?? '').replace(/[đĐ]/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('vi-VN');
@@ -1192,16 +1194,33 @@ export class CustomersService {
           },
           include: { branch: { select: { id: true, code: true, name: true } } },
         });
+        validateLoanFormula(defaultLoanInterestFormula, []);
+        validateLoanFormula(defaultLoanMonthlyPaymentFormula, []);
+        await tx.loanProductFormulaVersion.create({
+          data: {
+            productId: created.id,
+            version: 1,
+            interestFormula: defaultLoanInterestFormula,
+            monthlyPaymentFormula: defaultLoanMonthlyPaymentFormula,
+            variables: [],
+            createdById: actor.id,
+          },
+        });
+        const productWithFormula = await tx.loanProduct.update({
+          where: { id: created.id },
+          data: { currentFormulaVersion: 1 },
+          include: { branch: { select: { id: true, code: true, name: true } } },
+        });
         await this.audit.write(tx, {
           actor,
           action: 'loan_product.created',
           targetType: 'loan_product',
           targetId: created.id,
           branchId,
-          afterState: { code: created.code, name: created.name, status: created.status },
+          afterState: { code: created.code, name: created.name, status: created.status, formulaVersion: 1 },
           requestId: requestId(request),
         });
-        return created;
+        return productWithFormula;
       });
       return this.serializeLoanProduct(product);
     } catch (error) {

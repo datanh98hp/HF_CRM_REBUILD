@@ -92,21 +92,6 @@ const customerStatusSeed = [
   ['CONVERTED', 'Đã có khoản vay', 'green', 9, true],
   ['PROCESSED', 'Đã xử lý', 'green', 10, false],
 ];
-const customerStatusTransitionSeed = [
-  ['NEW', 'ASSIGNED', false],
-  ['ASSIGNED', 'CONTACTED', false],
-  ['CONTACTED', 'NO_ANSWER', false],
-  ['CONTACTED', 'INTERESTED', false],
-  ['CONTACTED', 'FOLLOW_UP', false],
-  ['CONTACTED', 'QUALIFIED', false],
-  ['INTERESTED', 'QUALIFIED', true],
-  ['FOLLOW_UP', 'QUALIFIED', true],
-  ['QUALIFIED', 'IN_PROGRESS', false],
-  ['QUALIFIED', 'REJECTED', false],
-  ['IN_PROGRESS', 'CONVERTED', true],
-  ['IN_PROGRESS', 'PROCESSED', true],
-];
-
 async function seedCustomerStatusWorkflow(tx) {
   for (const [code, name, color, sortOrder, isSystem] of customerStatusSeed) {
     await tx.customerStatusDefinition.upsert({
@@ -116,24 +101,11 @@ async function seedCustomerStatusWorkflow(tx) {
     });
   }
 
-  if (await tx.customerStatusTransition.count() === 0) {
-    await tx.customerStatusTransition.createMany({
-      data: customerStatusTransitionSeed.map(([fromCode, toCode, requiresReason]) => ({ fromCode, toCode, requiresReason })),
-      skipDuplicates: true,
-    });
-    await tx.customerStatusWorkflowConfig.upsert({
-      where: { id: 1 },
-      create: { id: 1, isEnforced: true },
-      update: { isEnforced: true },
-    });
-    process.stdout.write(`Seeded ${customerStatusTransitionSeed.length} customer status transitions.\n`);
-  } else {
-    await tx.customerStatusWorkflowConfig.upsert({
-      where: { id: 1 },
-      create: { id: 1, isEnforced: false },
-      update: {},
-    });
-  }
+  await tx.customerStatusWorkflowConfig.upsert({
+    where: { id: 1 },
+    create: { id: 1, isEnforced: false },
+    update: {},
+  });
 }
 
 async function seedProductionLoanRequest(tx, createdById) {
@@ -204,7 +176,7 @@ async function ensureSampleUser(tx, username, displayName, role, branch, created
   return user;
 }
 
-async function seedUnassignedRoleAccounts(tx, systemRoles) {
+async function seedRoleTestAccounts(tx, systemRoles) {
   if (!roleTestAccountsEnabled) return;
 
   let createdCount = 0;
@@ -238,7 +210,7 @@ async function seedUnassignedRoleAccounts(tx, systemRoles) {
   }
 
   process.stdout.write(
-    `Created ${createdCount} and updated ${updatedCount} unassigned role test account(s); passwords require changing at first login.\n`,
+    `Created ${createdCount} and updated ${updatedCount} role test account(s); passwords require changing at first login.\n`,
   );
 }
 
@@ -300,14 +272,51 @@ async function ensureSampleBranch(tx, roles, createdById) {
   return { primary: branch, secondary: branch };
 }
 
-async function seedDevelopmentPlans(tx, createdById) {
-  if (!sampleDataEnabled || await tx.plan.count() > 0) return;
-
-  const branches = await tx.branch.findMany({
-    where: { status: BranchStatus.ACTIVE },
-    orderBy: { code: 'asc' },
-    take: 2,
+async function ensureDemoBranch(tx, roles, createdById) {
+  const managerRole = roles.get('MANAGE');
+  const manager = await tx.user.findUnique({ where: { username: 'seed.manage' } });
+  if (!managerRole || !manager) throw new Error('MANAGE role test account is required to seed the demo branch');
+  const branch = await tx.branch.upsert({
+    where: { code: 'DEMO-HCM' },
+    create: {
+      id: 'bca1f523-fd92-4a81-83ca-68a7a4be4101',
+      code: 'DEMO-HCM',
+      name: 'Chi nhÃ¡nh máº«u Há»“ ChÃ­ Minh',
+      managerUserId: manager.id,
+      status: BranchStatus.ACTIVE,
+    },
+    update: { managerUserId: manager.id, status: BranchStatus.ACTIVE },
   });
+  await ensureSampleUser(tx, manager.username, manager.displayName, managerRole, branch, createdById);
+  return branch;
+}
+
+async function grantGlobalSampleRoles(tx, roles) {
+  for (const roleKey of ['OPERATOR', 'ADMIN']) {
+    const user = await tx.user.findUnique({ where: { username: `seed.${roleKey.toLowerCase()}` } });
+    const role = roles.get(roleKey);
+    if (!user || user.status !== 'ACTIVE' || !role) continue;
+    const existing = await tx.userRoleGrant.findUnique({
+      where: { userId_roleId_scopeAnchor: { userId: user.id, roleId: role.id, scopeAnchor: 'GLOBAL' } },
+    });
+    if (!existing) {
+      await tx.userRoleGrant.create({
+        data: { userId: user.id, roleId: role.id, scopeAnchor: 'GLOBAL' },
+      });
+    }
+  }
+}
+
+async function seedDevelopmentPlans(tx, createdById) {
+  if (!sampleDataEnabled) return;
+
+  const demoBranch = await tx.branch.findUnique({ where: { code: 'DEMO-HCM' } });
+  const otherBranches = await tx.branch.findMany({
+    where: { status: BranchStatus.ACTIVE, ...(demoBranch ? { id: { not: demoBranch.id } } : {}) },
+    orderBy: { code: 'asc' },
+    take: 1,
+  });
+  const branches = [demoBranch, ...otherBranches].filter(Boolean);
   if (branches.length === 0) {
     process.stdout.write('Skipped demo plans: no active branch is available.\n');
     return;
@@ -367,6 +376,7 @@ async function seedDevelopmentPlans(tx, createdById) {
   ];
 
   for (const fixture of fixtures) {
+    if (await tx.plan.findUnique({ where: { id: fixture.id }, select: { id: true } })) continue;
     await tx.plan.create({
       data: {
         id: fixture.id,
@@ -543,7 +553,7 @@ async function seedCustomerRelations(tx, customers, branch, adviser, createdById
 async function seedLoanRecords(tx, customers, branch, createdById) {
   if (customers.length < 2) return;
 
-  if (await tx.loanRequest.count() === 0) {
+  {
     await tx.loanRequest.createMany({
       data: [
         {
@@ -567,11 +577,12 @@ async function seedLoanRecords(tx, customers, branch, createdById) {
           recordedById: createdById,
         },
       ],
+      skipDuplicates: true,
     });
     process.stdout.write('Seeded two sample loan requests.\n');
   }
 
-  if (await tx.loanContract.count() === 0) {
+  {
     await tx.loanContract.createMany({
       data: [
         {
@@ -601,6 +612,7 @@ async function seedLoanRecords(tx, customers, branch, createdById) {
           createdById,
         },
       ],
+      skipDuplicates: true,
     });
     process.stdout.write('Seeded two sample loan contracts.\n');
   }
@@ -672,7 +684,7 @@ async function seedTasks(tx, roles, createdById, branch, adviser) {
   }
 
   const metric = plan.metrics[0];
-  if (await tx.task.count() === 0) {
+  {
     await tx.task.createMany({
       data: [
         {
@@ -712,6 +724,7 @@ async function seedTasks(tx, roles, createdById, branch, adviser) {
           status: TaskStatus.COMPLETED,
         },
       ],
+      skipDuplicates: true,
     });
     process.stdout.write('Seeded three sample tasks.\n');
   }
@@ -790,10 +803,16 @@ async function seedTasks(tx, roles, createdById, branch, adviser) {
 
 async function seedBusinessSamples(tx, roles, createdById) {
   if (!sampleDataEnabled) return;
-  const branches = await ensureSampleBranch(tx, roles, createdById);
-  if (!branches) return;
+  const demoBranch = await ensureDemoBranch(tx, roles, createdById);
+  const activeBranches = await ensureSampleBranch(tx, roles, createdById);
+  if (!activeBranches) return;
+  const branches = { ...activeBranches, primary: demoBranch };
+  await grantGlobalSampleRoles(tx, roles);
 
   await seedDevelopmentPlans(tx, createdById);
+  const sampleAdviserRole = roles.get('ADVISING');
+  if (!sampleAdviserRole) throw new Error('ADVISING system role is required to seed business samples');
+  await ensureSampleUser(tx, 'seed.advising', 'Adviser (seed)', sampleAdviserRole, branches.primary, createdById);
   const manager = branches.primary.managerUserId
     ? await tx.user.findUnique({ where: { id: branches.primary.managerUserId } })
     : null;
@@ -879,7 +898,7 @@ try {
       }
     }
 
-    await seedUnassignedRoleAccounts(tx, systemRoles);
+    await seedRoleTestAccounts(tx, systemRoles);
 
     let admin = await tx.user.findUnique({ where: { username } });
     let createdAdmin = false;

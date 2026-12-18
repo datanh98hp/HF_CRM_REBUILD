@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/select';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/currency-input';
 import { Download, FileText, History, Phone, Trash2, Upload, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { AccordionItem } from '@/components/ui/accordion';
@@ -33,6 +34,7 @@ import { loanContractStatusLabel } from '@/lib/loan-contract-status-config';
 import { LoanContractStatusBadge } from '@/lib/loan-contract-status';
 import { formatVndAmount } from '@/lib/currency';
 import { loanTypeOptions } from '@/lib/loan-type-options';
+import { loanPaymentMethods, loanPaymentMethodLabel, supportsPrincipalGrace } from '@/lib/loan-payment-method';
 import { useCrmSession } from '@/components/crm-session';
 
 type Request = <T>(path: string, options?: RequestInit, accessToken?: string) => Promise<T>;
@@ -238,6 +240,8 @@ type Contract = {
   packageVersion: string | null;
   loanType: string | null;
   termMonths: number | null;
+  paymentMethod: string | null;
+  principalGraceMonths: number | null;
   loanAmount: string | null;
   annualInterestRate: string | null;
   interestAmount: string | null;
@@ -276,7 +280,7 @@ type ContractHistoryItem = {
   changedBy: { displayName: string; username: string | null } | null;
   createdAt: string;
 };
-type LoanProductOption = { id: string; code: string; name: string; status: string; minAmount: string | null; maxAmount: string | null; minTermMonths: number; maxTermMonths: number };
+type LoanProductOption = { id: string; code: string; name: string; loanType: string; status: string; minAmount: string | null; maxAmount: string | null; minTermMonths: number; maxTermMonths: number };
 type LoanCalculation = { productId: string; formulaVersion: number; inputs: Record<string, string>; outputs: { interestAmount: string; monthlyPayment: string; totalRepayment: string } };
 type FormulaInputDefinition = { key: string; label: string; min: string; max: string; defaultValue: string };
 type Assignment = {
@@ -524,6 +528,8 @@ function ContractDetailsDialog({
   const [editLoanType, setEditLoanType] = useState('');
   const [editLoanAmount, setEditLoanAmount] = useState('');
   const [editTermMonths, setEditTermMonths] = useState('');
+  const [editPaymentMethod, setEditPaymentMethod] = useState('');
+  const [editPrincipalGraceMonths, setEditPrincipalGraceMonths] = useState('');
   const [pendingContractDocument, setPendingContractDocument] = useState<File | null>(null);
   const [uploadingContractDocument, setUploadingContractDocument] = useState(false);
   const [contractDocumentUploadError, setContractDocumentUploadError] = useState('');
@@ -688,6 +694,8 @@ function ContractDetailsDialog({
     setEditLoanType(contract.loanType ?? '');
     setEditLoanAmount(contract.loanAmount ?? '');
     setEditTermMonths(contract.termMonths === null ? '' : String(contract.termMonths));
+    setEditPaymentMethod(supportsPrincipalGrace(`${contract.loanProduct?.name ?? contract.packageName} ${contract.loanProduct?.loanType ?? contract.loanType ?? ''}`) ? 'PRINCIPAL_GRACE' : contract.paymentMethod ?? '');
+    setEditPrincipalGraceMonths(contract.principalGraceMonths ? String(contract.principalGraceMonths) : '');
     setEditError('');
     setEditing(true);
   }
@@ -697,6 +705,10 @@ function ContractDetailsDialog({
     if (!contract || !isEditable) return;
     if (!editLoanType.trim()) {
       setEditError('Vui lòng nhập hoặc chọn loại khoản vay.');
+      return;
+    }
+    if (supportsPrincipalGrace(`${editPackageName} ${editLoanType}`) && (!editPrincipalGraceMonths || editPaymentMethod !== 'PRINCIPAL_GRACE')) {
+      setEditError('Khoản vay Bất động sản bắt buộc chọn ân hạn gốc 12 hoặc 24 tháng.');
       return;
     }
     setSavingEdit(true);
@@ -711,6 +723,8 @@ function ContractDetailsDialog({
           loanType: editLoanType.trim(),
           loanAmount: editLoanAmount.trim() || null,
           termMonths: editTermMonths ? Number(editTermMonths) : null,
+          paymentMethod: editPaymentMethod || null,
+          principalGraceMonths: editPaymentMethod === 'PRINCIPAL_GRACE' ? Number(editPrincipalGraceMonths) : null,
         }),
       }, accessToken);
       onContractUpdated(updated);
@@ -754,6 +768,7 @@ function ContractDetailsDialog({
                   ['Loại khoản vay', contract.loanProduct?.loanType ?? contract.loanType ?? '—'],
                   ['Số tiền vay', contract.loanAmount ? `${formatMoney(contract.loanAmount)} ₫` : '—'],
                   ['Kỳ hạn', contract.termMonths ? `${contract.termMonths} tháng` : '—'],
+                  ['Phương thức thanh toán', loanPaymentMethodLabel(contract.paymentMethod, contract.principalGraceMonths)],
                   ['Lãi suất năm', contract.annualInterestRate
                     ? `${Number(contract.annualInterestRate).toLocaleString('vi-VN')}%`
                     : contract.loanProduct?.annualInterestRate
@@ -805,7 +820,12 @@ function ContractDetailsDialog({
                     Loại khoản vay
                     <input
                       value={editLoanType}
-                      onChange={(event) => setEditLoanType(event.target.value)}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setEditLoanType(value);
+                        if (supportsPrincipalGrace(`${editPackageName} ${value}`)) setEditPaymentMethod('PRINCIPAL_GRACE');
+                        else if (editPaymentMethod === 'PRINCIPAL_GRACE') { setEditPaymentMethod(''); setEditPrincipalGraceMonths(''); }
+                      }}
                       required
                       minLength={2}
                       maxLength={120}
@@ -817,7 +837,12 @@ function ContractDetailsDialog({
                     Loại khoản vay
                     <input
                       value={editLoanType}
-                      onChange={(event) => setEditLoanType(event.target.value)}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setEditLoanType(value);
+                        if (supportsPrincipalGrace(`${editPackageName} ${value}`)) setEditPaymentMethod('PRINCIPAL_GRACE');
+                        else if (editPaymentMethod === 'PRINCIPAL_GRACE') { setEditPaymentMethod(''); setEditPrincipalGraceMonths(''); }
+                      }}
                       required
                       minLength={2}
                       maxLength={120}
@@ -828,7 +853,14 @@ function ContractDetailsDialog({
                   <label className="grid gap-1 text-xs font-medium text-slate-700">
                     Loại khoản vay
                     <Select value={editLoanType || undefined} onValueChange={(value) => {
-                      if (typeof value === 'string') setEditLoanType(value);
+                      if (typeof value === 'string') {
+                        setEditLoanType(value);
+                        if (supportsPrincipalGrace(`${editPackageName} ${value}`)) setEditPaymentMethod('PRINCIPAL_GRACE');
+                        else if (editPaymentMethod === 'PRINCIPAL_GRACE') {
+                          setEditPaymentMethod('');
+                          setEditPrincipalGraceMonths('');
+                        }
+                      }
                     }}>
                       <SelectTrigger className="h-10 w-full bg-white"><SelectValue placeholder="Chọn loại khoản vay" /></SelectTrigger>
                       <SelectContent align="start">{loanTypeOptions.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}</SelectContent>
@@ -837,13 +869,9 @@ function ContractDetailsDialog({
                 )}
                 <label className="grid gap-1 text-xs font-medium text-slate-700">
                   Số tiền vay (₫)
-                  <input
+                  <CurrencyInput
                     value={editLoanAmount}
-                    onChange={(event) => setEditLoanAmount(event.target.value)}
-                    type="number"
-                    min={contract.loanProduct?.minAmount ?? '0'}
-                    max={contract.loanProduct?.maxAmount ?? undefined}
-                    step="0.01"
+                    onValueChange={setEditLoanAmount}
                     required={isCatalogContract}
                     className={editInputClass}
                   />
@@ -861,6 +889,19 @@ function ContractDetailsDialog({
                     className={editInputClass}
                   />
                 </label>
+                {supportsPrincipalGrace(`${editPackageName} ${editLoanType}`) ? <div className="grid gap-2 text-xs font-medium text-slate-700">
+                  <span>Phương thức thanh toán</span>
+                  <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800">Ân hạn gốc (BĐS / Hoàn vốn BĐS)</div>
+                  <span>Thời gian ân hạn gốc *</span>
+                  <div className="flex flex-wrap gap-4">
+                    {[12, 24].map((months) => <label key={months} className="inline-flex items-center gap-2 font-normal"><input type="checkbox" checked={editPrincipalGraceMonths === String(months)} onChange={(event) => setEditPrincipalGraceMonths(event.target.checked ? String(months) : '')} />{months} tháng</label>)}
+                  </div>
+                </div> : <label className="grid gap-1 text-xs font-medium text-slate-700">Phương thức thanh toán
+                  <select value={editPaymentMethod} onChange={(event) => setEditPaymentMethod(event.target.value)} className={editInputClass}>
+                    <option value="">Chọn phương thức thanh toán</option>
+                    {loanPaymentMethods.filter((method) => method.value !== 'PRINCIPAL_GRACE').map((method) => <option key={method.value} value={method.value}>{method.label}</option>)}
+                  </select>
+                </label>}
                 <p className="text-xs text-slate-600">Sau khi lưu, hợp đồng sẽ được chuyển về trạng thái Chờ duyệt.</p>
                 {editError && <p role="alert" className="text-sm text-red-700">{editError}</p>}
               </form>
@@ -1117,6 +1158,8 @@ export function CustomerWorkspace({
   const [contractProductId, setContractProductId] = useState('');
   const [contractLoanRequestId, setContractLoanRequestId] = useState('');
   const [contractLoanAmount, setContractLoanAmount] = useState('');
+  const [paymentMethod, setPaymentMethod] = useState('');
+  const [principalGraceMonths, setPrincipalGraceMonths] = useState('');
   const [contractDocument, setContractDocument] = useState<File | null>(null);
   const [formulaVariables, setFormulaVariables] = useState<FormulaInputDefinition[]>([]);
   const [formulaInputs, setFormulaInputs] = useState<Record<string, string>>({});
@@ -1996,6 +2039,11 @@ export function CustomerWorkspace({
       setError('Vui lòng chọn loại khoản vay.');
       return;
     }
+    const effectiveLoanType = contractProduct?.loanType ?? loanType;
+    if (supportsPrincipalGrace(`${contractProduct?.name ?? packageName} ${effectiveLoanType}`) && (!principalGraceMonths || paymentMethod !== 'PRINCIPAL_GRACE')) {
+      setError('Khoản vay Bất động sản bắt buộc chọn ân hạn gốc 12 hoặc 24 tháng.');
+      return;
+    }
     if (contractAmountError || contractTermError || (contractProduct && hasFormulaInputErrors)) return;
     if (contractDocumentError) {
       setError(contractDocumentError);
@@ -2022,7 +2070,14 @@ export function CustomerWorkspace({
             loanAmount: contractLoanAmount,
             termMonths: Number(termMonths),
             formulaInputs: contractFormulaInputs,
-          } : { packageName, loanType: loanType || undefined, termMonths: termMonths ? Number(termMonths) : undefined }),
+          } : {
+            packageName,
+            loanType: loanType || undefined,
+            termMonths: termMonths ? Number(termMonths) : undefined,
+            loanAmount: contractLoanAmount || undefined,
+          }),
+          paymentMethod: paymentMethod || undefined,
+          principalGraceMonths: paymentMethod === 'PRINCIPAL_GRACE' ? Number(principalGraceMonths) : undefined,
           contractNumber,
         }),
       }, accessToken);
@@ -2035,6 +2090,8 @@ export function CustomerWorkspace({
       setContractProductId('');
       setContractLoanRequestId('');
       setContractLoanAmount('');
+      setPaymentMethod('');
+      setPrincipalGraceMonths('');
       setContractDocument(null);
       setFormulaVariables([]);
       setFormulaInputs({});
@@ -2974,7 +3031,7 @@ export function CustomerWorkspace({
                               </Select>
                             </label>}
                             <label className="grid gap-1 text-xs font-medium text-slate-700">Số tiền mong muốn (₫)
-                              <input value={requestAmount} onChange={(event) => setRequestAmount(event.target.value)} type="number" min={selectedRequestProduct?.minAmount ?? '0'} max={selectedRequestProduct?.maxAmount ?? undefined} step="0.01" required={Boolean(selectedRequestProduct)} aria-invalid={Boolean(requestAmountError)} aria-describedby="request-amount-bounds request-amount-error" className={inputClass} />
+                              <CurrencyInput value={requestAmount} onValueChange={setRequestAmount} required={Boolean(selectedRequestProduct)} aria-invalid={Boolean(requestAmountError)} aria-describedby="request-amount-bounds request-amount-error" className={inputClass} />
                               <span id="request-amount-bounds" className="font-normal">{selectedRequestProduct ? formatLoanAmountBounds(selectedRequestProduct.minAmount, selectedRequestProduct.maxAmount) : 'Không bắt buộc nếu chưa chọn sản phẩm vay.'}</span>
                               <span id="request-amount-error" role="alert" className="min-h-4 font-normal text-xs text-red-600">{requestAmountError}</span>
                             </label>
@@ -3056,6 +3113,14 @@ export function CustomerWorkspace({
                           const nextProductId = value === 'NO_PRODUCT' ? '' : value;
                           setContractProductId(nextProductId);
                           setContractNumber(generatedContractNumber(activeLoanProducts.find((product) => product.id === nextProductId)?.code));
+                          const nextProduct = activeLoanProducts.find((product) => product.id === nextProductId);
+                          const nextLoanType = nextProduct ? `${nextProduct.name} ${nextProduct.loanType}` : loanType;
+                          if (supportsPrincipalGrace(nextLoanType)) {
+                            setPaymentMethod('PRINCIPAL_GRACE');
+                          } else if (paymentMethod === 'PRINCIPAL_GRACE') {
+                            setPaymentMethod('');
+                            setPrincipalGraceMonths('');
+                          }
                           if (!nextProductId) setLoanType('');
                           setLoanCalculation(null);
                         }}>
@@ -3069,7 +3134,7 @@ export function CustomerWorkspace({
                       </label>
                       {contractProduct ? <>
                         <label className="grid gap-1 text-xs font-medium text-slate-700">Số tiền khách vay (₫)
-                          <input value={contractLoanAmount} onChange={(event) => { setContractLoanAmount(event.target.value); setLoanCalculation(null); }} type="number" min={contractProduct.minAmount ?? undefined} max={contractProduct.maxAmount ?? undefined} step="0.01" required aria-invalid={Boolean(contractAmountError)} aria-describedby="contract-amount-bounds contract-amount-error" className={inputClass} />
+                          <CurrencyInput value={contractLoanAmount} onValueChange={(value) => { setContractLoanAmount(value); setLoanCalculation(null); }} required aria-invalid={Boolean(contractAmountError)} aria-describedby="contract-amount-bounds contract-amount-error" className={inputClass} />
                           <span id="contract-amount-bounds" className="font-normal">{formatLoanAmountBounds(contractProduct.minAmount, contractProduct.maxAmount)}</span>
                           <span id="contract-amount-error" role="alert" className="min-h-4 font-normal text-xs text-red-600">{contractAmountError}</span>
                         </label>
@@ -3099,14 +3164,46 @@ export function CustomerWorkspace({
                         <label className="sr-only" htmlFor="package-name">Tên gói vay</label>
                         <input id="package-name" value={packageName} onChange={(event) => setPackageName(event.target.value)} required minLength={2} placeholder="Tên gói vay" className={inputClass} />
                         <label className="grid gap-1 text-xs font-medium text-slate-700">Loại khoản vay *
-                          <Select value={loanType || undefined} onValueChange={(value) => { if (typeof value === 'string') setLoanType(value); }}>
+                          <Select value={loanType || undefined} onValueChange={(value) => {
+                            if (typeof value !== 'string') return;
+                            setLoanType(value);
+                            if (supportsPrincipalGrace(`${packageName} ${value}`)) {
+                              setPaymentMethod('PRINCIPAL_GRACE');
+                            } else if (paymentMethod === 'PRINCIPAL_GRACE') {
+                              setPaymentMethod('');
+                              setPrincipalGraceMonths('');
+                            }
+                          }}>
                             <SelectTrigger className="w-full bg-white"><SelectValue placeholder="Chọn loại khoản vay" /></SelectTrigger>
                             <SelectContent align="start">{loanTypeOptions.map((option) => <SelectItem key={option} value={option}>{option}</SelectItem>)}</SelectContent>
                           </Select>
                         </label>
                         <label className="sr-only" htmlFor="term-months">Kỳ hạn tháng</label>
                         <input id="term-months" value={termMonths} onChange={(event) => { setTermMonths(event.target.value); setLoanCalculation(null); }} type="number" min="1" max="1200" placeholder="Kỳ hạn (tháng)" className={inputClass} />
+                        <label className="grid gap-1 text-xs font-medium text-slate-700">Số tiền khách vay (₫)
+                          <CurrencyInput value={contractLoanAmount} onValueChange={setContractLoanAmount} className={inputClass} />
+                        </label>
                       </>}
+                      {supportsPrincipalGrace(`${contractProduct?.name ?? packageName} ${contractProduct?.loanType ?? loanType}`) ? <div className="grid gap-2 text-xs font-medium text-slate-700">
+                        <span>Phương thức thanh toán *</span>
+                        <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm text-slate-800">Ân hạn gốc (BĐS / Hoàn vốn BĐS)</div>
+                        <span>Thời gian ân hạn gốc *</span>
+                        <div className="flex flex-wrap gap-4">
+                          {[12, 24].map((months) => <label key={months} className="inline-flex items-center gap-2 font-normal"><input type="checkbox" checked={principalGraceMonths === String(months)} onChange={(event) => {
+                            setPrincipalGraceMonths(event.target.checked ? String(months) : '');
+                            setPaymentMethod('PRINCIPAL_GRACE');
+                          }} />{months} tháng</label>)}
+                        </div>
+                      </div> : <label className="grid gap-1 text-xs font-medium text-slate-700">Phương thức thanh toán *
+                        <select value={paymentMethod} onChange={(event) => {
+                          const nextMethod = event.target.value;
+                          setPaymentMethod(nextMethod);
+                          if (nextMethod !== 'PRINCIPAL_GRACE') setPrincipalGraceMonths('');
+                        }} required className={inputClass}>
+                          <option value="">Chọn phương thức thanh toán</option>
+                          {loanPaymentMethods.filter((method) => method.value !== 'PRINCIPAL_GRACE').map((method) => <option key={method.value} value={method.value}>{method.label}</option>)}
+                        </select>
+                      </label>}
                       <div className="grid gap-1">
                         <span className="text-xs font-medium text-slate-700">Tài liệu liên quan <span className="font-normal text-slate-500">(không bắt buộc)</span></span>
                         <label className="flex cursor-pointer flex-col items-center rounded-lg border border-dashed border-slate-300 bg-slate-50 px-4 py-4 text-center transition-colors hover:bg-slate-100">

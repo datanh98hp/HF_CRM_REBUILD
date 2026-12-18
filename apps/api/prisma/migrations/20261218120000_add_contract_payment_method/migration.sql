@@ -1,0 +1,1 @@
+ALTER TABLE "LoanContract" ADD COLUMN "paymentMethod" VARCHAR(40), ADD COLUMN "principalGraceMonths" INTEGER;

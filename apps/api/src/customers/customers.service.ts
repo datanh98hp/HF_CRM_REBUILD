@@ -94,6 +94,29 @@ function contractDateCode(now = new Date()): string {
   return `${part('day')}_${part('month')}_${part('year')}_${part('hour')}_${part('minute')}`;
 }
 
+const paymentMethodValues = ['MONTHLY_INTEREST_PRINCIPAL_END', 'PRINCIPAL_AND_INTEREST', 'PRINCIPAL_GRACE'] as const;
+
+function isRealEstateLoanType(value: string | null | undefined) {
+  const normalized = (value ?? '').replace(/[đĐ]/g, 'd').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLocaleLowerCase('vi-VN');
+  return normalized.includes('bat dong san') || /\bbds\b/.test(normalized) || normalized.includes('hoan von');
+}
+
+function validatePaymentMethod(paymentMethod: string | null | undefined, graceMonths: number | null | undefined, loanType: string | null | undefined) {
+  if (paymentMethod && !paymentMethodValues.includes(paymentMethod as typeof paymentMethodValues[number])) {
+    throw new BadRequestException({ code: 'LOAN_CONTRACT_PAYMENT_METHOD_INVALID' });
+  }
+  const isRealEstate = isRealEstateLoanType(loanType);
+  if (isRealEstate && paymentMethod !== 'PRINCIPAL_GRACE') {
+    throw new BadRequestException({ code: 'REAL_ESTATE_PRINCIPAL_GRACE_REQUIRED' });
+  }
+  if (paymentMethod === 'PRINCIPAL_GRACE') {
+    if (!isRealEstate) throw new BadRequestException({ code: 'PRINCIPAL_GRACE_REAL_ESTATE_ONLY' });
+    if (graceMonths !== 12 && graceMonths !== 24) throw new BadRequestException({ code: 'PRINCIPAL_GRACE_TERM_REQUIRED' });
+  } else if (graceMonths !== null && graceMonths !== undefined) {
+    throw new BadRequestException({ code: 'PRINCIPAL_GRACE_TERM_NOT_ALLOWED' });
+  }
+}
+
 const customContractLoanTypes = new Set([
   'Gói hỗ trợ mua sắm tiêu dùng',
   'Gói hỗ trợ ngắn hạn',
@@ -1895,6 +1918,7 @@ export class CustomersService {
     if (!product && !customContractLoanTypes.has(dto.loanType?.trim() ?? '')) {
       throw new BadRequestException({ code: 'CONTRACT_LOAN_TYPE_REQUIRED' });
     }
+    validatePaymentMethod(dto.paymentMethod, dto.principalGraceMonths, `${product?.name ?? dto.packageName ?? ''} ${product?.loanType ?? dto.loanType ?? ''}`);
     const providedContractNumber = dto.contractNumber?.trim();
     if (!product && !providedContractNumber) throw new BadRequestException({ code: 'CONTRACT_NUMBER_REQUIRED' });
     try {
@@ -1961,6 +1985,8 @@ export class CustomersService {
             packageVersion: formula ? String(formula.version) : null,
             loanType: product?.loanType ?? dto.loanType?.trim(),
             termMonths,
+            paymentMethod: dto.paymentMethod ?? null,
+            principalGraceMonths: dto.paymentMethod === 'PRINCIPAL_GRACE' ? dto.principalGraceMonths ?? null : null,
             loanAmount,
             annualInterestRate: product?.annualInterestRate,
             interestAmount: calculation ? new Prisma.Decimal(calculation.outputs.interestAmount) : null,
@@ -2004,11 +2030,14 @@ export class CustomersService {
       : dto.loanAmount === null
         ? null
         : new Prisma.Decimal(dto.loanAmount);
+    const paymentMethod = dto.paymentMethod === undefined ? contract.paymentMethod : dto.paymentMethod;
+    const principalGraceMonths = dto.principalGraceMonths === undefined ? contract.principalGraceMonths : dto.principalGraceMonths;
     const isCatalogContract = contract.productId !== null;
     if (isCatalogContract && dto.contractNumber !== undefined && dto.contractNumber.trim() !== contract.contractNumber) {
       throw new BadRequestException({ code: 'CATALOG_CONTRACT_NUMBER_IMMUTABLE' });
     }
     if (!packageName || !loanType) throw new BadRequestException({ code: 'CONTRACT_PACKAGE_DETAILS_REQUIRED' });
+    validatePaymentMethod(paymentMethod, principalGraceMonths, `${packageName} ${loanType}`);
     if (dto.contractNumber !== undefined && !dto.contractNumber.trim()) {
       throw new BadRequestException({ code: 'CONTRACT_NUMBER_REQUIRED' });
     }
@@ -2111,6 +2140,8 @@ export class CustomersService {
       contractNumber: contract.contractNumber,
       packageName: contract.packageName,
       loanType: contract.loanType,
+      paymentMethod: contract.paymentMethod,
+      principalGraceMonths: contract.principalGraceMonths,
       loanAmount: contract.loanAmount?.toFixed(2) ?? null,
       termMonths: contract.termMonths,
       status: contract.status,
@@ -2119,6 +2150,8 @@ export class CustomersService {
       contractNumber: isCatalogContract ? contract.contractNumber : dto.contractNumber?.trim() ?? contract.contractNumber,
       packageName,
       loanType,
+      paymentMethod,
+      principalGraceMonths,
       loanAmount: loanAmount?.toFixed(2) ?? null,
       termMonths,
       status: 'PENDING_REVIEW',
@@ -2136,6 +2169,8 @@ export class CustomersService {
             contractNumber: afterState.contractNumber,
             packageName,
             loanType,
+            paymentMethod,
+            principalGraceMonths,
             termMonths,
             loanAmount,
             ...(isCatalogContract ? {
@@ -2888,7 +2923,7 @@ export class CustomersService {
     };
   }
 
-  private serializeContract(row: { id: string; customerId: string; branchId: string; contractNumber: string; packageCode: string | null; packageName: string; packageVersion: string | null; loanType: string | null; termMonths: number | null; version: number; loanAmount?: Prisma.Decimal | null; annualInterestRate?: Prisma.Decimal | null; interestAmount?: Prisma.Decimal | null; monthlyPayment?: Prisma.Decimal | null; formulaSnapshot?: Prisma.JsonValue | null; status: string; approvedAt?: Date | null; completedAt?: Date | null; createdAt: Date }) {
+  private serializeContract(row: { id: string; customerId: string; branchId: string; contractNumber: string; packageCode: string | null; packageName: string; packageVersion: string | null; loanType: string | null; termMonths: number | null; paymentMethod?: string | null; principalGraceMonths?: number | null; version: number; loanAmount?: Prisma.Decimal | null; annualInterestRate?: Prisma.Decimal | null; interestAmount?: Prisma.Decimal | null; monthlyPayment?: Prisma.Decimal | null; formulaSnapshot?: Prisma.JsonValue | null; status: string; approvedAt?: Date | null; completedAt?: Date | null; createdAt: Date }) {
     const allowed = {
       id: row.id,
       customerId: row.customerId,
@@ -2898,6 +2933,8 @@ export class CustomersService {
       packageVersion: row.packageVersion,
       loanType: row.loanType,
       termMonths: row.termMonths,
+      paymentMethod: row.paymentMethod ?? null,
+      principalGraceMonths: row.principalGraceMonths ?? null,
       loanAmount: row.loanAmount?.toFixed(2) ?? null,
       annualInterestRate: row.annualInterestRate?.toFixed(4) ?? null,
       interestAmount: row.interestAmount?.toFixed(2) ?? null,

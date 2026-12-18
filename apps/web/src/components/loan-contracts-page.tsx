@@ -13,6 +13,7 @@ import { WorkspaceLayout } from '@/components/workspace-layout';
 import { useCrmSession } from '@/components/crm-session';
 import { downloadFile, request } from '@/lib/crm-api';
 import { formatVndAmount } from '@/lib/currency';
+import { loanPaymentMethodLabel } from '@/lib/loan-payment-method';
 import { loanContractHistorySummary } from '@/lib/loan-contract-history';
 import {
   LoanContractStatusBadge,
@@ -35,6 +36,8 @@ type Contract = {
   packageVersion: string | null;
   loanType: string | null;
   termMonths: number | null;
+  paymentMethod: string | null;
+  principalGraceMonths: number | null;
   loanAmount: string | null;
   annualInterestRate: string | null;
   monthlyPayment: string | null;
@@ -598,6 +601,7 @@ function ContractWorkspace({
                 <div><dt className="text-xs text-slate-500">Số tiền vay</dt><dd className="mt-1 tabular-nums font-medium text-slate-900">{formatMoney(selected.loanAmount)}</dd></div>
                 <div><dt className="text-xs text-slate-500">Khoản trả/tháng</dt><dd className="mt-1 tabular-nums font-medium text-slate-900">{formatMoney(selected.monthlyPayment)}</dd></div>
                 <div><dt className="text-xs text-slate-500">Kỳ hạn</dt><dd className="mt-1 font-medium text-slate-900">{selected.termMonths ? `${selected.termMonths} tháng` : '—'}</dd></div>
+                <div><dt className="text-xs text-slate-500">Phương thức thanh toán</dt><dd className="mt-1 font-medium text-slate-900">{loanPaymentMethodLabel(selected.paymentMethod, selected.principalGraceMonths)}</dd></div>
                 <div><dt className="text-xs text-slate-500">Ngày tạo</dt><dd className="mt-1 font-medium text-slate-900">{formatDate(selected.createdAt)}</dd></div>
                 <div><dt className="text-xs text-slate-500">Chi nhánh</dt><dd className="mt-1 break-words font-medium text-slate-900">{selected.branchName ?? '—'}</dd></div>
                 <div><dt className="text-xs text-slate-500">Trạng thái</dt><dd className="mt-1"><LoanContractStatusBadge status={selected.status} /></dd></div>

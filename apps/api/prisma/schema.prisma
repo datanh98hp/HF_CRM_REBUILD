@@ -542,6 +542,8 @@ model LoanContract {
   packageVersion     String?                     @db.VarChar(40)
   loanType           String?                     @db.VarChar(120)
   termMonths         Int?
+  paymentMethod      String?                     @db.VarChar(40)
+  principalGraceMonths Int?
   loanAmount         Decimal?                    @db.Decimal(18, 2)
   annualInterestRate Decimal?                    @db.Decimal(9, 4)
   interestAmount     Decimal?                    @db.Decimal(18, 2)

@@ -22,6 +22,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { CurrencyInput } from '@/components/ui/currency-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { request } from '@/lib/crm-api';
 import { formatVndAmount } from '@/lib/currency';
@@ -860,8 +861,8 @@ function LoanProductsWorkspace({
             <ProductField label="Lãi suất năm (%) *"><Input className={inputClass} type="number" min="0" step="0.0001" value={form.annualInterestRate} onChange={(event) => updateForm('annualInterestRate', event.target.value)} required /></ProductField>
             <ProductField label="Kỳ hạn tối thiểu (tháng) *"><Input className={inputClass} type="number" min="1" max="1200" step="1" value={form.minTermMonths} onChange={(event) => updateForm('minTermMonths', event.target.value)} required /></ProductField>
             <ProductField label="Kỳ hạn tối đa (tháng) *"><Input className={inputClass} type="number" min="1" max="1200" step="1" value={form.maxTermMonths} onChange={(event) => updateForm('maxTermMonths', event.target.value)} required /></ProductField>
-            <ProductField label="Số tiền tối thiểu (₫)"><Input className={inputClass} inputMode="decimal" value={form.minAmount} onChange={(event) => updateForm('minAmount', event.target.value)} pattern="[0-9]+(\.[0-9]{1,2})?" /><span className="text-xs font-normal text-slate-600">Không bắt buộc; để trống nếu không giới hạn mức tối thiểu.</span></ProductField>
-            <ProductField label="Số tiền tối đa (₫)"><Input className={inputClass} inputMode="decimal" value={form.maxAmount} onChange={(event) => updateForm('maxAmount', event.target.value)} pattern="[0-9]+(\.[0-9]{1,2})?" /><span className="text-xs font-normal text-slate-600">Không bắt buộc; để trống nếu không giới hạn mức tối đa.</span></ProductField>
+            <ProductField label="Số tiền tối thiểu (₫)"><CurrencyInput className={inputClass} value={form.minAmount} onValueChange={(value) => updateForm('minAmount', value)} /><span className="text-xs font-normal text-slate-600">Không bắt buộc; để trống nếu không giới hạn mức tối thiểu.</span></ProductField>
+            <ProductField label="Số tiền tối đa (₫)"><CurrencyInput className={inputClass} value={form.maxAmount} onValueChange={(value) => updateForm('maxAmount', value)} /><span className="text-xs font-normal text-slate-600">Không bắt buộc; để trống nếu không giới hạn mức tối đa.</span></ProductField>
             <ProductField label="Link nguồn"><Input className={inputClass} type="url" value={form.sourceUrl} onChange={(event) => updateForm('sourceUrl', event.target.value)} placeholder="https://" /></ProductField>
             <ProductField label="Thumbnail URL"><Input className={inputClass} type="url" value={form.thumbnailUrl} onChange={(event) => updateForm('thumbnailUrl', event.target.value)} placeholder="https://" /></ProductField>
             <label className="grid gap-1.5 text-sm font-medium text-slate-800 sm:col-span-2">Mô tả<textarea className="min-h-24 rounded-lg border border-input bg-white px-3 py-2 text-base focus-visible:border-ring focus-visible:outline-none focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm" value={form.description} onChange={(event) => updateForm('description', event.target.value)} maxLength={4000} /></label>

@@ -196,6 +196,12 @@ export class CreateLoanContractDto {
   @IsOptional() @IsInt() @Min(1) @Max(1200)
   termMonths?: number;
 
+  @IsOptional() @IsIn(['MONTHLY_INTEREST_PRINCIPAL_END', 'PRINCIPAL_AND_INTEREST', 'PRINCIPAL_GRACE'])
+  paymentMethod?: string;
+
+  @IsOptional() @IsIn([12, 24])
+  principalGraceMonths?: number;
+
   @IsOptional() @IsString() @Matches(/^\d+(?:\.\d{1,2})?$/)
   loanAmount?: string;
 
@@ -218,6 +224,12 @@ export class UpdateLoanContractDto {
 
   @IsOptional() @IsInt() @Min(1) @Max(1200)
   termMonths?: number | null;
+
+  @IsOptional() @IsIn(['MONTHLY_INTEREST_PRINCIPAL_END', 'PRINCIPAL_AND_INTEREST', 'PRINCIPAL_GRACE'])
+  paymentMethod?: string | null;
+
+  @IsOptional() @IsIn([12, 24])
+  principalGraceMonths?: number | null;
 
   @IsOptional() @IsString() @Matches(/^\d+(?:\.\d{1,2})?$/)
   loanAmount?: string | null;

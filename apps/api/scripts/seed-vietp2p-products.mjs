@@ -74,9 +74,60 @@ const prisma = new PrismaClient({
   adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
 });
 
+const defaultInterestFormula = 'principal * annualRatePercent / 100 * termMonths / 12';
+const defaultMonthlyPaymentFormula = '(principal + principal * annualRatePercent / 100 * termMonths / 12) / termMonths';
+
 try {
   const result = await prisma.loanProduct.createMany({ data: products, skipDuplicates: true });
-  process.stdout.write(`VietP2P product seed: inserted ${result.count} of ${products.length}; existing product codes were preserved.\n`);
+  const seededProducts = await prisma.loanProduct.findMany({
+    where: {
+      code: { in: products.map((product) => product.code) },
+      status: LoanProductStatus.DRAFT,
+      deletedAt: null,
+      contracts: { none: {} },
+    },
+    include: { formulaVersions: { orderBy: { version: 'desc' }, take: 1 } },
+  });
+
+  let formulasUpdated = 0;
+  let customizedProductsSkipped = 0;
+  for (const product of seededProducts) {
+    const currentFormula = product.formulaVersions[0];
+    const hasDefaultFormula = !currentFormula || (
+      currentFormula.interestFormula === defaultInterestFormula &&
+      currentFormula.monthlyPaymentFormula === defaultMonthlyPaymentFormula &&
+      Array.isArray(currentFormula.variables) && currentFormula.variables.length === 0
+    );
+    if (!hasDefaultFormula) {
+      customizedProductsSkipped += 1;
+      continue;
+    }
+
+    const createdById = product.createdById ?? (await prisma.user.findFirstOrThrow({
+      where: { roleGrants: { some: { role: { key: 'OPERATOR' }, scopeAnchor: 'GLOBAL' } } },
+      select: { id: true },
+    })).id;
+    await prisma.$transaction(async (tx) => {
+      const version = product.currentFormulaVersion + 1;
+      await tx.loanProductFormulaVersion.create({
+        data: {
+          productId: product.id,
+          version,
+          interestFormula: defaultInterestFormula,
+          monthlyPaymentFormula: defaultMonthlyPaymentFormula,
+          variables: [],
+          createdById,
+        },
+      });
+      await tx.loanProduct.update({ where: { id: product.id }, data: { currentFormulaVersion: version } });
+    });
+    formulasUpdated += 1;
+  }
+
+  process.stdout.write(
+    `VietP2P product seed: inserted ${result.count} of ${products.length}; ` +
+    `updated ${formulasUpdated} default formulas; skipped ${customizedProductsSkipped} customized products.\n`,
+  );
 } finally {
   await prisma.$disconnect();
 }

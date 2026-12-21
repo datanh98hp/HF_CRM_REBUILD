@@ -3,8 +3,8 @@ name: hf-crm-prod-local
 services:
   caddy:
     ports: !override
-      - "127.0.0.1:80:80"
-      - "127.0.0.1:443:443"
+      - "80:80"
+      - "443:443"
     depends_on:
       api:
         condition: service_healthy
@@ -12,8 +12,8 @@ services:
         condition: service_healthy
     restart: unless-stopped
     environment:
-      WEB_DOMAIN: localhost
-      API_DOMAIN: localhost
+      WEB_DOMAIN: ${WEB_DOMAIN:-192.168.20.209}
+      API_DOMAIN: ${API_DOMAIN:-192.168.20.209}
     volumes:
       - ./Caddyfile.local:/etc/caddy/Caddyfile:ro
       - ./data/prod-local/caddy/data:/data
@@ -27,6 +27,8 @@ services:
       - ./data/prod-local/redis:/data
     ports: !reset []
   api:
+    environment:
+      COOKIE_SECURE: "true"
     volumes:
       - ./data/prod-local/storage/contracts-docs:/app/data/storage/contracts-docs
       - ./data/prod-local/storage/legacy-contracts:/app/data/storage/legacy-contracts
@@ -40,7 +42,7 @@ services:
   web:
     build:
       args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-https://localhost}
+        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-https://192.168.20.209}
     ports: !reset []
   toolbox:
     env_file:

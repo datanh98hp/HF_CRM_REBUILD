@@ -69,13 +69,13 @@ For production mode on a local machine, use `.env.prod.local` and the production
 - `npm run docker:prod-local:logs`
 - `npm run docker:prod-local:down`
 
-Production-local uses `NODE_ENV=production`, the production Docker images/config, bind-mounted data under `./data/prod-local/`, 2 API replicas, 2 worker replicas and Caddy load balancing. The `up` script runs the Compose `migrate` service before starting API and worker containers, applying committed migrations. It listens on `https://localhost`; Caddy routes `/api/*`, `/health`, `/ready` and `/api/docs*` to the API replicas, and all other paths to the web container. Port `80` redirects to HTTPS on `443`.
+Production-local uses `NODE_ENV=production`, the production Docker images/config, bind-mounted data under `./data/prod-local/`, 2 API replicas, 2 worker replicas and Caddy load balancing. The `up` script runs the Compose `migrate` service before starting API and worker containers, applying committed migrations. The default LAN URL is `https://192.168.20.209`; set `WEB_DOMAIN`, `API_DOMAIN`, `WEB_ORIGINS` and `NEXT_PUBLIC_API_BASE_URL` in `.env.prod.local` if the host uses another IP. Caddy routes `/api/*`, `/health`, `/ready` and `/api/docs*` to the API replicas, and all other paths to the web container. Port `80` redirects to HTTPS on `443`.
 
 TLS termination is provided inside the Caddy container. The web and API containers communicate with Caddy over HTTP on the private Docker network; PostgreSQL, Redis, web and API ports are not published in the production overlays. Public production Caddy publishes ports `80/443` and obtains certificates for the configured domains.
 
-The first `docker:prod-local:up` creates `.env.prod.local` from `.env.prod.local.example` with random local secrets. The file is gitignored. Run `npm run docker:prod-local:seed` once after the stack starts to create the bootstrap operator.
+The first `docker:prod-local:up` creates `.env.prod.local` from `.env.prod.local.example` with random local secrets. The file is gitignored. Run `npm run docker:prod-local:seed` once after the stack starts to create the bootstrap operator. Caddy's local root/intermediate CA and leaf certificates persist under `./data/prod-local/caddy/data/caddy/`; the root CA file is `pki/authorities/local/root.crt` inside that data directory. The `/data` bind mount preserves the same CA across Caddy container recreation.
 
-For trusted HTTPS in local browsers, open an elevated Windows PowerShell and run `npm run docker:prod-local:trust`. This adds Caddy's local root CA to the Windows Trusted Root store. Then open `https://localhost`.
+To trust Caddy's local root CA for the current Windows user, run `npm run docker:prod-local:trust` in PowerShell. The script reads the root certificate from `/data/caddy/pki/authorities/local/root.crt`, prints its SHA-256 fingerprint, and adds it to the current user's Trusted Root Certification Authorities store; administrator privileges are not required. Then open `https://192.168.20.209`. The CA is local to this deployment and should only be trusted on devices that are intended to access this `prod-local` instance.
 
 For local development, use `http://localhost:3000` and `http://localhost:3001`. Do not start the production overlay or Caddy for local development; production HTTPS is only for real domains with valid DNS and certificates.
 

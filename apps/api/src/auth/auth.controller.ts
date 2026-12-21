@@ -21,7 +21,8 @@ interface TokenPair {
 }
 
 function cookieOptions(config: RuntimeConfigService, maxAgeSeconds: number): string {
-  return `Path=/api/v1/auth; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${config.value.nodeEnv === 'production' ? '; Secure' : ''}`;
+  const secureCookie = config.value.nodeEnv === 'production' && process.env.COOKIE_SECURE !== 'false';
+  return `Path=/api/v1/auth; HttpOnly; SameSite=Strict; Max-Age=${maxAgeSeconds}${secureCookie ? '; Secure' : ''}`;
 }
 
 function readRefreshCookie(request: ActorRequest): { sessionId: string; token: string } {

@@ -19,8 +19,8 @@
 > - **Trạng thái DB production:** chưa xác minh migration trên DB/volume production. Preflight không khởi container PostgreSQL, không chạy backup, migration hay seed. Seed production cập nhật ma trận quyền của system roles; cần duyệt riêng trước khi chạy.
 > - **Nhiều backend/worker:** production mặc định cấu hình 2 API replica và 2 BullMQ worker replica. Caddy round-robin tải tới API và kiểm tra `/ready`; số replica lấy từ `API_REPLICAS`/`WORKER_REPLICAS`. Script khởi production chặn placeholder domain/secret và chưa khởi stack.
 > - **Cô lập môi trường:** cấu hình replica/scale chỉ nằm trong `docker-compose.prod.yml` và `.env.prod`; dev/test không định nghĩa deploy replica và giữ 1 API/1 worker.
-> - **Production-local:** đã chạy chế độ production trên local bằng `.env.prod.local`, PostgreSQL/Redis volume riêng, 2 API replica, 2 worker replica và Caddy. Web/API dùng `https://localhost`; port `80` redirect sang HTTPS `443`; migration và bootstrap seed đã chạy; login bootstrap đã xác minh.
-> - **HTTPS production-local:** Caddy local HTTPS dùng `tls internal`, origin duy nhất `https://localhost` trên port `443`. Caddy root CA có thể được trust bằng `npm run docker:prod-local:trust` trong PowerShell Elevated.
+> - **Production-local:** đã chạy chế độ production trên local bằng `.env.prod.local`, PostgreSQL/Redis volume riêng, 2 API replica, 2 worker replica và Caddy. Web/API dùng `https://192.168.20.209`; port `80` redirect sang HTTPS `443`; migration và bootstrap seed đã chạy; login bootstrap đã xác minh.
+> - **HTTPS production-local:** Caddy dùng `tls internal`; root/intermediate CA và leaf certificates được lưu bền vững trong `./data/prod-local/caddy/data/caddy/` qua bind mount `/data`. Script `npm run docker:prod-local:trust` cài root CA vào Windows Current User Trusted Root store và in fingerprint để đối chiếu.
 > - **Worktree:** thay đổi code và tài liệu của lượt này chưa commit.
 > - **Còn mở:** nghiệm thu toàn bộ P0-6 (dashboard, UI end-to-end); kiểm tra migration/grants và backup/restore trên production; grants/cây chi nhánh production; tài liệu chính sách tài chính; quarantine, retention/legal hold và RPO/RTO.
 

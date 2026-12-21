@@ -11,11 +11,18 @@ $composeArgs = @(
 )
 
 $root = Join-Path $env:TEMP 'caddy-local-root.crt'
-docker @composeArgs | Set-Content -Encoding ascii $root
+$certificate = docker @composeArgs
+if ($LASTEXITCODE -ne 0 -or -not $certificate) {
+  throw 'Cannot read Caddy Local CA root certificate from /data/caddy/pki/authorities/local/root.crt.'
+}
+$certificate | Set-Content -Encoding ascii $root
 
-& certutil.exe -addstore Root $root
+$fingerprint = (Get-FileHash -LiteralPath $root -Algorithm SHA256).Hash.ToLowerInvariant()
+Write-Output "Caddy Local CA SHA-256: $fingerprint"
+
+& certutil.exe -user -addstore Root $root
 if ($LASTEXITCODE -ne 0) {
-  throw "Cannot install Caddy local root certificate."
+  throw 'Cannot install Caddy local root certificate in the current-user trust store.'
 }
 
-Write-Output 'Caddy local root certificate trusted in Windows.'
+Write-Output 'Caddy local root certificate trusted for the current Windows user.'

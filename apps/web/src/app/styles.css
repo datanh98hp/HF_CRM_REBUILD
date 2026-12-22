@@ -1357,7 +1357,7 @@
 .dashboard-heading button { gap: 8px; }
 .dashboard-stat-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: stretch; gap: 12px; }
 .dashboard-stat-card { height: 100%; border-color: hsl(var(--border)); box-shadow: 0 4px 18px rgb(20 46 64 / 4%); }
-.dashboard-stat-card > div { display: grid; min-height: 116px; grid-template-columns: 42px minmax(0, 1fr); align-content: center; align-items: center; column-gap: 12px; padding: 16px 18px; }
+.dashboard-stat-card > div { display: grid; min-height: 116px; height: 100%; grid-template-columns: 42px minmax(0, 1fr); align-content: center; align-items: center; column-gap: 12px; padding: 16px 18px; }
 .dashboard-stat-icon { display: grid; width: 42px; height: 42px; grid-row: 1 / span 3; place-items: center; border-radius: 13px; color: var(--chart-1); background: color-mix(in srgb, var(--chart-1) 12%, white); }
 .dashboard-stat-card p { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.35; }
 .dashboard-stat-card strong { font-size: 28px; line-height: 1.1; }
@@ -1365,6 +1365,20 @@
 .dashboard-stat-link { grid-column: 2; justify-self: start; margin-top: 5px; padding: 0; border: 0; background: none; color: var(--chart-1); font-size: 11px; line-height: 1.4; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .dashboard-stat-link:hover { color: var(--foreground); }
 .dashboard-stat-link:disabled { cursor: default; opacity: .5; }
+.dashboard-recent-loans { width: 100%; min-width: 0; }
+.dashboard-bottom-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: 16px; }
+.dashboard-bottom-grid > .dashboard-panel { width: 100%; }
+.dashboard-bottom-grid > .dashboard-panel > div:first-child { padding: 14px 20px 6px; }
+.dashboard-bottom-grid > .dashboard-panel > div:last-child { padding: 4px 20px 14px; }
+.dashboard-bottom-grid .dashboard-panel-title > span { width: 32px; height: 32px; }
+.dashboard-recent-loan-list { display: grid; gap: 8px; }
+.dashboard-recent-loan-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 14px; border-bottom: 1px solid hsl(var(--border)); padding: 6px 0; }
+.dashboard-recent-loan-main, .dashboard-recent-loan-side { display: grid; min-width: 0; gap: 3px; }
+.dashboard-recent-loan-main strong, .dashboard-recent-loan-main span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.dashboard-recent-loan-main span, .dashboard-recent-loan-side span { color: var(--muted-foreground); font-size: 11px; }
+.dashboard-recent-loan-main small { color: var(--muted-foreground); font-size: 10px; }
+.dashboard-recent-loan-side { text-align: right; }
+@media (max-width: 600px) { .dashboard-recent-loan-row { grid-template-columns: minmax(0, 1fr) auto; gap: 7px 10px; } .dashboard-recent-loan-side { grid-column: 2; grid-row: 1; } .dashboard-recent-loan-row > button { grid-column: 1 / -1; justify-self: start; } }
 .dashboard-main-grid { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.25fr); align-items: start; gap: 16px; }
 .dashboard-work-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
 .dashboard-work-grid .dashboard-panel { grid-column: auto; }
@@ -1385,12 +1399,12 @@
 .dashboard-panel-title { display: flex; align-items: center; gap: 12px; }
 .dashboard-panel-title > span { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 12px; color: var(--chart-1); background: color-mix(in srgb, var(--chart-1) 10%, white); }
 .dashboard-panel-title p { margin: 5px 0 0; color: var(--muted-foreground); font-size: 11px; font-weight: 400; }
-.dashboard-status-chart { display: flex; align-items: center; justify-content: center; gap: 27px; min-height: 242px; }
-.dashboard-donut { display: grid; width: 178px; height: 178px; flex: 0 0 auto; place-items: center; border-radius: 50%; }
-.dashboard-donut-center { display: grid; width: 119px; height: 119px; align-content: center; justify-items: center; border-radius: 50%; background: var(--card); }
+.dashboard-status-chart { display: grid; width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: center; gap: 12px; min-height: 0; }
+.dashboard-donut { display: grid; width: min(100%, 250px); aspect-ratio: 1; justify-self: center; place-items: center; border-radius: 50%; }
+.dashboard-donut-center { display: grid; width: 168px; height: 168px; align-content: center; justify-items: center; border-radius: 50%; background: var(--card); }
 .dashboard-donut-center strong { font-size: 29px; line-height: 1.1; }
 .dashboard-donut-center span { color: var(--muted-foreground); font-size: 11px; }
-.dashboard-status-legend { display: grid; min-width: 135px; gap: 10px; }
+.dashboard-status-legend { display: grid; width: 100%; min-width: 0; gap: 5px; }
 .dashboard-legend-row { display: grid; grid-template-columns: 9px minmax(0, 1fr) auto; align-items: center; gap: 8px; font-size: 11px; }
 .dashboard-legend-row strong { font-size: 12px; }
 .dashboard-legend-dot { width: 8px; height: 8px; border-radius: 50%; }
@@ -1438,6 +1452,8 @@
   .dashboard-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dashboard-main-grid, .dashboard-work-grid { grid-template-columns: 1fr; }
   .dashboard-status-panel { width: 100%; }
+  .dashboard-recent-loans { width: 100%; }
+  .dashboard-bottom-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 600px) {
   .dashboard-page { gap: 16px; padding: 17px; }
@@ -1451,7 +1467,7 @@
   .dashboard-stat-card p { font-size: 11px; }
   .dashboard-stat-card strong { font-size: 24px; }
   .dashboard-stat-card small { font-size: 9px; }
-  .dashboard-status-chart { flex-direction: column; gap: 17px; padding: 10px 0; }
+  .dashboard-status-chart { width: 100%; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; padding: 10px 0; }
   .dashboard-status-legend { width: 100%; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dashboard-task-row { grid-template-columns: 42px minmax(0, 1fr); }
   .dashboard-task-status { display: none; }

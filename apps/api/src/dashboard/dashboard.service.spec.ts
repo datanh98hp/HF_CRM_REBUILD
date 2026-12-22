@@ -29,17 +29,32 @@ describe('DashboardService task statistics', () => {
   });
 
   it('counts unique in-progress and overdue tasks across all creation dates', async () => {
-    await service.getSummary(actor);
+    const task = {
+      id: 'task-id',
+      title: 'Follow up',
+      dueAt: new Date('2026-01-01T00:00:00.000Z'),
+      plan: { name: 'Plan' },
+      assignments: [
+        { assignee: { displayName: 'Adviser One' } },
+        { assignee: { displayName: 'Adviser Two' } },
+      ],
+    };
+    prisma.task.findMany
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([task])
+      .mockResolvedValueOnce([task]);
 
-    expect(prisma.task.count).toHaveBeenNthCalledWith(1, {
-      where: {
-        deletedAt: null,
-        plan: { is: { deletedAt: null } },
-        assignments: { some: { status: 'IN_PROGRESS' } },
-      },
+    const summary = await service.getSummary(actor);
+
+    const inProgressWhere = prisma.task.findMany.mock.calls[1][0].where;
+    expect(inProgressWhere).toMatchObject({
+      deletedAt: null,
+      plan: { is: { deletedAt: null } },
+      assignments: { some: { status: 'IN_PROGRESS' } },
     });
+    expect(inProgressWhere).not.toHaveProperty('createdAt');
 
-    const overdueWhere = prisma.task.count.mock.calls[1][0].where;
+    const overdueWhere = prisma.task.findMany.mock.calls[2][0].where;
     expect(overdueWhere).toMatchObject({
       deletedAt: null,
       plan: { is: { deletedAt: null } },
@@ -47,6 +62,9 @@ describe('DashboardService task statistics', () => {
     });
     expect(overdueWhere.dueAt.lt).toBeInstanceOf(Date);
     expect(overdueWhere).not.toHaveProperty('createdAt');
+    expect(summary.taskStats.inProgress).toBe(1);
+    expect(summary.taskStats.overdue).toBe(1);
+    expect(summary.taskStats.inProgressTasks[0].assignees).toEqual(['Adviser One', 'Adviser Two']);
   });
 
   it('returns a single update timestamp for the task counts', async () => {

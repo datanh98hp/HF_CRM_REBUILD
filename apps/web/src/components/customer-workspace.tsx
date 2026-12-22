@@ -2382,7 +2382,7 @@ export function CustomerWorkspace({
                           }}
                           tabIndex={0}
                           aria-selected={selected?.id === customer.id}
-                          className={`cursor-pointer border-t border-slate-100 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-teal-700 ${bulkSelectedCustomers.has(customer.id) ? 'bg-emerald-50/70' : ''} ${selected?.id === customer.id ? 'bg-teal-50' : ''}`}
+                          className={`group cursor-pointer border-t border-slate-100 hover:bg-teal-50 focus-visible:outline-2 focus-visible:outline-teal-700 ${bulkSelectedCustomers.has(customer.id) ? 'bg-emerald-50/70' : ''} ${selected?.id === customer.id ? 'bg-teal-50' : ''}`}
                         >
                           {canAssignCustomers && <td className="px-4 py-3" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
                             <input type="checkbox" aria-label={`Chọn ${customer.fullName}`} checked={bulkSelectedCustomers.has(customer.id)} onChange={(event) => toggleBulkCustomer(customer, event.target.checked)} className="size-4 accent-teal-700" />
@@ -2410,7 +2410,7 @@ export function CustomerWorkspace({
                             </span>
                           </td>
                           <td className="px-4 py-3 tabular-nums text-slate-700">{customer.contractCount}</td>
-                          {canDeleteCustomers && <td className="sticky right-0 z-[1] bg-inherit px-4 py-2 text-center" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+                          {canDeleteCustomers && <td className={`sticky right-0 z-[1] bg-white px-4 py-2 text-center group-hover:bg-teal-50 ${bulkSelectedCustomers.has(customer.id) ? 'bg-emerald-50/70' : ''} ${selected?.id === customer.id ? 'bg-teal-50' : ''}`} onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
                             <Button type="button" variant="ghost" size="icon" aria-label={`Xóa mềm hồ sơ ${customer.fullName}`} title="Xóa mềm hồ sơ" disabled={saving} className="text-red-700 hover:bg-red-50 hover:text-red-800" onClick={() => { setPendingDeleteCustomer(customer); setDeleteCustomerConfirmOpen(true); }}>
                               <Trash2 aria-hidden="true" className="size-4" />
                             </Button>

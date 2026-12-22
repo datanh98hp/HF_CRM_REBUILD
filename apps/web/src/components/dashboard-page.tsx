@@ -17,6 +17,7 @@ type DashboardData = {
   careToday: number;
   contractsToday: number;
   loanRequestsToday: number;
+  recentLoanRequests: DashboardLoanRequest[];
   customerStatuses: { code: string; name: string; color: string; count: number }[];
   tasksToday: { id: string; title: string; dueAt: string | null; planName: string; status: string; assignee: string }[];
   tasksNext7Days: { id: string; title: string; dueAt: string | null; planName: string; status: string; assignee: string }[];
@@ -24,6 +25,7 @@ type DashboardData = {
 };
 
 type DashboardTaskSummary = { id: string; title: string; dueAt: string | null; planName: string; assignees: string[] };
+type DashboardLoanRequest = { id: string; topic: string; notes: string | null; status: string; source: string; requestedAmount: string | null; requestedTermMonths: number | null; createdAt: string; customerName: string; productName: string | null; branchName: string };
 const colors = ['#176b87', '#18a999', '#e6a23c', '#7066d3', '#df6f55', '#4299a1', '#78909c'];
 const taskStatus: Record<string, string> = { TODO: 'Chưa thực hiện', IN_PROGRESS: 'Đang làm', COMPLETED: 'Hoàn thành' };
 
@@ -63,6 +65,7 @@ export function DashboardPage() {
   const [version, setVersion] = useState(0);
   const [now, setNow] = useState(() => Date.now());
   const [taskListType, setTaskListType] = useState<'inProgress' | 'overdue' | null>(null);
+  const [selectedLoanRequest, setSelectedLoanRequest] = useState<DashboardLoanRequest | null>(null);
   const canReadCustomers = can('customers.read');
   const canReadContracts = can('loan-contracts.read');
   const canReadLoanRequests = can('loan-requests.read');
@@ -160,6 +163,26 @@ export function DashboardPage() {
         <button className="dashboard-link" onClick={() => router.push('/tasks/calendar')}>Mở lịch công việc <ArrowRight size={15} /></button>
       </CardContent></Card>}
       </div>
+      <div className="dashboard-bottom-grid">
+      {canReadCustomers && <Card className="dashboard-panel dashboard-status-panel"><CardHeader><div className="dashboard-panel-title"><span><Activity size={19} /></span><div><CardTitle>Hồ sơ theo trạng thái</CardTitle><p>Phân bố khách hàng trong phạm vi được giao</p></div></div></CardHeader><CardContent>{loading ? <div className="dashboard-chart-placeholder" /> : data && <StatusChart statuses={data.customerStatuses} />}</CardContent></Card>}
+      {canReadLoanRequests && <Card className="dashboard-panel dashboard-recent-loans"><CardHeader><div className="dashboard-panel-title"><span><ClipboardList size={19} /></span><div><CardTitle>Yêu cầu vay gần nhất</CardTitle><p>5 yêu cầu được tạo gần đây trong phạm vi được giao</p></div></div></CardHeader><CardContent>
+        {loading ? <div className="dashboard-task-skeleton" /> : data?.recentLoanRequests.length ? <div className="dashboard-recent-loan-list">{data.recentLoanRequests.map((item) => <article className="dashboard-recent-loan-row" key={item.id}><div className="dashboard-recent-loan-main"><strong>{item.customerName}</strong><span>{item.productName || item.topic}</span><small>{new Intl.DateTimeFormat('vi-VN', { dateStyle: 'medium', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(item.createdAt))} · {item.branchName}</small></div><div className="dashboard-recent-loan-side"><strong>{item.requestedAmount ? `${Number(item.requestedAmount).toLocaleString('vi-VN')} ₫` : 'Chưa có số tiền'}</strong><span>{item.status === 'OPEN' ? 'Đang mở' : item.status === 'CLOSED' ? 'Đã đóng' : 'Đã hủy'}</span></div><button type="button" className="dashboard-task-result-link" onClick={() => setSelectedLoanRequest(item)}>Xem chi tiết</button></article>)}</div> : <div className="dashboard-empty"><ClipboardList size={28} /><p>Chưa có yêu cầu vay.</p></div>}
+        {data?.recentLoanRequests.length ? <button type="button" className="dashboard-link" onClick={() => router.push('/loan-requests')}>Mở danh sách yêu cầu vay <ArrowRight size={15} /></button> : null}
+      </CardContent></Card>}
+      </div>
+      <Dialog open={selectedLoanRequest !== null} onOpenChange={(open) => { if (!open) setSelectedLoanRequest(null); }}>
+        <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-xl">
+          <DialogHeader><DialogTitle>Chi tiết yêu cầu vay</DialogTitle><DialogDescription>Thông tin yêu cầu và khách hàng.</DialogDescription></DialogHeader>
+          {selectedLoanRequest && <dl className="grid grid-cols-1 gap-x-5 gap-y-4 sm:grid-cols-2">{[
+            ['Khách hàng', selectedLoanRequest.customerName], ['Nội dung yêu cầu', selectedLoanRequest.productName || selectedLoanRequest.topic],
+            ['Trạng thái', selectedLoanRequest.status === 'OPEN' ? 'Đang mở' : selectedLoanRequest.status === 'CLOSED' ? 'Đã đóng' : 'Đã hủy'],
+            ['Số tiền đề nghị', selectedLoanRequest.requestedAmount ? `${Number(selectedLoanRequest.requestedAmount).toLocaleString('vi-VN')} ₫` : 'Chưa có'],
+            ['Kỳ hạn', selectedLoanRequest.requestedTermMonths ? `${selectedLoanRequest.requestedTermMonths} tháng` : 'Chưa có'],
+            ['Nguồn', selectedLoanRequest.source === 'CUSTOMER' ? 'Khách hàng gửi' : 'Nhân viên ghi nhận'],
+            ['Chi nhánh', selectedLoanRequest.branchName], ['Ngày tạo', new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(selectedLoanRequest.createdAt))],
+          ].map(([label, value]) => <div key={label}><dt className="text-xs text-muted-foreground">{label}</dt><dd className="mt-1 text-sm font-medium">{value}</dd></div>)}<div className="sm:col-span-2"><dt className="text-xs text-muted-foreground">Ghi chú</dt><dd className="mt-1 whitespace-pre-wrap text-sm">{selectedLoanRequest.notes || 'Không có ghi chú'}</dd></div></dl>}
+        </DialogContent>
+      </Dialog>
       <Dialog open={taskListType !== null} onOpenChange={(open) => { if (!open) setTaskListType(null); }}>
         <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-2xl">
           <DialogHeader><DialogTitle>{taskListType === 'overdue' ? 'Task quá hạn' : 'Task đang thực hiện'}</DialogTitle><DialogDescription>{taskListType === 'overdue' ? 'Danh sách task chưa hoàn thành và đã quá hạn.' : 'Danh sách task có người được giao đang thực hiện.'}</DialogDescription></DialogHeader>
@@ -167,7 +190,6 @@ export function DashboardPage() {
         </DialogContent>
       </Dialog>
       {!loading && data && !data.available.customers && !data.available.contracts && !data.available.loanRequests && !data.available.tasks && <p className="dashboard-no-scope">Tài khoản hiện chưa có phạm vi dữ liệu cho Dashboard.</p>}
-      {canReadCustomers && <Card className="dashboard-panel dashboard-status-panel"><CardHeader><div className="dashboard-panel-title"><span><Activity size={19} /></span><div><CardTitle>Hồ sơ theo trạng thái</CardTitle><p>Phân bố khách hàng trong phạm vi được giao</p></div></div></CardHeader><CardContent>{loading ? <div className="dashboard-chart-placeholder" /> : data && <StatusChart statuses={data.customerStatuses} />}</CardContent></Card>}
     </div>
   </WorkspaceLayout>;
 }

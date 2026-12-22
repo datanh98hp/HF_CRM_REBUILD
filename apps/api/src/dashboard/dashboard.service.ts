@@ -89,7 +89,7 @@ export class DashboardService {
       ...(taskBranches ? { branchId: { in: taskBranches } } : {}),
     };
 
-    const [careToday, contractsToday, loanRequestsToday, statusGroups, tasks, inProgressTasks, overdueTasks] = await Promise.all([
+    const [careToday, contractsToday, loanRequestsToday, statusGroups, tasks, inProgressTasks, overdueTasks, recentLoanRequests] = await Promise.all([
       customerScopes.length ? this.prisma.customerStatusHistory.count({
         where: { ...careCustomerWhere, createdAt: { gte: start, lt: end } },
       }) : 0,
@@ -125,14 +125,19 @@ export class DashboardService {
         orderBy: [{ dueAt: 'asc' }, { title: 'asc' }],
         select: { id: true, title: true, dueAt: true, plan: { select: { name: true } }, assignments: { where: { ...scopedTaskAssignmentWhere, status: { not: 'COMPLETED' } }, select: { assignee: { select: { displayName: true } } } } },
       }) : [],
-      taskScopes.length ? this.prisma.task.findMany({
+      loanRequestScopes.length ? this.prisma.loanRequest.findMany({
         where: {
-          ...taskStatsWhere,
-          dueAt: { lt: asOf },
-          assignments: { some: { ...scopedTaskAssignmentWhere, status: { not: 'COMPLETED' } } },
+          ...(loanRequestBranches ? { branchId: { in: loanRequestBranches } } : {}),
+          ...(loanRequestScopes.includes(AccessScope.ASSIGNED) && !loanRequestScopes.includes(AccessScope.ALL)
+            ? { customer: { assignments: { some: { adviserId: actor.id, endedAt: null } } } } : {}),
+          ...(loanRequestScopes.includes(AccessScope.OWN) && !loanRequestScopes.some((scope) => [AccessScope.ALL, AccessScope.BRANCH, AccessScope.ASSIGNED].some((broad) => broad === scope))
+            ? { OR: [{ recordedById: actor.id }, { customer: { createdById: actor.id } }] } : {}),
         },
-        orderBy: [{ dueAt: 'asc' }, { title: 'asc' }],
-        select: { id: true, title: true, dueAt: true, plan: { select: { name: true } }, assignments: { where: { ...scopedTaskAssignmentWhere, status: { not: 'COMPLETED' } }, select: { assignee: { select: { displayName: true } } } } },
+        orderBy: [{ createdAt: 'desc' }, { id: 'desc' }], take: 5,
+        select: {
+          id: true, topic: true, notes: true, status: true, source: true, requestedAmount: true, requestedTermMonths: true, createdAt: true,
+          customer: { select: { fullName: true } }, product: { select: { name: true } }, branch: { select: { name: true } },
+        },
       }) : [],
     ]);
 
@@ -150,6 +155,12 @@ export class DashboardService {
       careToday,
       contractsToday,
       loanRequestsToday,
+      recentLoanRequests: recentLoanRequests.map((item) => ({
+        id: item.id, topic: item.topic, notes: item.notes, status: item.status, source: item.source,
+        requestedAmount: item.requestedAmount?.toString() ?? null, requestedTermMonths: item.requestedTermMonths,
+        createdAt: item.createdAt.toISOString(), customerName: item.customer.fullName,
+        productName: item.product?.name ?? null, branchName: item.branch.name,
+      })),
       customerStatuses: definitions.map((item) => ({ ...item, count: counts.get(item.code) ?? 0 })),
       tasksToday: (taskScopes.length ? tasks : []).filter((task) => task.dueAt !== null && task.dueAt >= start && task.dueAt < end).flatMap((task) => task.assignments.map((assignment) => ({
         id: assignment.id, title: task.title, dueAt: task.dueAt?.toISOString() ?? null,

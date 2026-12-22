@@ -14,11 +14,6 @@ function todayRange(now = new Date()) {
   return { date: `${parts.year}-${parts.month}-${parts.day}`, start, end: new Date(start.getTime() + 86_400_000) };
 }
 
-function monthStart(now = new Date()) {
-  const parts = Object.fromEntries(vietnamDateParts.formatToParts(now).map((part) => [part.type, part.value]));
-  return new Date(`${parts.year}-${parts.month}-01T00:00:00+07:00`);
-}
-
 @Injectable()
 export class DashboardService {
   constructor(private readonly prisma: PrismaService, private readonly access: AccessControlService) {}
@@ -27,7 +22,6 @@ export class DashboardService {
     if (actor.type !== 'STAFF') throw new UnauthorizedException();
     const { date, start, end } = todayRange();
     const asOf = new Date();
-    const monthStartAt = monthStart(asOf);
     const weekEnd = new Date(start.getTime() + 7 * 86_400_000);
     const permissions = await this.access.effectivePermissions(actor.id);
     const scopesFor = (key: string) => permissions.permissions.find((item) => item.key === key)?.scopes ?? [];
@@ -74,6 +68,7 @@ export class DashboardService {
         ? { OR: [{ recordedById: actor.id }, { customer: { createdById: actor.id } }] } : {}),
     };
     const taskWhere: Prisma.TaskWhereInput = {
+      deletedAt: null,
       dueAt: { gte: start, lt: weekEnd },
       plan: { is: { deletedAt: null } },
       ...(taskBranches ? { branchId: { in: taskBranches } } : {}),
@@ -89,13 +84,12 @@ export class DashboardService {
       ...(taskScopes.includes(AccessScope.OWN) && !taskScopes.some((scope) => [AccessScope.ALL, AccessScope.BRANCH, AccessScope.ASSIGNED].some((broad) => broad === scope)) ? { assigneeId: actor.id } : {}),
     };
     const taskStatsWhere: Prisma.TaskWhereInput = {
-      createdAt: { gte: monthStartAt, lte: asOf },
+      deletedAt: null,
       plan: { is: { deletedAt: null } },
       ...(taskBranches ? { branchId: { in: taskBranches } } : {}),
-      assignments: { some: scopedTaskAssignmentWhere },
     };
 
-    const [careToday, contractsToday, loanRequestsToday, statusGroups, tasks, tasksInProgress, tasksOverdue] = await Promise.all([
+    const [careToday, contractsToday, loanRequestsToday, statusGroups, tasks, inProgressTasks, overdueTasks] = await Promise.all([
       customerScopes.length ? this.prisma.customerStatusHistory.count({
         where: { ...careCustomerWhere, createdAt: { gte: start, lt: end } },
       }) : 0,
@@ -121,12 +115,25 @@ export class DashboardService {
           },
         },
       }) : [],
-      taskScopes.length ? this.prisma.taskAssignment.count({
-        where: { ...scopedTaskAssignmentWhere, status: 'IN_PROGRESS', task: taskStatsWhere },
-      }) : 0,
-      taskScopes.length ? this.prisma.taskAssignment.count({
-        where: { ...scopedTaskAssignmentWhere, status: { not: 'COMPLETED' }, task: { ...taskStatsWhere, dueAt: { lt: asOf } } },
-      }) : 0,
+      taskScopes.length ? this.prisma.task.findMany({
+        where: { ...taskStatsWhere, assignments: { some: { ...scopedTaskAssignmentWhere, status: 'IN_PROGRESS' } } },
+        orderBy: [{ dueAt: 'asc' }, { title: 'asc' }],
+        select: { id: true, title: true, dueAt: true, plan: { select: { name: true } }, assignments: { where: { ...scopedTaskAssignmentWhere, status: 'IN_PROGRESS' }, select: { assignee: { select: { displayName: true } } } } },
+      }) : [],
+      taskScopes.length ? this.prisma.task.findMany({
+        where: { ...taskStatsWhere, dueAt: { lt: asOf }, assignments: { some: { ...scopedTaskAssignmentWhere, status: { not: 'COMPLETED' } } } },
+        orderBy: [{ dueAt: 'asc' }, { title: 'asc' }],
+        select: { id: true, title: true, dueAt: true, plan: { select: { name: true } }, assignments: { where: { ...scopedTaskAssignmentWhere, status: { not: 'COMPLETED' } }, select: { assignee: { select: { displayName: true } } } } },
+      }) : [],
+      taskScopes.length ? this.prisma.task.findMany({
+        where: {
+          ...taskStatsWhere,
+          dueAt: { lt: asOf },
+          assignments: { some: { ...scopedTaskAssignmentWhere, status: { not: 'COMPLETED' } } },
+        },
+        orderBy: [{ dueAt: 'asc' }, { title: 'asc' }],
+        select: { id: true, title: true, dueAt: true, plan: { select: { name: true } }, assignments: { where: { ...scopedTaskAssignmentWhere, status: { not: 'COMPLETED' } }, select: { assignee: { select: { displayName: true } } } } },
+      }) : [],
     ]);
 
     const definitions = await this.prisma.customerStatusDefinition.findMany({
@@ -135,7 +142,11 @@ export class DashboardService {
     const counts = new Map(statusGroups.map((item) => [item.status, item._count._all]));
     return {
       date,
-      taskStats: { from: monthStartAt.toISOString(), asOf: asOf.toISOString(), inProgress: tasksInProgress, overdue: tasksOverdue },
+      taskStats: {
+        asOf: asOf.toISOString(), inProgress: inProgressTasks.length, overdue: overdueTasks.length,
+        inProgressTasks: inProgressTasks.map((task) => ({ id: task.id, title: task.title, dueAt: task.dueAt?.toISOString() ?? null, planName: task.plan.name, assignees: task.assignments.map((item) => item.assignee.displayName) })),
+        overdueTasks: overdueTasks.map((task) => ({ id: task.id, title: task.title, dueAt: task.dueAt?.toISOString() ?? null, planName: task.plan.name, assignees: task.assignments.map((item) => item.assignee.displayName) })),
+      },
       careToday,
       contractsToday,
       loanRequestsToday,

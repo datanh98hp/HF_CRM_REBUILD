@@ -268,7 +268,7 @@ export class NotificationsService {
 
     if (input.targetType === 'task') {
       const assignments = await tx.taskAssignment.findMany({
-        where: { taskId: targetId },
+        where: { taskId: targetId, task: { deletedAt: null, plan: { deletedAt: null } } },
         select: { assigneeId: true },
       });
       return assignments.map(({ assigneeId }) => assigneeId);

@@ -758,6 +758,7 @@ model Task {
   assigneeId   String?    @db.Uuid
   dueAt        DateTime?  @db.Timestamptz(3)
   status       TaskStatus @default(TODO)
+  deletedAt    DateTime?  @db.Timestamptz(3)
   plan         Plan       @relation(fields: [planId], references: [id], onDelete: Restrict)
   metric       PlanMetric @relation(fields: [metricId], references: [id], onDelete: Restrict)
   branch       Branch     @relation(fields: [branchId], references: [id], onDelete: Restrict)
@@ -769,6 +770,7 @@ model Task {
   updatedAt    DateTime   @updatedAt @db.Timestamptz(3)
 
   @@index([planId, branchId, status])
+  @@index([planId, deletedAt])
   @@index([assigneeId, status, dueAt])
 }
 

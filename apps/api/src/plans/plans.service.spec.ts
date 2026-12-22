@@ -61,6 +61,9 @@ describe('PlansService', () => {
         update: jest.fn(async ({ data }: any) => ({ ...planRecord(), ...data })),
         updateMany: jest.fn(async () => ({ count: 1 })),
       },
+      task: {
+        updateMany: jest.fn(async () => ({ count: 1 })),
+      },
       planBranch: {
         createMany: jest.fn(async () => ({ count: 1 })),
         deleteMany: jest.fn(async () => ({ count: 1 })),
@@ -407,7 +410,7 @@ describe('PlansService', () => {
       { id: 'visible-assignee', username: 'visible', displayName: 'Visible User', planIds: ['plan-id'] },
     ]);
     expect(prisma.taskAssignment.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { task: { planId: { in: ['plan-id'] } } },
+      where: { task: { deletedAt: null, planId: { in: ['plan-id'] } } },
     }));
     expect(access.hasResourceAccess).toHaveBeenCalledTimes(2);
   });
@@ -487,6 +490,12 @@ describe('PlansService', () => {
       where: { id: 'plan-id', deletedAt: null },
       data: { deletedAt: expect.any(Date) },
     });
+    expect(tx.task.updateMany).toHaveBeenCalledWith({
+      where: { planId: 'plan-id', deletedAt: null },
+      data: { deletedAt: expect.any(Date) },
+    });
+    expect(tx.task.updateMany.mock.calls[0][0].data.deletedAt)
+      .toEqual(tx.plan.updateMany.mock.calls[0][0].data.deletedAt);
     expect(audit.write).toHaveBeenCalledWith(tx, expect.objectContaining({
       action: 'plan.deleted',
       targetId: 'plan-id',

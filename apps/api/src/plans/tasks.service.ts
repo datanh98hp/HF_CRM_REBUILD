@@ -291,7 +291,7 @@ export class TasksService {
     if (!plan) throw new NotFoundException({ code: 'PLAN_NOT_FOUND' });
 
     const tasks = await this.prisma.task.findMany({
-      where: { planId },
+      where: { planId, deletedAt: null },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: taskInclude,
     });
@@ -313,6 +313,7 @@ export class TasksService {
     this.assertStaff(actor);
     const task = await this.prisma.task.findFirst({
       where: {
+        deletedAt: null,
         plan: { is: { deletedAt: null } },
         OR: [
           { id: taskOrAssignmentId },
@@ -359,6 +360,7 @@ export class TasksService {
     this.assertStaff(actor);
     const tasks = await this.prisma.task.findMany({
       where: {
+        deletedAt: null,
         dueAt: { not: null },
         plan: { is: { deletedAt: null } },
       },
@@ -514,7 +516,7 @@ export class TasksService {
     this.assertStaff(actor);
     if (!Object.keys(dto).length) throw new BadRequestException({ code: 'TASK_UPDATE_EMPTY' });
     const current = await this.prisma.task.findFirst({
-      where: { id: taskId, plan: { is: { deletedAt: null } } },
+      where: { id: taskId, deletedAt: null, plan: { is: { deletedAt: null } } },
       include: {
         plan: { select: { periodStart: true, periodEnd: true, status: true } },
         assignments: { include: { results: { select: { id: true }, take: 1 } } },
@@ -626,7 +628,7 @@ export class TasksService {
   async editContext(actor: ActorContext, taskId: string) {
     this.assertStaff(actor);
     const task = await this.prisma.task.findFirst({
-      where: { id: taskId, plan: { is: { deletedAt: null } } },
+      where: { id: taskId, deletedAt: null, plan: { is: { deletedAt: null } } },
       include: { assignments: { include: { assignee: { select: { id: true, username: true, displayName: true } } } } },
     });
     if (!task) throw new NotFoundException({ code: 'TASK_NOT_FOUND' });
@@ -691,7 +693,7 @@ export class TasksService {
         },
       },
     });
-    if (!ownedAssignment || ownedAssignment.task.plan.deletedAt) {
+    if (!ownedAssignment || ownedAssignment.task.deletedAt || ownedAssignment.task.plan.deletedAt) {
       throw new NotFoundException({ code: 'TASK_NOT_FOUND' });
     }
     const task = ownedAssignment.task;
@@ -869,6 +871,7 @@ export class TasksService {
             task: {
               select: {
                 branchId: true,
+                deletedAt: true,
                 plan: { select: { deletedAt: true } },
               },
             },
@@ -887,7 +890,7 @@ export class TasksService {
         },
       },
     });
-    if (!evidence || evidence.result.task.plan.deletedAt) {
+    if (!evidence || evidence.result.task.deletedAt || evidence.result.task.plan.deletedAt) {
       throw new NotFoundException({ code: 'TASK_EVIDENCE_FILE_NOT_FOUND' });
     }
 
@@ -927,6 +930,7 @@ export class TasksService {
             task: {
               select: {
                 branchId: true,
+                deletedAt: true,
                 plan: { select: { deletedAt: true } },
               },
             },
@@ -943,7 +947,7 @@ export class TasksService {
         },
       },
     });
-    if (!evidence || evidence.result.task.plan.deletedAt) {
+    if (!evidence || evidence.result.task.deletedAt || evidence.result.task.plan.deletedAt) {
       throw new NotFoundException({ code: 'TASK_EVIDENCE_FILE_NOT_FOUND' });
     }
 
@@ -1033,7 +1037,7 @@ export class TasksService {
         verification: true,
       },
     });
-    if (!result || result.task.plan.deletedAt) {
+    if (!result || result.task.deletedAt || result.task.plan.deletedAt) {
       throw new NotFoundException({ code: 'TASK_RESULT_NOT_FOUND' });
     }
     if (result.assignment.results[0]?.id !== result.id) {
@@ -1054,8 +1058,18 @@ export class TasksService {
       branchId: result.task.branchId,
     });
 
+    const rejectedEvidence = dto.status === TaskVerificationStatus.REJECTED
+      ? await this.prisma.taskResultEvidence.findMany({
+        where: { resultId, file: { deletedAt: null } },
+        select: { file: { select: { id: true, objectKey: true, scanStatus: true, legalHold: true } } },
+      })
+      : [];
+    if (rejectedEvidence.some(({ file }) => file.legalHold)) {
+      throw new ConflictException({ code: 'TASK_EVIDENCE_LEGAL_HOLD' });
+    }
+
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      const verification = await this.prisma.$transaction(async (tx) => {
         const verification = await tx.taskVerification.create({
           data: {
             resultId,
@@ -1083,6 +1097,22 @@ export class TasksService {
           where: { id: result.taskId },
           data: { status: incompleteAssignments === 0 ? TaskStatus.COMPLETED : TaskStatus.IN_PROGRESS },
         });
+        if (dto.status === TaskVerificationStatus.REJECTED && rejectedEvidence.length) {
+          await tx.fileAsset.updateMany({
+            where: { id: { in: rejectedEvidence.map(({ file }) => file.id) }, deletedAt: null, legalHold: false },
+            data: { scanStatus: FileScanStatus.DELETION_PENDING },
+          });
+          await this.audit.write(tx, {
+            actor,
+            action: 'task.result.evidence.deleted',
+            targetType: 'task-result',
+            targetId: resultId,
+            branchId: result.task.branchId,
+            reason,
+            afterState: { deletedFileCount: rejectedEvidence.length, storageRemovalPending: true },
+            requestId: requestId(request),
+          });
+        }
         await this.audit.write(tx, {
           actor,
           action: 'task.result.reviewed',
@@ -1095,6 +1125,21 @@ export class TasksService {
         });
         return verification;
       });
+      if (dto.status === TaskVerificationStatus.REJECTED) {
+        for (const { file } of rejectedEvidence) {
+          if (file.scanStatus !== FileScanStatus.AVAILABLE && file.scanStatus !== FileScanStatus.DELETION_PENDING) continue;
+          try {
+            await this.evidenceStorage.remove(file.objectKey);
+            await this.prisma.fileAsset.updateMany({
+              where: { id: file.id, scanStatus: FileScanStatus.DELETION_PENDING, deletedAt: null },
+              data: { scanStatus: FileScanStatus.DELETED, deletedAt: new Date() },
+            });
+          } catch (error) {
+            this.logger.error(`Failed to remove rejected task evidence (fileId=${file.id})`, error instanceof Error ? error.name : 'UnknownError');
+          }
+        }
+      }
+      return verification;
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         throw new ConflictException({ code: 'TASK_RESULT_ALREADY_REVIEWED' });
@@ -1144,6 +1189,7 @@ export class TasksService {
       where: {
         task: {
           planId,
+          deletedAt: null,
           branchId: { in: permittedBranchIds },
         },
         ...(assignedOnly ? { assigneeId: actor.id } : {}),

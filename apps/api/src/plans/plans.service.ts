@@ -157,6 +157,7 @@ export class PlansService {
             where: {
               assigneeId: actor.id,
               task: {
+                deletedAt: null,
                 plan: { deletedAt: null },
                 ...(hasUnanchoredAssignedScope
                   ? {}
@@ -239,7 +240,7 @@ export class PlansService {
     if (!plans.length) return [];
 
     const assignments = await this.prisma.taskAssignment.findMany({
-      where: { task: { planId: { in: plans.map((plan) => plan.id) } } },
+      where: { task: { deletedAt: null, planId: { in: plans.map((plan) => plan.id) } } },
       select: {
         assigneeId: true,
         assignee: { select: { id: true, username: true, displayName: true } },
@@ -754,6 +755,10 @@ export class PlansService {
         data: { deletedAt },
       });
       if (result.count !== 1) throw new NotFoundException({ code: 'PLAN_NOT_FOUND' });
+      await tx.task.updateMany({
+        where: { planId, deletedAt: null },
+        data: { deletedAt },
+      });
       await this.audit.write(tx, {
         actor,
         action: 'plan.deleted',

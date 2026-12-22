@@ -9,10 +9,11 @@ import { request } from '@/lib/crm-api';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 type DashboardData = {
   date: string;
-  taskStats: { from: string; asOf: string; inProgress: number; overdue: number };
+  taskStats: { asOf: string; inProgress: number; overdue: number; inProgressTasks: DashboardTaskSummary[]; overdueTasks: DashboardTaskSummary[] };
   careToday: number;
   contractsToday: number;
   loanRequestsToday: number;
@@ -22,6 +23,7 @@ type DashboardData = {
   available: { customers: boolean; contracts: boolean; loanRequests: boolean; tasks: boolean };
 };
 
+type DashboardTaskSummary = { id: string; title: string; dueAt: string | null; planName: string; assignees: string[] };
 const colors = ['#176b87', '#18a999', '#e6a23c', '#7066d3', '#df6f55', '#4299a1', '#78909c'];
 const taskStatus: Record<string, string> = { TODO: 'Chưa thực hiện', IN_PROGRESS: 'Đang làm', COMPLETED: 'Hoàn thành' };
 
@@ -60,16 +62,17 @@ export function DashboardPage() {
   const [loading, setLoading] = useState(true);
   const [version, setVersion] = useState(0);
   const [now, setNow] = useState(() => Date.now());
+  const [taskListType, setTaskListType] = useState<'inProgress' | 'overdue' | null>(null);
   const canReadCustomers = can('customers.read');
   const canReadContracts = can('loan-contracts.read');
   const canReadLoanRequests = can('loan-requests.read');
   const canReadTasks = can('tasks.read');
   const canSubmitTasks = can('tasks.submit');
   const dateLabel = useMemo(() => data ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'full', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(`${data.date}T12:00:00+07:00`)) : '', [data]);
-  const taskPeriodLabel = useMemo(() => {
+  const taskStatsUpdatedLabel = useMemo(() => {
     if (!data?.taskStats) return '';
     const dateTime = new Intl.DateTimeFormat('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Ho_Chi_Minh' });
-    return `Từ ${dateTime.format(new Date(data.taskStats.from))} đến ${dateTime.format(new Date(data.taskStats.asOf))}`;
+    return `Cập nhật đến ${dateTime.format(new Date(data.taskStats.asOf))}`;
   }, [data]);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
@@ -110,8 +113,8 @@ export function DashboardPage() {
     { label: 'Khách hàng đã chăm sóc', value: data?.careToday, icon: HeartHandshake, hint: 'Lượt cập nhật chăm sóc hôm nay', enabled: canReadCustomers },
     { label: 'Hợp đồng được tạo', value: data?.contractsToday, icon: FilePlus2, hint: 'Hợp đồng trong ngày hôm nay', enabled: canReadContracts },
     { label: 'Số lượng yêu cầu', value: data?.loanRequestsToday, icon: ClipboardList, hint: 'Yêu cầu được tạo hôm nay', enabled: canReadLoanRequests },
-    { label: 'Task đang thực hiện', value: data?.taskStats.inProgress, icon: CirclePlay, hint: taskPeriodLabel, enabled: canReadTasks },
-    { label: 'Task quá hạn', value: data?.taskStats.overdue, icon: TriangleAlert, hint: taskPeriodLabel, enabled: canReadTasks },
+    { label: 'Task đang thực hiện', value: data?.taskStats.inProgress, icon: CirclePlay, hint: taskStatsUpdatedLabel, enabled: canReadTasks, listType: 'inProgress' as const },
+    { label: 'Task quá hạn', value: data?.taskStats.overdue, icon: TriangleAlert, hint: taskStatsUpdatedLabel, enabled: canReadTasks, listType: 'overdue' as const },
   ].filter((item) => item.enabled);
 
   return <WorkspaceLayout activeSection="dashboard" requiredPermission={['customers.read', 'loan-contracts.read', 'tasks.read']}>
@@ -123,7 +126,7 @@ export function DashboardPage() {
       {error && <div className="dashboard-error" role="alert">{error}</div>}
       <div className="dashboard-stat-grid">
         {stats.map((stat) => <Card className="dashboard-stat-card" key={stat.label}>
-          <CardContent><span className="dashboard-stat-icon"><stat.icon size={20} /></span><p>{stat.label}</p><strong>{loading ? '—' : stat.value ?? 0}</strong><small>{stat.hint}</small></CardContent>
+          <CardContent><span className="dashboard-stat-icon"><stat.icon size={20} /></span><p>{stat.label}</p><strong>{loading ? '—' : stat.value ?? 0}</strong><small>{stat.hint}</small>{'listType' in stat && stat.listType && <button type="button" className="dashboard-stat-link" onClick={() => setTaskListType(stat.listType!)} disabled={loading || !stat.value}>Xem danh sách</button>}</CardContent>
         </Card>)}
         {!stats.length && <Card className="dashboard-stat-card"><CardContent><p>Dữ liệu tổng quan</p><strong>—</strong><small>Liên hệ quản trị viên để được cấp quyền xem dữ liệu.</small></CardContent></Card>}
       </div>
@@ -157,6 +160,12 @@ export function DashboardPage() {
         <button className="dashboard-link" onClick={() => router.push('/tasks/calendar')}>Mở lịch công việc <ArrowRight size={15} /></button>
       </CardContent></Card>}
       </div>
+      <Dialog open={taskListType !== null} onOpenChange={(open) => { if (!open) setTaskListType(null); }}>
+        <DialogContent className="max-h-[80vh] overflow-y-auto sm:max-w-2xl">
+          <DialogHeader><DialogTitle>{taskListType === 'overdue' ? 'Task quá hạn' : 'Task đang thực hiện'}</DialogTitle><DialogDescription>{taskListType === 'overdue' ? 'Danh sách task chưa hoàn thành và đã quá hạn.' : 'Danh sách task có người được giao đang thực hiện.'}</DialogDescription></DialogHeader>
+          <div className="grid gap-2">{(taskListType === 'overdue' ? data?.taskStats.overdueTasks : data?.taskStats.inProgressTasks)?.map((task) => <button key={task.id} type="button" className="rounded-lg border p-3 text-left hover:bg-muted" onClick={() => { setTaskListType(null); router.push(`/tasks?taskId=${encodeURIComponent(task.id)}`); }}><strong className="block">{task.title}</strong><span className="text-muted-foreground">{task.planName} · {task.assignees.join(', ') || 'Chưa có người thực hiện'} · {task.dueAt ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(new Date(task.dueAt)) : 'Chưa đặt hạn'}</span></button>)}{!(taskListType === 'overdue' ? data?.taskStats.overdueTasks : data?.taskStats.inProgressTasks)?.length && <p className="py-4 text-center text-muted-foreground">Không có task.</p>}</div>
+        </DialogContent>
+      </Dialog>
       {!loading && data && !data.available.customers && !data.available.contracts && !data.available.loanRequests && !data.available.tasks && <p className="dashboard-no-scope">Tài khoản hiện chưa có phạm vi dữ liệu cho Dashboard.</p>}
       {canReadCustomers && <Card className="dashboard-panel dashboard-status-panel"><CardHeader><div className="dashboard-panel-title"><span><Activity size={19} /></span><div><CardTitle>Hồ sơ theo trạng thái</CardTitle><p>Phân bố khách hàng trong phạm vi được giao</p></div></div></CardHeader><CardContent>{loading ? <div className="dashboard-chart-placeholder" /> : data && <StatusChart statuses={data.customerStatuses} />}</CardContent></Card>}
     </div>

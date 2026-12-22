@@ -1362,6 +1362,9 @@
 .dashboard-stat-card p { margin: 0; color: var(--muted-foreground); font-size: 12px; line-height: 1.35; }
 .dashboard-stat-card strong { font-size: 28px; line-height: 1.1; }
 .dashboard-stat-card small { color: var(--muted-foreground); font-size: 10px; line-height: 1.4; }
+.dashboard-stat-link { grid-column: 2; justify-self: start; margin-top: 5px; padding: 0; border: 0; background: none; color: var(--chart-1); font-size: 11px; line-height: 1.4; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.dashboard-stat-link:hover { color: var(--foreground); }
+.dashboard-stat-link:disabled { cursor: default; opacity: .5; }
 .dashboard-main-grid { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.25fr); align-items: start; gap: 16px; }
 .dashboard-work-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: stretch; }
 .dashboard-work-grid .dashboard-panel { grid-column: auto; }

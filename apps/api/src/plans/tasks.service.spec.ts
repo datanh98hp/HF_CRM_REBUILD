@@ -141,7 +141,7 @@ describe('TasksService', () => {
         findFirst: jest.fn(async () => assignment()),
       },
       taskResult: { findUnique: jest.fn(async () => null) },
-      taskResultEvidence: { findFirst: jest.fn(async () => null) },
+      taskResultEvidence: { findFirst: jest.fn(async () => null), findMany: jest.fn(async () => []) },
       userRoleGrant: { findFirst: jest.fn(async () => null) },
       fileAsset: {
         findMany: jest.fn(async () => []),
@@ -315,6 +315,9 @@ describe('TasksService', () => {
     await expect(service.list(actor, planId)).resolves.toMatchObject([
       { id: assignmentId, assignee: { id: actor.id } },
     ]);
+    expect(prisma.task.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: { planId, deletedAt: null },
+    }));
   });
 
   it('aggregates due tasks across plans and filters each assignment by task access', async () => {
@@ -349,7 +352,7 @@ describe('TasksService', () => {
       },
     ]);
     expect(prisma.task.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { dueAt: { not: null }, plan: { is: { deletedAt: null } } },
+      where: { deletedAt: null, dueAt: { not: null }, plan: { is: { deletedAt: null } } },
     }));
     expect(access.hasResourceAccess).toHaveBeenCalledTimes(2);
   });
@@ -865,6 +868,36 @@ describe('TasksService', () => {
     });
   });
 
+  it('requires a reason and removes evidence when a result is rejected', async () => {
+    prisma.taskResult.findUnique.mockResolvedValue({
+      id: resultId,
+      taskId,
+      assignmentId,
+      submittedById: 'another-staff-id',
+      assignment: { assigneeId: actor.id, results: [{ id: resultId }] },
+      task: { id: taskId, branchId, plan: { deletedAt: null } },
+      verification: null,
+    });
+    prisma.taskResultEvidence.findMany.mockResolvedValue([{ file: {
+      id: 'evidence-file-id', objectKey: 'evidence-file.pdf', scanStatus: FileScanStatus.AVAILABLE, legalHold: false,
+    } }]);
+
+    await expect(service.verifyResult(actor, resultId, {
+      status: TaskVerificationStatus.REJECTED,
+    })).rejects.toBeInstanceOf(BadRequestException);
+    expect(evidenceStorage.remove).not.toHaveBeenCalled();
+
+    await service.verifyResult(actor, resultId, {
+      status: TaskVerificationStatus.REJECTED,
+      reason: 'Evidence is insufficient',
+    });
+    expect(evidenceStorage.remove).toHaveBeenCalledWith('evidence-file.pdf');
+    expect(tx.fileAsset.updateMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: expect.objectContaining({ id: { in: ['evidence-file-id'] } }),
+      data: { scanStatus: FileScanStatus.DELETION_PENDING },
+    }));
+  });
+
   it('allows a global OPERATOR to verify their own submitted revision', async () => {
     prisma.taskResult.findUnique.mockResolvedValue({
       id: resultId,
@@ -943,7 +976,7 @@ describe('TasksService', () => {
       achievementRate: 25,
     }]);
     expect(prisma.taskAssignment.findMany).toHaveBeenCalledWith(expect.objectContaining({
-      where: { task: { planId, branchId: { in: [branchId] } } },
+      where: { task: { planId, deletedAt: null, branchId: { in: [branchId] } } },
       select: expect.objectContaining({
         results: expect.objectContaining({
           where: { verification: { is: { status: TaskVerificationStatus.VERIFIED } } },
@@ -1085,7 +1118,7 @@ describe('TasksService', () => {
     ]);
     expect(prisma.taskAssignment.findMany).toHaveBeenCalledWith(expect.objectContaining({
       where: {
-        task: { planId, branchId: { in: [branchId] } },
+        task: { planId, deletedAt: null, branchId: { in: [branchId] } },
         assigneeId: actor.id,
       },
     }));

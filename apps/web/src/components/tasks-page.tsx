@@ -518,6 +518,7 @@ export function TasksPage() {
   const [plans, setPlans] = useState<Plan[]>([]);
   const [selectedPlanId, setSelectedPlanId] = useState('');
   const [requestedTaskTarget, setRequestedTaskTarget] = useState('');
+  const taskTargetResolvedRef = useRef(false);
   const [loadingPlans, setLoadingPlans] = useState(true);
   const [plansError, setPlansError] = useState('');
   const [plansRequestVersion, setPlansRequestVersion] = useState(0);
@@ -670,7 +671,9 @@ export function TasksPage() {
           b.periodStart.localeCompare(a.periodStart) || b.id.localeCompare(a.id),
         );
         setPlans(sorted);
-        setSelectedPlanId(sorted.find((plan) => plan.status === 'ACTIVE')?.id ?? '');
+        if (!taskTargetResolvedRef.current) {
+          setSelectedPlanId(sorted.find((plan) => plan.status === 'ACTIVE')?.id ?? '');
+        }
       })
       .catch((cause: unknown) => {
         if (active) setPlansError(errorMessage(cause, 'Không thể tải danh sách kế hoạch.'));
@@ -685,9 +688,11 @@ export function TasksPage() {
   useEffect(() => {
     if (!accessToken || !requestedTaskTarget) return;
     let active = true;
+    taskTargetResolvedRef.current = false;
     void request<{ planId: string }>('/tasks/' + encodeURIComponent(requestedTaskTarget) + '/context', {}, accessToken)
       .then(({ planId }) => {
         if (!active) return;
+        taskTargetResolvedRef.current = true;
         setTaskView('ALL');
         setSelectedPlanId(planId);
       })

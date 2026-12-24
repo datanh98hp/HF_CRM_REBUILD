@@ -1,8 +1,8 @@
 {
-	default_sni 192.168.20.209
+	default_sni {$WEB_DOMAIN:192.168.20.209}
 }
 
-192.168.20.209, localhost, 127.0.0.1 {
+{$WEB_DOMAIN:192.168.20.209}, localhost, 127.0.0.1 {
 	tls internal
 
 	handle /api/* {

@@ -1,5 +1,5 @@
 import { describe, expect, it, jest } from '@jest/globals';
-import { AccessScope } from '../generated/prisma/client.js';
+import { AccessScope, TaskStatus, TaskVerificationStatus } from '../generated/prisma/client.js';
 import type { PrismaService } from '../database/prisma.service.js';
 import {
   ReportsService,
@@ -42,7 +42,7 @@ describe('ReportsService customer metrics', () => {
           { code: 'QUALIFIED', name: 'Đủ điều kiện' },
         ]),
       },
-      customerStatusHistory: { groupBy: statusChanges },
+      customerStatusHistory: { groupBy: statusChanges, findMany: jest.fn(async () => []) },
     } as unknown as PrismaService;
     const service = new ReportsService(prisma);
 
@@ -97,7 +97,7 @@ describe('ReportsService customer metrics', () => {
       },
       customer: { findMany: jest.fn(async () => []) },
       customerStatusDefinition: { findMany: jest.fn(async () => []) },
-      customerStatusHistory: { groupBy: statusChanges },
+      customerStatusHistory: { groupBy: statusChanges, findMany: jest.fn(async () => []) },
     } as unknown as PrismaService;
     const service = new ReportsService(prisma);
 
@@ -132,6 +132,217 @@ describe('ReportsService customer metrics', () => {
         changedById: 'adviser-a',
       },
       _count: { _all: true },
+    });
+  });
+});
+
+describe('ReportsService chart series', () => {
+  const bounds = getReportPeriodBounds(ReportPeriod.MONTH, 0);
+  const firstBucket = new Date(bounds.start.getTime() + 2 * 24 * 60 * 60 * 1000);
+  const secondBucket = new Date(bounds.start.getTime() + 9 * 24 * 60 * 60 * 1000);
+
+  function globalScopeMocks() {
+    return {
+      userRoleGrant: {
+        findMany: jest.fn()
+          .mockImplementationOnce(async () => [{
+            branchId: null,
+            role: { permissions: [{ scope: AccessScope.ALL }] },
+          }])
+          .mockImplementationOnce(async () => []),
+      },
+      branch: {
+        findMany: jest.fn(async () => [
+          { id: 'branch-a', name: 'Chi nhánh A', parentId: null },
+        ]),
+      },
+    };
+  }
+
+  it('returns customer, consultation, and converted trend counts with separate series', async () => {
+    const prisma = {
+      ...globalScopeMocks(),
+      customer: {
+        findMany: jest.fn(async () => [
+          { id: 'customer-a', branchId: 'branch-a', status: 'CONTACTED', createdAt: firstBucket },
+          { id: 'customer-b', branchId: 'branch-a', status: 'CONVERTED', createdAt: secondBucket },
+          { id: 'customer-c', branchId: 'branch-a', status: 'CONVERTED', createdAt: secondBucket },
+        ]),
+      },
+      customerStatusDefinition: {
+        findMany: jest.fn(async () => [
+          { code: 'CONTACTED', name: 'Đã liên hệ' },
+          { code: 'CONVERTED', name: 'Đã chuyển đổi' },
+        ]),
+      },
+      customerStatusHistory: {
+        groupBy: jest.fn(async () => [
+          { toStatus: 'CONTACTED', _count: { _all: 1 } },
+          { toStatus: 'CONVERTED', _count: { _all: 1 } },
+        ]),
+        findMany: jest.fn(async () => [
+          { id: 'history-a', toStatus: 'CONTACTED', createdAt: firstBucket },
+          { id: 'history-b', toStatus: 'CONVERTED', createdAt: secondBucket },
+        ]),
+      },
+    } as unknown as PrismaService;
+
+    const report = await new ReportsService(prisma).getReport(
+      { id: 'admin-a', type: 'STAFF' },
+      ReportType.CUSTOMERS,
+      { period: ReportPeriod.MONTH, offset: 0 },
+    );
+
+    expect(report.trendSeries).toEqual([
+      { id: 'new', label: 'Khách hàng mới', values: [1, 2, 0, 0, 0] },
+      { id: 'consultations', label: 'Lượt tư vấn', values: [1, 1, 0, 0, 0] },
+      { id: 'converted', label: 'Đã chuyển đổi', values: [0, 2, 0, 0, 0] },
+    ]);
+  });
+
+  it('builds cumulative plan totals and status counts alongside per-bucket creation counts', async () => {
+    const historicalPlan = {
+      id: 'plan-historic', status: 'ACTIVE', createdAt: new Date(bounds.start.getTime() - 24 * 60 * 60 * 1000),
+    };
+    const plans = [
+      {
+        id: 'plan-a', name: 'Kế hoạch A', status: 'ACTIVE', periodStart: bounds.start,
+        periodEnd: bounds.endExclusive, createdAt: firstBucket, branches: [{ branch: { name: 'Chi nhánh A' } }],
+      },
+      {
+        id: 'plan-b', name: 'Kế hoạch B', status: 'PENDING_APPROVAL', periodStart: bounds.start,
+        periodEnd: bounds.endExclusive, createdAt: secondBucket, branches: [{ branch: { name: 'Chi nhánh A' } }],
+      },
+      {
+        id: 'plan-c', name: 'Kế hoạch C', status: 'DRAFT', periodStart: bounds.start,
+        periodEnd: bounds.endExclusive, createdAt: secondBucket, branches: [{ branch: { name: 'Chi nhánh A' } }],
+      },
+    ];
+    const prisma = {
+      ...globalScopeMocks(),
+      plan: {
+        findMany: jest.fn()
+          .mockImplementationOnce(async () => plans)
+          .mockImplementationOnce(async () => [historicalPlan, ...plans])
+          .mockImplementationOnce(async () => plans),
+      },
+    } as unknown as PrismaService;
+
+    const report = await new ReportsService(prisma).getReport(
+      { id: 'admin-a', type: 'STAFF' },
+      ReportType.PLANS,
+      { period: ReportPeriod.MONTH, offset: 0 },
+    );
+
+    expect(report.trendSeries).toEqual([
+      { id: 'total', label: 'Tổng kế hoạch lũy kế', values: [2, 4, 4, 4, 4] },
+      { id: 'active', label: 'Đang thực hiện lũy kế', values: [2, 2, 2, 2, 2] },
+      { id: 'created', label: 'Kế hoạch tạo mới', values: [1, 2, 0, 0, 0] },
+      { id: 'pending', label: 'Chờ duyệt lũy kế', values: [0, 1, 1, 1, 1] },
+    ]);
+  });
+
+  it('reports latest pending task verification and preserves branch/adviser scope', async () => {
+    const tasks = [
+      {
+        id: 'task-a',
+        title: 'Công việc A',
+        status: TaskStatus.TODO,
+        createdAt: firstBucket,
+        dueAt: null,
+        plan: { name: 'Kế hoạch A' },
+        branch: { name: 'Chi nhánh A' },
+        assignments: [{ results: [{ verification: { status: TaskVerificationStatus.VERIFIED } }] }],
+      },
+      {
+        id: 'task-b',
+        title: 'Công việc B',
+        status: TaskStatus.IN_PROGRESS,
+        createdAt: secondBucket,
+        dueAt: null,
+        plan: { name: 'Kế hoạch A' },
+        branch: { name: 'Chi nhánh A' },
+        assignments: [{ results: [{ verification: { status: TaskVerificationStatus.PENDING_VERIFICATION } }] }],
+      },
+      {
+        id: 'task-c',
+        title: 'Công việc C',
+        status: TaskStatus.COMPLETED,
+        createdAt: secondBucket,
+        dueAt: null,
+        plan: { name: 'Kế hoạch A' },
+        branch: { name: 'Chi nhánh A' },
+        assignments: [{ results: [] }],
+      },
+    ];
+    const historicalTask = {
+      ...tasks[2],
+      id: 'task-historic',
+      status: TaskStatus.COMPLETED,
+      createdAt: new Date(bounds.start.getTime() - 24 * 60 * 60 * 1000),
+    };
+    const taskFindMany = jest.fn()
+      .mockImplementationOnce(async (..._args: unknown[]) => tasks)
+      .mockImplementationOnce(async (..._args: unknown[]) => [historicalTask, ...tasks])
+      .mockImplementationOnce(async (..._args: unknown[]) => tasks);
+    const prisma = {
+      userRoleGrant: {
+        findMany: jest.fn()
+          .mockImplementationOnce(async () => [{
+            branchId: 'branch-a',
+            role: { permissions: [{ scope: AccessScope.BRANCH }] },
+          }])
+          .mockImplementationOnce(async () => [{
+            branchId: 'branch-a',
+            user: { id: 'adviser-a', displayName: 'Tư vấn A' },
+          }]),
+      },
+      branch: {
+        findMany: jest.fn(async () => [
+          { id: 'branch-a', name: 'Chi nhánh A', parentId: null },
+        ]),
+      },
+      task: { findMany: taskFindMany },
+    } as unknown as PrismaService;
+
+    const report = await new ReportsService(prisma).getReport(
+      { id: 'manager-a', type: 'STAFF' },
+      ReportType.TASKS,
+      { period: ReportPeriod.MONTH, offset: 0, branchId: 'branch-a', adviserId: 'adviser-a' },
+    );
+
+    expect(report.metrics.find(({ key }) => key === 'pending-verification')?.value).toBe(1);
+    expect(report.trendSeries).toEqual([
+      { id: 'total', label: 'Tổng công việc lũy kế', values: [2, 4, 4, 4, 4] },
+      { id: 'in-progress', label: 'Đang thực hiện lũy kế', values: [0, 1, 1, 1, 1] },
+      { id: 'created', label: 'Công việc tạo mới', values: [1, 2, 0, 0, 0] },
+      { id: 'pending-verification', label: 'Chờ xác nhận kết quả lũy kế', values: [0, 1, 1, 1, 1] },
+      { id: 'completed', label: 'Hoàn thành lũy kế', values: [1, 2, 2, 2, 2] },
+    ]);
+    expect(taskFindMany.mock.calls[0]?.[0]).toMatchObject({
+      where: {
+        AND: expect.arrayContaining([
+          {
+            AND: expect.arrayContaining([
+              { OR: [{ branchId: { in: ['branch-a'] } }] },
+              { branchId: 'branch-a' },
+              { assignments: { some: { assigneeId: 'adviser-a' } } },
+              { deletedAt: null },
+              { plan: { is: { deletedAt: null } } },
+            ]),
+          },
+        ]),
+      },
+      select: {
+        assignments: {
+          select: {
+            results: {
+              orderBy: { revision: 'desc' },
+              take: 1,
+            },
+          },
+        },
+      },
     });
   });
 });

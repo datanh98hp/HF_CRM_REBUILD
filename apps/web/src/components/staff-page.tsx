@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { KeyRound, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -40,6 +40,7 @@ export function StaffPage() {
   const [newBranch, setNewBranch] = useState('');
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<ManagedUser | null>(null);
+  const [resetTarget, setResetTarget] = useState<ManagedUser | null>(null);
   const [deleteReason, setDeleteReason] = useState('');
   const focusListAfterDelete = useRef(false);
   const userListTitleRef = useRef<HTMLDivElement>(null);
@@ -54,6 +55,19 @@ export function StaffPage() {
 
   useEffect(() => {
     setTargetUserId(new URLSearchParams(window.location.search).get('userId') ?? '');
+  }, []);
+
+  useEffect(() => {
+    function closeMenusOutside(event: PointerEvent) {
+      const target = event.target;
+      if (!(target instanceof Node)) return;
+      document.querySelectorAll<HTMLDetailsElement>('.user-actions[open]').forEach((menu) => {
+        if (!menu.contains(target)) menu.open = false;
+      });
+    }
+
+    document.addEventListener('pointerdown', closeMenusOutside);
+    return () => document.removeEventListener('pointerdown', closeMenusOutside);
   }, []);
 
   const loadUsers = useCallback(async (token: string) => {
@@ -172,6 +186,25 @@ export function StaffPage() {
       setNotice('Đã xóa mềm tài khoản. Dữ liệu và lịch sử liên quan vẫn được giữ lại.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Không thể xóa mềm tài khoản.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function resetUserPassword() {
+    if (!session || !resetTarget) return;
+    const user = resetTarget;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await request(`/access/users/${user.id}/reset-password`, {
+        method: 'POST',
+      }, session.accessToken);
+      setResetTarget(null);
+      setNotice(`Đã đặt lại mật khẩu cho ${user.displayName} về mật khẩu mặc định. Người dùng cần đổi mật khẩu khi đăng nhập.`);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Không thể đặt lại mật khẩu.');
     } finally {
       setBusy(false);
     }
@@ -361,6 +394,12 @@ export function StaffPage() {
                               }}>{user.status === 'ACTIVE' ? 'Vô hiệu hóa' : 'Kích hoạt'}</button>
                               {canDeleteUsers && <>
                                 <div className="user-actions-divider" />
+                                <button type="button" disabled={busy} onClick={(event) => {
+                                  event.currentTarget.closest('details')?.removeAttribute('open');
+                                  setError('');
+                                  setNotice('');
+                                  setResetTarget(user);
+                                }}>Đặt lại mật khẩu</button>
                                 <button className="is-danger" type="button" disabled={busy} onClick={(event) => {
                                   event.currentTarget.closest('details')?.removeAttribute('open');
                                   setError('');
@@ -425,6 +464,34 @@ export function StaffPage() {
               disabled={busy || deleteReason.trim().length < 3}
               onClick={() => void deleteUser()}
             >{busy ? 'Đang xóa…' : 'Xóa tài khoản'}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog
+        open={Boolean(resetTarget)}
+        onOpenChange={(open) => {
+          if (!open && !busy) setResetTarget(null);
+        }}
+      >
+        <DialogContent className="max-w-md" closeLabel="Đóng">
+          <DialogHeader className="pr-10">
+            <div className="flex items-start gap-3">
+              <span className="grid size-10 shrink-0 place-items-center rounded-full bg-ink/5 text-ink">
+                <KeyRound className="size-5" aria-hidden />
+              </span>
+              <DialogTitle className="pt-2 text-lg font-semibold">Đặt lại mật khẩu?</DialogTitle>
+            </div>
+            <DialogDescription className="mt-2 text-sm/6">
+              Mật khẩu của <strong className="font-medium text-foreground">{resetTarget?.displayName}</strong>
+              {' '}sẽ được đặt về <code className="rounded bg-muted px-1.5 py-0.5">Vietp2p@123</code>.
+              Người dùng sẽ phải đổi mật khẩu sau khi đăng nhập.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <DialogClose render={<Button type="button" variant="secondary" disabled={busy}>Hủy</Button>} />
+            <Button type="button" variant="outline" disabled={busy} onClick={() => void resetUserPassword()}>
+              {busy ? 'Đang đặt lại…' : 'Đặt lại mật khẩu'}
+            </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

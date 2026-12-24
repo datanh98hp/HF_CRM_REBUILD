@@ -30,7 +30,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { NotificationCenter } from '@/components/notification-center';
 
-type AccessSection = 'dashboard' | 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
+type AccessSection = 'dashboard' | 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-tasks' | 'report-summary' | 'report-loans' | null;
 type ShellProps = {
   children: ReactNode;
   activeSection: AccessSection;
@@ -157,6 +157,7 @@ export function AppShell({
       items: canReadReports ? [
         { key: 'report-customers', label: 'Khách hàng', icon: UsersRound, section: 'report-customers' },
         { key: 'report-plans', label: 'Kế hoạch', icon: ChartNoAxesColumn, section: 'report-plans' },
+        { key: 'report-tasks', label: 'Công việc', icon: CheckSquare, section: 'report-tasks' },
         { key: 'report-summary', label: 'Báo cáo tổng hợp', icon: ChartNoAxesColumn, section: 'report-summary' },
         { key: 'report-loans', label: 'Hợp đồng vay & sản phẩm vay', icon: FileCheck2, section: 'report-loans' },
       ] : [],
@@ -214,6 +215,8 @@ export function AppShell({
               ? 'Báo cáo · Khách hàng'
               : activeSection === 'report-plans'
                 ? 'Báo cáo · Kế hoạch'
+                : activeSection === 'report-tasks'
+                  ? 'Báo cáo · Công việc'
                 : activeSection === 'report-summary'
                   ? 'Báo cáo tổng hợp'
                   : activeSection === 'report-loans'

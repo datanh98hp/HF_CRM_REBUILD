@@ -6,7 +6,7 @@ import { AppShell } from '@/components/app-shell';
 import { useCrmSession } from '@/components/crm-session';
 import type { PermissionScope } from '@/components/crm-session';
 
-type Section = 'dashboard' | 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans' | null;
+type Section = 'dashboard' | 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-tasks' | 'report-summary' | 'report-loans' | null;
 const sectionPaths: Record<Exclude<Section, null>, string> = {
   customers: '/customers',
   dashboard: '/dashboard',
@@ -25,6 +25,7 @@ const sectionPaths: Record<Exclude<Section, null>, string> = {
   'task-calendar': '/tasks/calendar',
   'report-customers': '/reports/customers',
   'report-plans': '/reports/plans',
+  'report-tasks': '/reports/tasks',
   'report-summary': '/reports/summary',
   'report-loans': '/reports/loans',
 };

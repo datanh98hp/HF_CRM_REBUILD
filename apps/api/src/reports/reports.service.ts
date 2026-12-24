@@ -1,5 +1,5 @@
 import { ForbiddenException, Injectable, BadRequestException } from '@nestjs/common';
-import { AccessScope, Prisma } from '../generated/prisma/client.js';
+import { AccessScope, Prisma, TaskStatus, TaskVerificationStatus } from '../generated/prisma/client.js';
 import { ActorContext } from '../common/actor-context.js';
 import { PrismaService } from '../database/prisma.service.js';
 import { ReportPeriod, ReportQueryDto, ReportType } from './reports.dto.js';
@@ -54,6 +54,7 @@ type ReportResult = {
   metrics: ReportMetric[];
   trendTitle: string;
   trendFormat: 'number' | 'currency';
+  trendDescription?: string;
   trend: TrendPoint[];
   trendSeries?: TrendSeries[];
   statuses: Array<{ key: string; label: string; count: number; percentage: number }>;
@@ -137,6 +138,11 @@ const planStatusLabels: Record<string, string> = {
   ACTIVE: 'Đang thực hiện',
   REJECTED: 'Bị từ chối',
   ARCHIVED: 'Đã lưu trữ',
+};
+const taskStatusLabels: Record<string, string> = {
+  TODO: 'Chưa bắt đầu',
+  IN_PROGRESS: 'Đang thực hiện',
+  COMPLETED: 'Hoàn thành',
 };
 const contractStatusLabels: Record<string, string> = {
   PENDING_REVIEW: 'Chờ duyệt',
@@ -300,6 +306,40 @@ function makeTrend<T>(
   return buckets;
 }
 
+function makeCumulativeTrend<T>(
+  rows: T[],
+  period: ReportPeriod,
+  bounds: PeriodBounds,
+  dateOf: (row: T) => Date,
+  valueOf: (row: T) => number,
+): TrendPoint[] {
+  let cumulative = rows.reduce((total, row) => (
+    dateOf(row) < bounds.start ? total + valueOf(row) : total
+  ), 0);
+  const inPeriod = rows.filter((row) => dateOf(row) >= bounds.start && dateOf(row) < bounds.endExclusive);
+  return makeTrend(inPeriod, period, bounds, dateOf, valueOf).map(({ label, value }) => ({
+    label,
+    value: cumulative += value,
+  }));
+}
+
+type TaskWithLatestVerification = {
+  assignments: Array<{
+    results: Array<{
+      verification: { status: TaskVerificationStatus } | null;
+    }>;
+  }>;
+};
+
+function hasPendingVerification(task: TaskWithLatestVerification) {
+  return task.assignments.some(({ results }) => {
+    const latest = results[0];
+    return Boolean(latest && (
+      !latest.verification || latest.verification.status === TaskVerificationStatus.PENDING_VERIFICATION
+    ));
+  });
+}
+
 export function createStatusRows(
   counts: Map<string, number>,
   labels: Record<string, string>,
@@ -337,6 +377,8 @@ export class ReportsService {
       ? await this.customerReport(actor, scope, filterContext.selection, period, offset, bounds)
       : reportType === ReportType.PLANS
         ? await this.planReport(actor, scope, filterContext.selection, period, offset, bounds)
+        : reportType === ReportType.TASKS
+          ? await this.taskReport(actor, scope, filterContext.selection, period, offset, bounds)
         : reportType === ReportType.LOANS
           ? await this.loanReport(actor, scope, filterContext, period, offset, bounds)
           : await this.summaryReport(actor, scope, filterContext, period, offset, bounds);
@@ -532,6 +574,37 @@ export class ReportsService {
     return clauses.length ? { AND: clauses } : {};
   }
 
+  private taskScope(
+    actor: ActorContext,
+    scope: ReportScope,
+    selection: ReportSelection,
+  ): Prisma.TaskWhereInput {
+    const clauses: Prisma.TaskWhereInput[] = [];
+    if (!scope.all) {
+      const accessClauses: Prisma.TaskWhereInput[] = [];
+      if (scope.branchIds.length) accessClauses.push({ branchId: { in: scope.branchIds } });
+      if (scope.ownAll) accessClauses.push({ createdById: actor.id });
+      else if (scope.ownBranchIds.length) {
+        accessClauses.push({ createdById: actor.id, branchId: { in: scope.ownBranchIds } });
+      }
+      if (scope.assignedAll) {
+        accessClauses.push({ assignments: { some: { assigneeId: actor.id } } });
+      } else if (scope.assignedBranchIds.length) {
+        accessClauses.push({
+          branchId: { in: scope.assignedBranchIds },
+          assignments: { some: { assigneeId: actor.id } },
+        });
+      }
+      clauses.push(accessClauses.length ? { OR: accessClauses } : { id: { in: [] } });
+    }
+    if (selection.branchId) clauses.push({ branchId: selection.branchId });
+    if (selection.adviserId) {
+      clauses.push({ assignments: { some: { assigneeId: selection.adviserId } } });
+    }
+    clauses.push({ deletedAt: null }, { plan: { is: { deletedAt: null } } });
+    return { AND: clauses };
+  }
+
   private planScope(
     actor: ActorContext,
     scope: ReportScope,
@@ -626,7 +699,7 @@ export class ReportsService {
     trend: TrendPoint[],
     statuses: ReportResult['statuses'],
     table: ReportTable,
-    extras: Pick<ReportResult, 'trendSeries' | 'staffTable'> = {},
+    extras: Pick<ReportResult, 'trendSeries' | 'staffTable' | 'trendDescription'> = {},
   ): ReportResult {
     return {
       report,
@@ -655,7 +728,12 @@ export class ReportsService {
     const where: Prisma.CustomerWhereInput = {
       AND: [scopeWhere, { createdAt: this.dateFilter(bounds) }],
     };
-    const [customers, statusChangesByStatus] = await Promise.all([
+    const statusHistoryWhere: Prisma.CustomerStatusHistoryWhereInput = {
+      createdAt: this.dateFilter(bounds),
+      customer: { is: scopeWhere },
+      ...(statusChangeActorId ? { changedById: statusChangeActorId } : {}),
+    };
+    const [customers, statusChangesByStatus, statusHistory] = await Promise.all([
       this.allPages((cursor) => this.prisma.customer.findMany({
         where,
         orderBy: { id: 'asc' },
@@ -665,13 +743,16 @@ export class ReportsService {
       })),
       this.prisma.customerStatusHistory.groupBy({
         by: ['toStatus'],
-        where: {
-          createdAt: this.dateFilter(bounds),
-          customer: { is: scopeWhere },
-          ...(statusChangeActorId ? { changedById: statusChangeActorId } : {}),
-        },
+        where: statusHistoryWhere,
         _count: { _all: true },
       }),
+      this.allPages((cursor) => this.prisma.customerStatusHistory.findMany({
+        where: statusHistoryWhere,
+        orderBy: { id: 'asc' },
+        take: PAGE_SIZE,
+        ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+        select: { id: true, toStatus: true, createdAt: true },
+      })),
     ]);
     const createdCustomerStatusCounts = groupCounts(customers, (row) => row.status);
     const statusChangeCounts = new Map(
@@ -701,6 +782,15 @@ export class ReportsService {
       : statusChangeActorId
         ? 'Do bạn cập nhật trong kỳ'
         : 'Cập nhật trạng thái trong kỳ';
+    const customerTrend = makeTrend(customers, period, bounds, (row) => row.createdAt, () => 1);
+    const consultationTrend = makeTrend(statusHistory, period, bounds, (row) => row.createdAt, () => 1);
+    const convertedTrend = makeTrend(
+      customers.filter(({ status }) => status === 'CONVERTED'),
+      period,
+      bounds,
+      (row) => row.createdAt,
+      () => 1,
+    );
 
     return this.response(
       ReportType.CUSTOMERS,
@@ -714,14 +804,22 @@ export class ReportsService {
         { key: 'converted', label: 'Đã chuyển đổi', value: convertedCount, format: 'number', detail: 'Trạng thái hiện tại' },
         { key: 'branches', label: 'Chi nhánh có khách mới', value: branchCounts.size, format: 'number', detail: 'Trong kỳ đã chọn' },
       ],
-      'Khách hàng mới theo kỳ',
+      'Khách hàng theo mốc thời gian',
       'number',
-      makeTrend(customers, period, bounds, (row) => row.createdAt, () => 1),
+      customerTrend,
       createStatusRows(statusChangeCounts, customerStatusLabels, statusChangesInPeriod, true),
       {
         title: 'Khách hàng mới theo chi nhánh',
         columns: [{ key: 'name', label: 'Chi nhánh', format: 'text' }, { key: 'count', label: 'Khách hàng', format: 'number' }],
         rows: tableRows.map(({ id, name, count }) => ({ id, name, count })),
+      },
+      {
+        trendDescription: 'Khách mới và tư vấn theo mốc; chuyển đổi theo trạng thái hiện tại.',
+        trendSeries: [
+          { id: 'new', label: 'Khách hàng mới', values: customerTrend.map(({ value }) => value) },
+          { id: 'consultations', label: 'Lượt tư vấn', values: consultationTrend.map(({ value }) => value) },
+          { id: 'converted', label: 'Đã chuyển đổi', values: convertedTrend.map(({ value }) => value) },
+        ],
       },
     );
   }
@@ -745,6 +843,15 @@ export class ReportsService {
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       select: { id: true, name: true, status: true, periodStart: true, periodEnd: true, createdAt: true },
     }));
+    const cumulativePlans = await this.allPages((cursor) => this.prisma.plan.findMany({
+      where: {
+        AND: [visiblePlanScope, { deletedAt: null, createdAt: { lt: bounds.endExclusive } }],
+      },
+      orderBy: { id: 'asc' },
+      take: PAGE_SIZE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: { id: true, status: true, createdAt: true },
+    }));
     const statusCounts = groupCounts(plans, (row) => row.status);
     const latestPlans = await this.prisma.plan.findMany({
       where,
@@ -761,6 +868,38 @@ export class ReportsService {
     });
     const active = statusCounts.get('ACTIVE') ?? 0;
     const pending = statusCounts.get('PENDING_APPROVAL') ?? 0;
+    const createdTrend = makeTrend(plans, period, bounds, (row) => row.createdAt, () => 1);
+    const trendSeries: TrendSeries[] = [
+      {
+        id: 'total',
+        label: 'Tổng kế hoạch lũy kế',
+        values: makeCumulativeTrend(cumulativePlans, period, bounds, (row) => row.createdAt, () => 1)
+          .map(({ value }) => value),
+      },
+      {
+        id: 'active',
+        label: 'Đang thực hiện lũy kế',
+        values: makeCumulativeTrend(
+          cumulativePlans.filter(({ status }) => status === 'ACTIVE'),
+          period,
+          bounds,
+          (row) => row.createdAt,
+          () => 1,
+        ).map(({ value }) => value),
+      },
+      { id: 'created', label: 'Kế hoạch tạo mới', values: createdTrend.map(({ value }) => value) },
+      {
+        id: 'pending',
+        label: 'Chờ duyệt lũy kế',
+        values: makeCumulativeTrend(
+          cumulativePlans.filter(({ status }) => status === 'PENDING_APPROVAL'),
+          period,
+          bounds,
+          (row) => row.createdAt,
+          () => 1,
+        ).map(({ value }) => value),
+      },
+    ];
     return this.response(
       ReportType.PLANS,
       period,
@@ -772,9 +911,9 @@ export class ReportsService {
         { key: 'pending', label: 'Chờ duyệt', value: pending, format: 'number', detail: 'Trạng thái hiện tại' },
         { key: 'other', label: 'Trạng thái khác', value: Math.max(plans.length - active - pending, 0), format: 'number', detail: 'Bản nháp, từ chối hoặc lưu trữ' },
       ],
-      'Kế hoạch tạo mới theo kỳ',
+      'Kế hoạch theo mốc thời gian',
       'number',
-      makeTrend(plans, period, bounds, (row) => row.createdAt, () => 1),
+      createdTrend,
       createStatusRows(statusCounts, planStatusLabels, plans.length, true),
       {
         title: 'Kế hoạch mới nhất',
@@ -791,6 +930,150 @@ export class ReportsService {
           period: `${formatLocalDate(plan.periodStart)} – ${formatLocalDate(plan.periodEnd)}`,
           status: planStatusLabels[plan.status] ?? plan.status,
         })),
+      },
+      {
+        trendDescription: 'Lũy kế theo trạng thái hiện tại; số mới tính theo từng mốc.',
+        trendSeries,
+      },
+    );
+  }
+
+  private async taskReport(
+    actor: ActorContext,
+    scope: ReportScope,
+    selection: ReportSelection,
+    period: ReportPeriod,
+    offset: number,
+    bounds: PeriodBounds,
+  ) {
+    const visibleTaskScope = this.taskScope(actor, scope, selection);
+    const where: Prisma.TaskWhereInput = {
+      AND: [visibleTaskScope, { createdAt: this.dateFilter(bounds) }],
+    };
+    const tasks = await this.allPages((cursor) => this.prisma.task.findMany({
+      where,
+      orderBy: { id: 'asc' },
+      take: PAGE_SIZE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        createdAt: true,
+        dueAt: true,
+        plan: { select: { name: true } },
+        branch: { select: { name: true } },
+        assignments: {
+          select: {
+            results: {
+              orderBy: { revision: 'desc' },
+              take: 1,
+              select: { verification: { select: { status: true } } },
+            },
+          },
+        },
+      },
+    }));
+    const cumulativeTasks = await this.allPages((cursor) => this.prisma.task.findMany({
+      where: {
+        AND: [
+          visibleTaskScope,
+          { createdAt: { lt: bounds.endExclusive } },
+        ],
+      },
+      orderBy: { id: 'asc' },
+      take: PAGE_SIZE,
+      ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
+      select: {
+        id: true,
+        status: true,
+        createdAt: true,
+        assignments: {
+          select: {
+            results: {
+              orderBy: { revision: 'desc' },
+              take: 1,
+              select: { verification: { select: { status: true } } },
+            },
+          },
+        },
+      },
+    }));
+    const statusCounts = groupCounts(tasks, (row) => row.status);
+    const pendingVerificationTasks = tasks.filter(hasPendingVerification);
+    const createdTrend = makeTrend(tasks, period, bounds, (row) => row.createdAt, () => 1);
+    const cumulativeTrend = (rows: typeof cumulativeTasks) => makeCumulativeTrend(
+      rows,
+      period,
+      bounds,
+      (row) => row.createdAt,
+      () => 1,
+    ).map(({ value }) => value);
+    const latestTasks = await this.prisma.task.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      take: 10,
+      select: {
+        id: true,
+        title: true,
+        status: true,
+        dueAt: true,
+        plan: { select: { name: true } },
+        branch: { select: { name: true } },
+      },
+    });
+
+    return this.response(
+      ReportType.TASKS,
+      period,
+      offset,
+      bounds,
+      [
+        { key: 'total', label: 'Tổng công việc', value: tasks.length, format: 'number', detail: 'Tạo trong kỳ đã chọn' },
+        { key: 'in-progress', label: 'Đang thực hiện', value: statusCounts.get(TaskStatus.IN_PROGRESS) ?? 0, format: 'number', detail: 'Trạng thái hiện tại' },
+        { key: 'pending-verification', label: 'Chờ xác nhận kết quả', value: pendingVerificationTasks.length, format: 'number', detail: 'Theo phiên bản kết quả mới nhất' },
+        { key: 'completed', label: 'Hoàn thành', value: statusCounts.get(TaskStatus.COMPLETED) ?? 0, format: 'number', detail: 'Trạng thái hiện tại' },
+      ],
+      'Công việc theo mốc thời gian',
+      'number',
+      createdTrend,
+      createStatusRows(statusCounts, taskStatusLabels, tasks.length, true),
+      {
+        title: 'Công việc mới nhất',
+        description: 'Tối đa 10 công việc được tạo gần đây trong kỳ đã chọn.',
+        columns: [
+          { key: 'title', label: 'Công việc', format: 'text' },
+          { key: 'plan', label: 'Kế hoạch', format: 'text' },
+          { key: 'branch', label: 'Chi nhánh', format: 'text' },
+          { key: 'dueAt', label: 'Hạn hoàn thành', format: 'text' },
+          { key: 'status', label: 'Trạng thái', format: 'status' },
+        ],
+        rows: latestTasks.map((task) => ({
+          id: task.id,
+          title: task.title,
+          plan: task.plan.name,
+          branch: task.branch.name,
+          dueAt: task.dueAt ? formatLocalDate(task.dueAt) : '—',
+          status: task.status,
+        })),
+      },
+      {
+        trendDescription: 'Lũy kế trạng thái hiện tại; xác minh theo kết quả mới nhất.',
+        trendSeries: [
+          { id: 'total', label: 'Tổng công việc lũy kế', values: cumulativeTrend(cumulativeTasks) },
+          {
+            id: 'in-progress',
+            label: 'Đang thực hiện lũy kế',
+            values: cumulativeTrend(cumulativeTasks.filter(({ status }) => status === TaskStatus.IN_PROGRESS)),
+          },
+          { id: 'created', label: 'Công việc tạo mới', values: createdTrend.map(({ value }) => value) },
+          { id: 'pending-verification', label: 'Chờ xác nhận kết quả lũy kế', values: cumulativeTrend(cumulativeTasks.filter(hasPendingVerification)) },
+          {
+            id: 'completed',
+            label: 'Hoàn thành lũy kế',
+            values: cumulativeTrend(cumulativeTasks.filter(({ status }) => status === TaskStatus.COMPLETED)),
+          },
+        ],
       },
     );
   }

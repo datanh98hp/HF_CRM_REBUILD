@@ -12,6 +12,7 @@ export enum ReportPeriod {
 export enum ReportType {
   CUSTOMERS = 'customers',
   PLANS = 'plans',
+  TASKS = 'tasks',
   SUMMARY = 'summary',
   LOANS = 'loans',
 }

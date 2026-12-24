@@ -15,9 +15,9 @@ import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 import { request } from '@/lib/crm-api';
 import { formatVndAmount } from '@/lib/currency';
 
-type ReportType = 'customers' | 'plans' | 'summary' | 'loans';
+type ReportType = 'customers' | 'plans' | 'tasks' | 'summary' | 'loans';
 type ReportPeriod = 'day' | 'week' | 'month' | 'quarter' | 'year';
-type ReportSection = 'report-customers' | 'report-plans' | 'report-summary' | 'report-loans';
+type ReportSection = 'report-customers' | 'report-plans' | 'report-tasks' | 'report-summary' | 'report-loans';
 type ReportTable = {
   title: string;
   description?: string;
@@ -40,6 +40,7 @@ type ReportPayload = {
   metrics: Metric[];
   trendTitle: string;
   trendFormat: 'number' | 'currency';
+  trendDescription?: string;
   trend: { label: string; value: number }[];
   trendSeries?: { id: string; label: string; values: number[] }[];
   statuses: { key: string; label: string; count: number; percentage: number }[];
@@ -72,6 +73,11 @@ const reportDefinitions: Record<ReportType, { title: string; description: string
     title: 'Kế hoạch',
     description: 'Tình hình kế hoạch và trạng thái theo khoảng thời gian.',
     section: 'report-plans',
+  },
+  tasks: {
+    title: 'Công việc',
+    description: 'Tiến độ, kết quả chờ xác nhận và phân bổ công việc theo kỳ.',
+    section: 'report-tasks',
   },
   summary: {
     title: 'Báo cáo tổng hợp',
@@ -129,6 +135,10 @@ function formatCompactCurrency(value: number) {
   return `${formatNumber(value)} đ`;
 }
 
+function formatTrendValue(data: ReportPayload, value: number) {
+  return data.trendFormat === 'currency' ? formatCompactCurrency(value) : formatNumber(value);
+}
+
 function formatFullCurrency(value: number | string) {
   const amount = Number(value);
   return `${formatVndAmount(Number.isFinite(amount) ? Math.round(amount) : value)} đ`;
@@ -184,7 +194,13 @@ function ReportChart({ data, isCurrentPeriod }: { data: ReportPayload; isCurrent
       : data.trend.map(({ value }) => value)),
   );
   const activeIndex = isCurrentPeriod ? currentChartIndex(data.period.type, data.period.start) : -1;
-  const hasData = data.trend.some(({ value }) => value > 0);
+  const minColumnWidth = series.length
+    ? series.length * 8 + (series.length - 1) * 2 + 8
+    : 16;
+  const chartMinWidth = data.trend.length * minColumnWidth + Math.max(0, data.trend.length - 1) * 8;
+  const hasData = series.length
+    ? series.some(({ values }) => values.some((value) => value > 0))
+    : data.trend.some(({ value }) => value > 0);
 
   return (
     <Card className="min-w-0 gap-0 border-border bg-card px-4 py-4 shadow-none sm:px-5 sm:py-5">
@@ -195,58 +211,67 @@ function ReportChart({ data, isCurrentPeriod }: { data: ReportPayload; isCurrent
             {data.trendFormat === 'currency' ? 'Số tiền · đồng' : 'Số lượng'}
             {isCurrentPeriod ? ' · Kỳ đang diễn ra' : ''}
           </p>
+          {data.trendDescription && <p className="mt-1 text-xs text-muted-foreground">{data.trendDescription}</p>}
         </div>
         {isCurrentPeriod && <Badge variant="outline" className="shrink-0">Đang diễn ra</Badge>}
       </div>
       {hasData ? (
-        <div role="img" aria-label={`${data.trendTitle}: ${series.length
-          ? series.map((item) => `${item.label}: ${item.values.map((value, index) => `${data.trend[index]?.label ?? index}, ${formatNumber(value)}`).join('; ')}`).join('. ')
-          : data.trend.map(({ label, value }) => `${label}, ${formatNumber(value)}`).join('; ')}`}>
-          <div className="reports-chart-plot">
-            {data.trend.map((point, index) => {
-              const height = point.value > 0 && maximum > 0 ? Math.max(4, (point.value / maximum) * 100) : 0;
-              const displayedValue = data.trendFormat === 'currency'
-                ? formatCompactCurrency(point.value)
-                : formatNumber(point.value);
-              return (
-                <div className="reports-chart-bar-column" key={`${point.label}-${index}`} title={`${point.label}: ${displayedValue}`}>
-                  <span className="reports-chart-value">{point.value > 0 ? displayedValue : '0'}</span>
-                  {series.length ? (
-                    <div className="flex min-h-0 w-full flex-1 items-end justify-center gap-[2px]" aria-hidden="true">
-                      {series.map((item, seriesIndex) => {
-                        const value = item.values[index] ?? 0;
-                        const seriesHeight = value > 0 && maximum > 0 ? Math.max(3, (value / maximum) * 100) : 0;
-                        return (
+        <div>
+          <div role="img" aria-label={`${data.trendTitle}: ${series.length
+            ? series.map((item) => `${item.label}: ${item.values.map((value, index) => `${data.trend[index]?.label ?? index}, ${formatTrendValue(data, value)}`).join('; ')}`).join('. ')
+            : data.trend.map(({ label, value }) => `${label}, ${formatNumber(value)}`).join('; ')}`}>
+            <div className="overflow-x-auto">
+              <div style={{ minWidth: chartMinWidth }}>
+                <div className="reports-chart-plot">
+                  {data.trend.map((point, index) => {
+                    const height = point.value > 0 && maximum > 0 ? Math.max(4, (point.value / maximum) * 100) : 0;
+                    const displayedValue = formatTrendValue(data, point.value);
+                    const pointTitle = series.length
+                      ? series.map((item) => `${item.label}: ${formatTrendValue(data, item.values[index] ?? 0)}`).join(' · ')
+                      : `${point.label}: ${displayedValue}`;
+                    return (
+                      <div className="reports-chart-bar-column" key={`${point.label}-${index}`} title={pointTitle}>
+                        {!series.length && <span className="reports-chart-value">{point.value > 0 ? displayedValue : '0'}</span>}
+                        {series.length ? (
+                          <div className="flex min-h-0 w-full flex-1 items-end justify-center gap-[2px]" aria-hidden="true">
+                            {series.map((item, seriesIndex) => {
+                              const value = item.values[index] ?? 0;
+                              const seriesHeight = value > 0 && maximum > 0 ? Math.max(3, (value / maximum) * 100) : 0;
+                              return (
+                                <div
+                                  className={`reports-chart-bar${index === activeIndex ? ' is-current' : ''}`}
+                                  key={item.id}
+                                  style={{
+                                    height: `${seriesHeight}%`,
+                                    width: `calc((100% - ${(series.length - 1) * 2}px) / ${series.length})`,
+                                    maxWidth: '32px',
+                                    backgroundColor: `var(--chart-${seriesIndex % 5 + 1})`,
+                                  }}
+                                  title={`${item.label}: ${formatTrendValue(data, value)}`}
+                                />
+                              );
+                            })}
+                          </div>
+                        ) : (
                           <div
                             className={`reports-chart-bar${index === activeIndex ? ' is-current' : ''}`}
-                            key={item.id}
-                            style={{
-                              height: `${seriesHeight}%`,
-                              width: `${Math.min(32, 100 / series.length)}px`,
-                              backgroundColor: `var(--chart-${seriesIndex % 5 + 1})`,
-                            }}
-                            title={`${item.label}: ${formatCompactCurrency(value)}`}
+                            style={{ height: `${height}%` }}
+                            aria-hidden="true"
                           />
-                        );
-                      })}
-                    </div>
-                  ) : (
-                    <div
-                      className={`reports-chart-bar${index === activeIndex ? ' is-current' : ''}`}
-                      style={{ height: `${height}%` }}
-                      aria-hidden="true"
-                    />
-                  )}
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
-              );
-            })}
-          </div>
-          <div className="reports-chart-labels" aria-hidden="true">
-            {data.trend.map(({ label }, index) => <span key={`${label}-${index}`}>{label}</span>)}
+                <div className="reports-chart-labels" aria-hidden="true">
+                  {data.trend.map(({ label }, index) => <span key={`${label}-${index}`}>{label}</span>)}
+                </div>
+              </div>
+            </div>
           </div>
           {series.length > 0 && (
             <>
-              <ul aria-label="Chú giải tư vấn viên" className="mt-4 flex flex-wrap gap-x-4 gap-y-2">
+              <ul aria-label="Chú giải biểu đồ" className="mt-4 flex flex-wrap gap-x-4 gap-y-2">
                 {series.map((item, index) => (
                   <li className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground" key={item.id}>
                     <span className="size-2 shrink-0 rounded-sm" style={{ backgroundColor: `var(--chart-${index % 5 + 1})` }} aria-hidden="true" />
@@ -254,11 +279,13 @@ function ReportChart({ data, isCurrentPeriod }: { data: ReportPayload; isCurrent
                   </li>
                 ))}
               </ul>
-              <div aria-label="Chi tiết giải ngân theo tư vấn viên và kỳ" className="reports-series-data mt-4 overflow-x-auto">
+              <div role="region" aria-label={`Chi tiết ${data.trendTitle.toLocaleLowerCase('vi-VN')} theo từng mốc`} className="reports-series-data mt-4 overflow-x-auto">
                 <table className="w-full min-w-[640px] border-collapse text-xs tabular-nums">
                   <thead>
                     <tr className="border-y border-border bg-muted/40 text-muted-foreground">
-                      <th className="sticky left-0 z-[1] bg-muted px-3 py-2 text-left font-medium">Tư vấn viên</th>
+                      <th className="sticky left-0 z-[1] bg-muted px-3 py-2 text-left font-medium">
+                        {data.report === 'loans' ? 'Tư vấn viên' : 'Chỉ số'}
+                      </th>
                       {data.trend.map(({ label }, index) => (
                         <th className="whitespace-nowrap px-3 py-2 text-right font-medium" key={`${label}-${index}`}>{label}</th>
                       ))}
@@ -273,7 +300,7 @@ function ReportChart({ data, isCurrentPeriod }: { data: ReportPayload; isCurrent
                         </th>
                         {data.trend.map(({ label }, index) => (
                           <td className="whitespace-nowrap px-3 py-2 text-right text-foreground" key={`${label}-${index}`}>
-                            {formatCompactCurrency(item.values[index] ?? 0)}
+                            {formatTrendValue(data, item.values[index] ?? 0)}
                           </td>
                         ))}
                       </tr>
@@ -292,11 +319,22 @@ function ReportChart({ data, isCurrentPeriod }: { data: ReportPayload; isCurrent
 }
 
 function ReportStatuses({ data }: { data: ReportPayload }) {
+  const title = data.report === 'customers'
+    ? 'Khách hàng theo trạng thái'
+    : data.report === 'plans'
+      ? 'Kế hoạch theo trạng thái'
+      : data.report === 'tasks'
+        ? 'Công việc theo trạng thái'
+        : 'Hồ sơ vay theo trạng thái';
+  const description = data.report === 'customers'
+    ? 'Lượt cập nhật trạng thái theo trạng thái đích trong kỳ đã chọn'
+    : 'Phân bổ theo trạng thái hiện tại trong nhóm bản ghi tạo trong kỳ đã chọn';
+
   return (
     <Card className="min-w-0 gap-0 border-border bg-card px-4 py-4 shadow-none sm:px-5 sm:py-5">
       <div className="mb-4">
-        <h2 className="text-base font-semibold text-foreground">{data.report === 'customers' ? 'Khách hàng theo trạng thái' : data.report === 'plans' ? 'Kế hoạch theo trạng thái' : 'Hồ sơ vay theo trạng thái'}</h2>
-        <p className="mt-1 text-xs text-muted-foreground">Lượt cập nhật trạng thái theo trạng thái đích trong kỳ đã chọn</p>
+        <h2 className="text-base font-semibold text-foreground">{title}</h2>
+        <p className="mt-1 text-xs text-muted-foreground">{description}</p>
       </div>
       {data.statuses.length ? (
         <ul className="divide-y divide-border">
@@ -311,7 +349,7 @@ function ReportStatuses({ data }: { data: ReportPayload }) {
           ))}
         </ul>
       ) : (
-        <p className="py-6 text-center text-sm text-muted-foreground">Chưa có hồ sơ trong kỳ này.</p>
+        <p className="py-6 text-center text-sm text-muted-foreground">Chưa có dữ liệu trạng thái trong kỳ này.</p>
       )}
     </Card>
   );
@@ -341,6 +379,8 @@ function ReportTable({ table }: { table: ReportPayload['table'] }) {
 
   const hasOverflow = canScrollLeft || canScrollRight;
   const isLatestPlansTable = table.title === 'Kế hoạch mới nhất';
+  const isLatestTasksTable = table.title === 'Công việc mới nhất';
+  const isLatestReportTable = isLatestPlansTable || isLatestTasksTable;
   const maskImage = hasOverflow
     ? `linear-gradient(to right, ${canScrollLeft ? 'transparent' : '#000'} 0, #000 28px, #000 calc(100% - 28px), ${canScrollRight ? 'transparent' : '#000'} 100%)`
     : 'none';
@@ -355,16 +395,18 @@ function ReportTable({ table }: { table: ReportPayload['table'] }) {
         <div className="reports-table-frame">
           <div ref={scroller} className="reports-table-viewport overflow-x-auto" style={{ maskImage, WebkitMaskImage: maskImage }}>
             <table
-              className={`w-full border-collapse text-left text-sm ${isLatestPlansTable ? 'table-fixed' : ''}`}
-              style={{ minWidth: table.columns.length > 5 ? 900 : 680 }}
+              className={`w-full border-collapse text-left text-sm ${isLatestReportTable ? 'table-fixed' : ''}`}
+              style={{ minWidth: isLatestTasksTable ? 760 : table.columns.length > 5 ? 900 : 680 }}
             >
-              {isLatestPlansTable && (
+              {isLatestReportTable && (
                 <colgroup>
                   {table.columns.map((column) => (
                     <col
                       key={column.key}
                       style={{
-                        width: column.key === 'name' ? '36%' : column.key === 'branches' ? '24%' : column.key === 'period' ? '26%' : '14%',
+                        width: isLatestPlansTable
+                          ? column.key === 'name' ? '36%' : column.key === 'branches' ? '24%' : column.key === 'period' ? '26%' : '14%'
+                          : column.key === 'title' ? '30%' : column.key === 'plan' ? '22%' : column.key === 'branch' ? '18%' : column.key === 'dueAt' ? '16%' : '14%',
                       }}
                     />
                   ))}
@@ -402,9 +444,7 @@ function ReportTable({ table }: { table: ReportPayload['table'] }) {
                                 ? formatNumber(Number(value))
                                 : column.format === 'percent' && value !== null
                                   ? `${formatNumber(Number(value))}%`
-                            : isLatestPlansTable && column.key === 'name'
-                              ? <span className="block w-full truncate" title={String(value ?? '—')}>{value ?? '—'}</span>
-                              : isLatestPlansTable && column.format === 'text'
+                            : isLatestReportTable && column.format === 'text'
                                 ? <span className="block w-full truncate" title={String(value ?? '—')}>{value ?? '—'}</span>
                                 : value ?? '—'}
                         </td>
@@ -507,6 +547,7 @@ export function ReportsPage({ reportType }: { reportType: ReportType }) {
   const statusHeading = useMemo(() => {
     if (reportType === 'customers') return 'Khách hàng theo trạng thái';
     if (reportType === 'plans') return 'Kế hoạch theo trạng thái';
+    if (reportType === 'tasks') return 'Công việc theo trạng thái';
     return 'Hồ sơ vay theo trạng thái';
   }, [reportType]);
 

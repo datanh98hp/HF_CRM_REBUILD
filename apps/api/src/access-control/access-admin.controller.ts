@@ -148,6 +148,16 @@ export class AccessAdminController {
   }
 
   @RequirePermission('users.manage', AccessScope.ALL)
+  @Post('users/:userId/reset-password')
+  resetUserPassword(
+    @CurrentActor() actor: ActorContext,
+    @Param('userId', ParseUUIDPipe) userId: string,
+    @Req() request: ActorRequest,
+  ) {
+    return this.access.resetUserPassword(actor, userId, request);
+  }
+
+  @RequirePermission('users.manage', AccessScope.ALL)
   @Delete('users/:userId')
   deleteUser(
     @CurrentActor() actor: ActorContext,

@@ -231,11 +231,12 @@ Các bước dưới đây mô tả luồng trên giao diện hiện tại. Tên
 
 ### 15. Xem các báo cáo
 
-1. Mở nhóm **Báo cáo**, chọn **Khách hàng**, **Kế hoạch**, **Báo cáo tổng hợp** hoặc **Hợp đồng vay & sản phẩm vay**.
+1. Mở nhóm **Báo cáo**, chọn **Khách hàng**, **Kế hoạch**, **Công việc**, **Báo cáo tổng hợp** hoặc **Hợp đồng vay & sản phẩm vay**.
 2. Chọn kỳ ngày/tuần/tháng/quý/năm và chuyển kỳ bằng nút kỳ trước/kế tiếp.
 3. Lọc chi nhánh hoặc nhân viên nếu tùy chọn có sẵn; bộ lọc tự giới hạn theo scope của tài khoản.
 4. Đọc chỉ số, biểu đồ xu hướng, phân bố trạng thái và bảng chi tiết. Trên màn hình nhỏ có thể cuộn bảng ngang.
-5. Trước khi so sánh, xác nhận kỳ báo cáo và đơn vị tiền/số lượng.
+5. Biểu đồ kế hoạch và công việc thể hiện số lũy kế đến từng mốc (bao gồm dữ liệu trước kỳ); số tạo mới vẫn là số riêng của từng mốc. Báo cáo công việc tính mục chờ xác nhận theo kết quả mới nhất của từng phân công.
+6. Trước khi so sánh, xác nhận kỳ báo cáo và đơn vị tiền/số lượng.
 
 ### 16. Tạo và quản lý tài khoản nhân viên
 

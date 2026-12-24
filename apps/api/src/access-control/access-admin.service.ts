@@ -612,6 +612,61 @@ export class AccessAdminService {
     });
   }
 
+  async resetUserPassword(actor: ActorContext, userId: string, request?: ActorRequest) {
+    if (actor.id === userId) throw new ForbiddenException({ code: 'SELF_ACCOUNT_CHANGE_DENIED' });
+    await this.access.assertPermission(actor.id, 'users.manage', AccessScope.ALL);
+    const target = await this.prisma.user.findUnique({
+      where: { id: userId },
+      select: {
+        id: true,
+        deletedAt: true,
+        mustChangePassword: true,
+        roleGrants: { select: { branchId: true } },
+      },
+    });
+    if (!target || target.deletedAt) throw new NotFoundException({ code: 'USER_NOT_FOUND' });
+
+    const passwordHash = await this.passwords.hash('Vietp2p@123');
+    const changedAt = new Date();
+    await this.prisma.$transaction(async (tx) => {
+      const updated = await tx.user.updateMany({
+        where: { id: userId, deletedAt: null },
+        data: {
+          passwordHash,
+          mustChangePassword: true,
+          passwordChangedAt: changedAt,
+          failedLoginCount: 0,
+          lockedUntil: null,
+        },
+      });
+      if (updated.count !== 1) throw new NotFoundException({ code: 'USER_NOT_FOUND' });
+
+      await tx.authSession.updateMany({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: changedAt },
+      });
+
+      const targetBranchIds = [...new Set(target.roleGrants.map(({ branchId }) => branchId))];
+      const auditBranchIds: Array<string | null> = targetBranchIds.includes(null)
+        ? [null]
+        : targetBranchIds.filter((branchId): branchId is string => branchId !== null);
+      if (auditBranchIds.length === 0) auditBranchIds.push(null);
+      for (const branchId of auditBranchIds) {
+        await this.audit.write(tx, {
+          actor,
+          action: 'identity.user.password_reset',
+          targetType: 'user',
+          targetId: userId,
+          branchId,
+          beforeState: { mustChangePassword: target.mustChangePassword },
+          afterState: { mustChangePassword: true, sessionsRevoked: true },
+          requestId: getRequestId(request),
+        });
+      }
+    });
+    return { id: userId, passwordChangeRequired: true };
+  }
+
   async softDeleteUser(
     actor: ActorContext,
     userId: string,

@@ -21,9 +21,6 @@ services:
     environment:
       NODE_ENV: development
   web:
-    build:
-      args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-http://localhost:3001}
     ports: !override
       # - "${LAN_BIND_ADDRESS:-0.0.0.0}:${WEB_PORT:-3000}:3000"
       - "${WEB_PORT:-3000}:3000"

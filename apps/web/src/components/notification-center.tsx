@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ArrowUpRight, Bell, Check, CheckCheck, Settings } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { useCrmSession } from '@/components/crm-session';
-import { apiBaseUrl, request, SESSION_EXPIRED_EVENT } from '@/lib/crm-api';
+import { apiUrl, request, SESSION_EXPIRED_EVENT } from '@/lib/crm-api';
 import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 type NotificationItem = {
@@ -138,7 +138,7 @@ export function NotificationCenter() {
     const connect = async () => {
       while (!controller.signal.aborted) {
         try {
-          const response = await fetch(`${apiBaseUrl()}/api/v1/notifications/stream`, {
+          const response = await fetch(apiUrl('/notifications/stream'), {
             headers: { Authorization: `Bearer ${accessToken}` },
             credentials: 'include',
             signal: controller.signal,

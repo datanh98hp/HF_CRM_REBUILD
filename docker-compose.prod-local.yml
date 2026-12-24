@@ -40,9 +40,6 @@ services:
       - ./data/prod-local/storage/task-evidence:/app/data/storage/task-evidence
       - ./data/prod-local/storage/customer-import:/app/data/storage/customer-import
   web:
-    build:
-      args:
-        NEXT_PUBLIC_API_BASE_URL: ${NEXT_PUBLIC_API_BASE_URL:-https://192.168.20.209}
     ports: !reset []
   toolbox:
     env_file:

@@ -1,4 +1,4 @@
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? 'http://localhost:3001';
+const API_PREFIX = '/api/v1';
 export const SESSION_EXPIRED_MESSAGE = 'Phiên đăng nhập hết hạn, vui lòng đăng nhập lại';
 export const SESSION_EXPIRED_EVENT = 'crm:session-expired';
 export const API_DATA_CHANGED_EVENT = 'crm:api-data-changed';
@@ -97,34 +97,8 @@ const API_ERROR_MESSAGES: Record<string, string> = {
   IMPORT_QUEUE_UNAVAILABLE: 'Không thể đưa tệp vào hàng đợi. Hãy thử lại sau.',
 };
 
-function isLocalHostname(hostname: string) {
-  const normalized = hostname.toLowerCase().replace(/^\[|\]$/g, '');
-  if (normalized === 'localhost' || normalized.endsWith('.localhost') || normalized === '::1') {
-    return true;
-  }
-
-  const octets = normalized.split('.').map(Number);
-  if (octets.length !== 4 || octets.some((octet) => !Number.isInteger(octet) || octet < 0 || octet > 255)) {
-    return false;
-  }
-  const [first, second] = octets;
-  return first === 10
-    || first === 127
-    || (first === 172 && second >= 16 && second <= 31)
-    || (first === 192 && second === 168)
-    || (first === 169 && second === 254);
-}
-
-export function apiBaseUrl() {
-  const configured = new URL(API_BASE_URL);
-  if (typeof window !== 'undefined' && isLocalHostname(configured.hostname) && isLocalHostname(window.location.hostname)) {
-    configured.hostname = window.location.hostname;
-    if (window.location.protocol === 'https:') {
-      configured.protocol = 'https:';
-      configured.port = window.location.port;
-    }
-  }
-  return configured.origin + configured.pathname.replace(/\/$/, '');
+export function apiUrl(path: string) {
+  return `${API_PREFIX}${path}`;
 }
 
 function sessionExpiredError() {
@@ -145,7 +119,7 @@ export async function request<T>(
       headers.set('Content-Type', 'application/json');
     }
     if (token) headers.set('Authorization', `Bearer ${token}`);
-    return fetch(`${apiBaseUrl()}/api/v1${path}`, {
+    return fetch(apiUrl(path), {
       ...options,
       headers,
       credentials: 'include',
@@ -186,7 +160,7 @@ export async function request<T>(
 }
 
 export async function downloadFile(path: string, accessToken?: string): Promise<Blob> {
-  const send = (token?: string) => fetch(`${apiBaseUrl()}/api/v1${path}`, {
+  const send = (token?: string) => fetch(apiUrl(path), {
     headers: token ? { Authorization: `Bearer ${token}` } : undefined,
     credentials: 'include',
     cache: 'no-store',

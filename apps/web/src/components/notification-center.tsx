@@ -83,6 +83,20 @@ export function NotificationCenter() {
   const [markingReadIds, setMarkingReadIds] = useState<Set<string>>(new Set());
   const seenEventIds = useRef(new Set<string>());
   const streamController = useRef<AbortController | null>(null);
+  const notificationCenterRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+
+    function handlePointerDown(event: PointerEvent) {
+      if (event.target instanceof Node && !notificationCenterRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    }
+
+    document.addEventListener('pointerdown', handlePointerDown, true);
+    return () => document.removeEventListener('pointerdown', handlePointerDown, true);
+  }, [open]);
 
   useEffect(() => {
     if (!session) {
@@ -269,7 +283,7 @@ export function NotificationCenter() {
     .slice(0, 10);
 
   return (
-    <div className="notification-center">
+    <div className="notification-center" ref={notificationCenterRef}>
       <Button
         type="button"
         variant="ghost"

@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Combobox } from "@/components/ui/combobox";
+import { CurrencyInput } from "@/components/ui/currency-input";
 import {
   Dialog,
   DialogContent,
@@ -33,6 +34,7 @@ import { useCrmSession } from "@/components/crm-session";
 import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 import type { BranchOption } from "@/lib/crm-access";
 import { request } from "@/lib/crm-api";
+import { formatVndAmount } from "@/lib/currency";
 
 type PlanMetric = {
   id: string;
@@ -110,7 +112,12 @@ function dateStartIso(value: string) {
   return new Date(`${value}T00:00:00.000Z`).toISOString();
 }
 
-function formatTarget(value: number) {
+function isVndUnit(unit: string) {
+  return unit.trim().toUpperCase() === "VND";
+}
+
+function formatTarget(value: number, unit?: string) {
+  if (unit && isVndUnit(unit)) return formatVndAmount(value, false);
   return value.toLocaleString("vi-VN", { maximumFractionDigits: 3 });
 }
 
@@ -1170,25 +1177,37 @@ export function PlansPage() {
                           </div>
                           <div className="grid min-w-0 gap-2">
                             <Label htmlFor={`metric-target-${index}`}>
-                              Mục tiêu
+                              Mục tiêu{chosenItem && isVndUnit(chosenItem.unit) ? " (₫)" : ""}
                             </Label>
-                            <Input
-                              id={`metric-target-${index}`}
-                              className="bg-card"
-                              type="number"
-                              min="0"
-                              max="9999999999999"
-                              step="0.001"
-                              value={metric.target}
-                              onChange={(event) =>
-                                updateMetric(
-                                  index,
-                                  "target",
-                                  event.target.value,
-                                )
-                              }
-                              required
-                            />
+                            {chosenItem && isVndUnit(chosenItem.unit) ? (
+                              <CurrencyInput
+                                id={`metric-target-${index}`}
+                                className="bg-card tabular-nums"
+                                value={metric.target}
+                                onValueChange={(value) =>
+                                  updateMetric(index, "target", value)
+                                }
+                                required
+                              />
+                            ) : (
+                              <Input
+                                id={`metric-target-${index}`}
+                                className="bg-card"
+                                type="number"
+                                min="0"
+                                max="9999999999999"
+                                step="0.001"
+                                value={metric.target}
+                                onChange={(event) =>
+                                  updateMetric(
+                                    index,
+                                    "target",
+                                    event.target.value,
+                                  )
+                                }
+                                required
+                              />
+                            )}
                           </div>
                           <div className="flex items-end">
                             <Button
@@ -1983,7 +2002,7 @@ export function PlansPage() {
                             {metric.name}
                           </strong>
                           <span className="text-2xl font-semibold tracking-tight">
-                            {formatTarget(metric.target)}
+                            {formatTarget(metric.target, metric.unit)}
                           </span>
                           <span className="text-xs text-muted-foreground">
                             Đơn vị: {metric.unit}

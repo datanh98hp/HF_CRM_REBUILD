@@ -296,12 +296,16 @@ export class TasksService {
       include: taskInclude,
     });
     const visible = [];
+    const seenAssignments = new Set<string>();
     for (const task of tasks) {
       for (const assignment of task.assignments) {
+        const assignmentKey = `${task.id}:${assignment.assigneeId}`;
+        if (seenAssignments.has(assignmentKey)) continue;
         if (await this.access.hasResourceAccess(actor.id, 'tasks.read', undefined, {
           assigneeId: assignment.assigneeId,
           branchId: task.branchId,
         })) {
+          seenAssignments.add(assignmentKey);
           visible.push(serializeAssignment(task, assignment));
         }
       }
@@ -392,12 +396,16 @@ export class TasksService {
       },
     });
     const visible = [];
+    const seenAssignments = new Set<string>();
     for (const task of tasks) {
       for (const assignment of task.assignments) {
+        const assignmentKey = `${task.id}:${assignment.assigneeId}`;
+        if (seenAssignments.has(assignmentKey)) continue;
         if (!await this.access.hasResourceAccess(actor.id, 'tasks.read', undefined, {
           assigneeId: assignment.assigneeId,
           branchId: task.branchId,
         })) continue;
+        seenAssignments.add(assignmentKey);
         visible.push({
           id: assignment.id,
           planId: task.planId,
@@ -424,6 +432,10 @@ export class TasksService {
     request?: ActorRequest,
   ) {
     this.assertStaff(actor);
+    const assigneeIds = [...new Set(dto.assigneeIds)];
+    if (!assigneeIds.length) {
+      throw new BadRequestException({ code: 'TASK_ASSIGNEES_OUTSIDE_BRANCH' });
+    }
     const plan = await this.prisma.plan.findFirst({
       where: { id: planId, deletedAt: null },
       include: {
@@ -451,7 +463,7 @@ export class TasksService {
 
     const assignees = await this.prisma.user.findMany({
       where: {
-        id: { in: dto.assigneeIds },
+        id: { in: assigneeIds },
         status: 'ACTIVE',
         roleGrants: {
           some: {
@@ -461,7 +473,7 @@ export class TasksService {
       },
       select: { id: true },
     });
-    if (assignees.length !== dto.assigneeIds.length) {
+    if (assignees.length !== assigneeIds.length) {
       throw new BadRequestException({ code: 'TASK_ASSIGNEES_OUTSIDE_BRANCH' });
     }
     const dueAt = dto.dueAt ? new Date(dto.dueAt) : null;
@@ -483,7 +495,7 @@ export class TasksService {
         },
       });
       await tx.taskAssignment.createMany({
-        data: dto.assigneeIds.map((assigneeId) => ({
+        data: assigneeIds.map((assigneeId) => ({
           taskId: created.id,
           assigneeId,
           target: new Prisma.Decimal(dto.target),
@@ -498,7 +510,7 @@ export class TasksService {
         afterState: {
           planId,
           metricId: metric.id,
-          assigneeIds: dto.assigneeIds,
+          assigneeIds,
           targetPerAssignee: dto.target,
           dueAt: dueAt?.toISOString() ?? null,
         },

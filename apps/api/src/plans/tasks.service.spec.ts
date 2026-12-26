@@ -260,6 +260,28 @@ describe('TasksService', () => {
     })).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('deduplicates recipient ids before creating assignments', async () => {
+    prisma.user.findMany.mockResolvedValue([
+      { id: actor.id },
+      { id: secondAssigneeId },
+    ]);
+
+    await service.create(actor, planId, {
+      metricId,
+      branchId,
+      title: 'Call customers',
+      assigneeIds: [actor.id, actor.id, secondAssigneeId],
+      target: 10,
+    });
+
+    expect(tx.taskAssignment.createMany).toHaveBeenCalledWith({
+      data: [
+        { taskId, assigneeId: actor.id, target: new Prisma.Decimal(10) },
+        { taskId, assigneeId: secondAssigneeId, target: new Prisma.Decimal(10) },
+      ],
+    });
+  });
+
   it('allows a task deadline on the plan end date', async () => {
     await service.create(actor, planId, {
       metricId,

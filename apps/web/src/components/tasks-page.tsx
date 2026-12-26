@@ -544,6 +544,7 @@ export function TasksPage() {
   const [taskEditAssignees, setTaskEditAssignees] = useState<Person[]>([]);
   const [loadingTaskEditContext, setLoadingTaskEditContext] = useState(false);
   const [taskCreating, setTaskCreating] = useState(false);
+  const taskCreateSubmittingRef = useRef(false);
   const [taskFormError, setTaskFormError] = useState('');
   const [taskDraft, setTaskDraft] = useState({
     metricId: '',
@@ -938,6 +939,7 @@ export function TasksPage() {
 
   async function createTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (taskCreateSubmittingRef.current) return;
     if (!accessToken || !selectedPlan || !canManageTasks) {
       setTaskFormError('Bạn không có quyền tạo công việc trong kế hoạch này.');
       return;
@@ -981,6 +983,13 @@ export function TasksPage() {
       return;
     }
 
+    const uniqueAssigneeIds = [...new Set(taskDraft.assigneeIds)];
+    if (!uniqueAssigneeIds.length || uniqueAssigneeIds.length > 100) {
+      setTaskFormError('Danh sách người nhận không hợp lệ.');
+      return;
+    }
+
+    taskCreateSubmittingRef.current = true;
     setTaskCreating(true);
     setTaskFormError('');
     try {
@@ -990,7 +999,7 @@ export function TasksPage() {
           metricId: taskDraft.metricId,
           branchId: taskDraft.branchId,
           title,
-          assigneeIds: taskDraft.assigneeIds,
+          assigneeIds: uniqueAssigneeIds,
           target: targetValue,
           ...(taskDraft.description.trim() ? { description: taskDraft.description.trim() } : {}),
           ...(taskDraft.dueAt ? { dueAt: (taskDraft.dueAt.length === 16 ? new Date(taskDraft.dueAt) : new Date(`${taskDraft.dueAt}T23:59:59.999+07:00`)).toISOString() } : {}),
@@ -1004,6 +1013,7 @@ export function TasksPage() {
     } catch (cause) {
       setTaskFormError(errorMessage(cause, 'Không thể tạo công việc.'));
     } finally {
+      taskCreateSubmittingRef.current = false;
       setTaskCreating(false);
     }
   }

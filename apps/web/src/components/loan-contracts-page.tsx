@@ -57,6 +57,7 @@ type Contract = {
   approvedAt: string | null;
   completedAt: string | null;
   createdAt: string;
+  createdBy: { displayName: string; username: string } | null;
 };
 
 type ContractPage = { items: Contract[]; pageSize: number; nextCursor: string | null };
@@ -603,6 +604,7 @@ function ContractWorkspace({
                 <div><dt className="text-xs text-slate-500">Kỳ hạn</dt><dd className="mt-1 font-medium text-slate-900">{selected.termMonths ? `${selected.termMonths} tháng` : '—'}</dd></div>
                 <div><dt className="text-xs text-slate-500">Phương thức thanh toán</dt><dd className="mt-1 font-medium text-slate-900">{loanPaymentMethodLabel(selected.paymentMethod, selected.principalGraceMonths)}</dd></div>
                 <div><dt className="text-xs text-slate-500">Ngày tạo</dt><dd className="mt-1 font-medium text-slate-900">{formatDate(selected.createdAt)}</dd></div>
+                <div><dt className="text-xs text-slate-500">Người tạo hợp đồng</dt><dd className="mt-1 break-words font-medium text-slate-900">{selected.createdBy?.displayName ?? '—'}{selected.createdBy?.username ? <span className="ml-1 text-xs font-normal text-slate-500">@{selected.createdBy.username}</span> : null}</dd></div>
                 <div><dt className="text-xs text-slate-500">Chi nhánh</dt><dd className="mt-1 break-words font-medium text-slate-900">{selected.branchName ?? '—'}</dd></div>
                 <div><dt className="text-xs text-slate-500">Trạng thái</dt><dd className="mt-1"><LoanContractStatusBadge status={selected.status} /></dd></div>
               </dl>

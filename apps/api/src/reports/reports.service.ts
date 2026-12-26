@@ -87,6 +87,23 @@ export function assignmentAt(assignments: AssignmentAtEvent[], instant: Date): A
       || left.id.localeCompare(right.id))[0] ?? null;
 }
 
+function contractOwnerAt(
+  assignments: AssignmentAtEvent[],
+  instant: Date,
+  creator: { id: string; displayName: string } | null,
+  branchId: string,
+): AssignmentAtEvent | null {
+  return assignmentAt(assignments, instant) ?? (creator ? {
+    id: `creator:${creator.id}`,
+    adviserId: creator.id,
+    branchId,
+    isPrimary: true,
+    assignedAt: instant,
+    endedAt: null,
+    adviser: { displayName: creator.displayName },
+  } : null);
+}
+
 export function resolveReportSelection(
   query: ReportSelection,
   branches: ReportFilterOption[],
@@ -561,15 +578,42 @@ export class ReportsService {
         accessClauses.push({ createdById: actor.id, branchId: { in: scope.ownBranchIds } });
       }
       const assignedCustomer = { assignments: { some: { adviserId: actor.id, endedAt: null } } };
-      if (scope.assignedAll) accessClauses.push({ customer: assignedCustomer });
+      const unassignedCreatorContract = {
+        createdById: actor.id,
+        customer: { assignments: { none: { isPrimary: true, endedAt: null } } },
+      };
+      if (scope.assignedAll) {
+        accessClauses.push({
+          OR: [{ customer: assignedCustomer }, unassignedCreatorContract],
+        });
+      }
       else if (scope.assignedBranchIds.length) {
-        accessClauses.push({ branchId: { in: scope.assignedBranchIds }, customer: assignedCustomer });
+        accessClauses.push({
+          OR: [
+            { branchId: { in: scope.assignedBranchIds }, customer: assignedCustomer },
+            { ...unassignedCreatorContract, branchId: { in: scope.assignedBranchIds } },
+          ],
+        });
       }
       clauses.push(accessClauses.length ? { OR: accessClauses } : { id: { in: [] } });
     }
     if (selection.branchId) clauses.push({ branchId: selection.branchId });
     if (selection.adviserId) {
-      clauses.push({ customer: { assignments: { some: { adviserId: selection.adviserId, endedAt: null } } } });
+      clauses.push({
+        OR: [
+          {
+            customer: {
+              assignments: {
+                some: { adviserId: selection.adviserId, isPrimary: true, endedAt: null },
+              },
+            },
+          },
+          {
+            createdById: selection.adviserId,
+            customer: { assignments: { none: { isPrimary: true, endedAt: null } } },
+          },
+        ],
+      });
     }
     return clauses.length ? { AND: clauses } : {};
   }
@@ -1098,9 +1142,11 @@ export class ReportsService {
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       select: {
         id: true,
+        branchId: true,
         status: true,
         createdAt: true,
         createdById: true,
+        createdBy: { select: { id: true, displayName: true } },
         customer: {
           select: {
             assignments: {
@@ -1122,7 +1168,9 @@ export class ReportsService {
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
       select: {
         id: true,
+        branchId: true,
         approvedAt: true,
+        createdBy: { select: { id: true, displayName: true } },
         productId: true,
         packageName: true,
         loanAmount: true,
@@ -1158,6 +1206,8 @@ export class ReportsService {
         disbursedAt: true,
         contract: {
           select: {
+            branchId: true,
+            createdBy: { select: { id: true, displayName: true } },
             productId: true,
             packageName: true,
             product: { select: { name: true } },
@@ -1197,6 +1247,8 @@ export class ReportsService {
         disbursedAt: true,
         contract: {
           select: {
+            branchId: true,
+            createdBy: { select: { id: true, displayName: true } },
             customer: {
               select: {
                 assignments: {
@@ -1227,16 +1279,37 @@ export class ReportsService {
     }));
 
     const attributedDisbursements = disbursements
-      .map((row) => ({ ...row, owner: assignmentAt(row.contract.customer.assignments, row.disbursedAt) }))
+      .map((row) => ({
+        ...row,
+        owner: contractOwnerAt(
+          row.contract.customer.assignments,
+          row.disbursedAt,
+          row.contract.createdBy,
+          row.contract.branchId,
+        ),
+      }))
       .filter((row) => disbursementWithinScope(actor.id, scope, selection, row.owner));
     const attributedCohortDisbursements = cohortDisbursements
-      .map((row) => ({ ...row, owner: assignmentAt(row.contract.customer.assignments, row.disbursedAt) }))
+      .map((row) => ({
+        ...row,
+        owner: contractOwnerAt(
+          row.contract.customer.assignments,
+          row.disbursedAt,
+          row.contract.createdBy,
+          row.contract.branchId,
+        ),
+      }))
       .filter((row) => disbursementWithinScope(actor.id, scope, selection, row.owner));
     const attributedApprovedContracts = approvedContracts
       .filter((row) => row.approvedAt)
       .map((row) => ({
         ...row,
-        owner: assignmentAt(row.customer.assignments, row.approvedAt!),
+        owner: contractOwnerAt(
+          row.customer.assignments,
+          row.approvedAt!,
+          row.createdBy,
+          row.branchId,
+        ),
       }))
       .filter((row) => disbursementWithinScope(actor.id, scope, selection, row.owner));
     const approvedAmount = approvedContracts.reduce((total, contract) => total.plus(amount(contract.loanAmount)), new Prisma.Decimal(0));
@@ -1286,7 +1359,7 @@ export class ReportsService {
         trendSeries,
         staffTable: {
           title: 'Kết quả theo tư vấn viên',
-          description: 'Số tiền được ghi nhận cho tư vấn viên đang sở hữu hồ sơ tại thời điểm giải ngân.',
+          description: 'Ghi nhận theo tư vấn viên sở hữu khách hàng tại thời điểm phát sinh; nếu chưa có người sở hữu, dùng người tạo hợp đồng.',
           columns: [
             { key: 'name', label: 'Tư vấn viên', format: 'staff' },
             { key: 'principal', label: 'Đã giải ngân', format: 'currency' },
@@ -1327,11 +1400,39 @@ export class ReportsService {
     const assignmentClauses: Prisma.CustomerAssignmentWhereInput[] = [];
     if (ownerBranches.length) assignmentClauses.push({ branchId: { in: ownerBranches } });
     if (scope.ownAll || scope.assignedAll) assignmentClauses.push({ adviserId: actor.id });
-    if (!assignmentClauses.length) return { id: { in: [] } };
-    return {
-      contract: {
+    const fallbackClauses: Prisma.LoanContractWhereInput[] = [];
+    const unassignedCustomer = { assignments: { none: { isPrimary: true, endedAt: null } } };
+    if (scope.branchIds.length) {
+      fallbackClauses.push({
+        branchId: { in: scope.branchIds },
+        customer: unassignedCustomer,
+      });
+    }
+    if (scope.ownAll || scope.assignedAll) {
+      fallbackClauses.push({
+        createdById: actor.id,
+        customer: unassignedCustomer,
+      });
+    } else {
+      const creatorBranches = [...new Set([...scope.ownBranchIds, ...scope.assignedBranchIds])];
+      if (creatorBranches.length) {
+        fallbackClauses.push({
+          createdById: actor.id,
+          branchId: { in: creatorBranches },
+          customer: unassignedCustomer,
+        });
+      }
+    }
+    const contractClauses: Prisma.LoanContractWhereInput[] = [];
+    if (assignmentClauses.length) {
+      contractClauses.push({
         customer: { assignments: { some: { OR: assignmentClauses } } },
-      },
+      });
+    }
+    contractClauses.push(...fallbackClauses);
+    if (!contractClauses.length) return { id: { in: [] } };
+    return {
+      contract: { OR: contractClauses },
     };
   }
 
@@ -1372,8 +1473,10 @@ export class ReportsService {
     filters: ReportFilterContext,
     actorId: string,
     contracts: Array<{
+      branchId?: string;
       status: string;
       createdById?: string | null;
+      createdBy?: { id: string; displayName: string } | null;
       customer: { assignments: Array<{ adviserId: string; branchId: string; adviser: { displayName: string } }> };
     }>,
     disbursements: AttributedDisbursement[],
@@ -1389,6 +1492,13 @@ export class ReportsService {
       for (const assignment of contract.customer.assignments) {
         if (!matchesSelection(assignment.adviserId, assignment.branchId)) continue;
         staff.set(assignment.adviserId, assignment.adviser.displayName);
+      }
+      if (
+        contract.customer.assignments.length === 0
+        && contract.createdBy
+        && matchesSelection(contract.createdBy.id, contract.branchId)
+      ) {
+        staff.set(contract.createdBy.id, contract.createdBy.displayName);
       }
     }
     for (const row of disbursements) {

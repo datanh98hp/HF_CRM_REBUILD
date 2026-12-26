@@ -1580,6 +1580,7 @@ export class CustomersService {
         take: 100,
         include: {
           branch: { select: { name: true } },
+          createdBy: { select: { displayName: true, username: true } },
           customer: { include: { assignments: { where: { endedAt: null } } } },
         },
       });
@@ -1597,6 +1598,9 @@ export class CustomersService {
             ...this.serializeContract(row),
             customerName: row.customer.fullName,
             branchName: row.branch.name,
+            createdBy: row.createdBy
+              ? { displayName: row.createdBy.displayName, username: row.createdBy.username }
+              : null,
             canReview: row.status === LoanContractStatus.PENDING_REVIEW
               && (hasGlobalReview
                 || (row.createdById !== actor.id && await this.access.isBranchManager(actor.id, row.branchId))),

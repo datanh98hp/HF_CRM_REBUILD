@@ -444,15 +444,51 @@ describe('getReportPeriodBounds', () => {
       expect(resolveReportSelection({ branchId: 'branch-a', adviserId: 'adviser-a' }, branches, advisers))
         .toEqual({ branchId: 'branch-a', adviserId: 'adviser-a' });
     });
+
+    it('allows a selected contract creator as fallback only when the customer has no active primary adviser', () => {
+      const service = new ReportsService({} as PrismaService);
+      const where = (service as any).contractScope(
+        { id: 'manager-a', type: 'STAFF' },
+        {
+          all: true,
+          branchIds: [],
+          ownAll: false,
+          ownBranchIds: [],
+          assignedAll: false,
+          assignedBranchIds: [],
+        },
+        { adviserId: 'adviser-a' },
+      );
+
+      expect(where).toEqual({
+        AND: [{
+          OR: [
+            {
+              customer: {
+                assignments: {
+                  some: { adviserId: 'adviser-a', isPrimary: true, endedAt: null },
+                },
+              },
+            },
+            {
+              createdById: 'adviser-a',
+              customer: { assignments: { none: { isPrimary: true, endedAt: null } } },
+            },
+          ],
+        }],
+      });
+    });
   });
 
   it('keeps a pending contract in the created-in-period metric and adviser totals', async () => {
     const bounds = getReportPeriodBounds(ReportPeriod.MONTH, 0);
     const pendingContract = {
       id: 'contract-a',
+      branchId: 'branch-a',
       status: 'PENDING_REVIEW',
       createdAt: new Date(bounds.start.getTime() + 24 * 60 * 60 * 1000),
       createdById: 'adviser-a',
+      createdBy: { id: 'adviser-a', displayName: 'Người tạo HĐ' },
       customer: { assignments: [] },
     };
     const prisma = {
@@ -495,7 +531,7 @@ describe('getReportPeriodBounds', () => {
     expect(report.staffTable?.rows).toEqual([
       expect.objectContaining({
         id: 'adviser-a',
-        name: 'Tư vấn A',
+        name: 'Người tạo HĐ',
         approved: 0,
         pending: 1,
         rejected: 0,
@@ -507,6 +543,14 @@ describe('getReportPeriodBounds', () => {
       pending: 1,
       rejected: 0,
     });
+    expect(prisma.loanContract.findMany).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({
+        select: expect.objectContaining({
+          createdBy: { select: { id: true, displayName: true } },
+        }),
+      }),
+    );
   });
 
   describe('reportEmployeeOptions', () => {

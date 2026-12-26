@@ -1185,6 +1185,26 @@ describe('CustomersService contract approval', () => {
     }));
   });
 
+  it('includes the creator name and username in listed contract details', async () => {
+    prisma.loanContract.findMany.mockImplementation(async () => [{
+      ...contract,
+      createdBy: { displayName: 'Tô Thị Hà', username: 'hatt00' },
+      branch: { name: 'North Branch' },
+      customer: { id: contract.customerId, fullName: 'Customer', assignments: [] },
+    }]);
+
+    const result = await service.listLoanContracts(actor, { pageSize: 10 });
+
+    expect(result.items[0]).toMatchObject({
+      createdBy: { displayName: 'Tô Thị Hà', username: 'hatt00' },
+    });
+    expect(prisma.loanContract.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      include: expect.objectContaining({
+        createdBy: { select: { displayName: true, username: true } },
+      }),
+    }));
+  });
+
   it('includes the full product snapshot in staff contract results', async () => {
     prisma.loanContract.findMany.mockImplementation(async () => [{
       ...contract,

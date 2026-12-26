@@ -1100,6 +1100,7 @@ export class ReportsService {
         id: true,
         status: true,
         createdAt: true,
+        createdById: true,
         customer: {
           select: {
             assignments: {
@@ -1119,7 +1120,29 @@ export class ReportsService {
       orderBy: { id: 'asc' },
       take: PAGE_SIZE,
       ...(cursor ? { cursor: { id: cursor }, skip: 1 } : {}),
-      select: { id: true, productId: true, packageName: true, loanAmount: true, product: { select: { name: true } } },
+      select: {
+        id: true,
+        approvedAt: true,
+        productId: true,
+        packageName: true,
+        loanAmount: true,
+        product: { select: { name: true } },
+        customer: {
+          select: {
+            assignments: {
+              select: {
+                id: true,
+                adviserId: true,
+                branchId: true,
+                isPrimary: true,
+                assignedAt: true,
+                endedAt: true,
+                adviser: { select: { displayName: true } },
+              },
+            },
+          },
+        },
+      },
     }));
     const disbursementWhere: Prisma.LoanContractDisbursementWhereInput = {
       AND: [this.contractScopeAsDisbursement(actor, scope), { disbursedAt: this.dateFilter(bounds) }],
@@ -1209,11 +1232,16 @@ export class ReportsService {
     const attributedCohortDisbursements = cohortDisbursements
       .map((row) => ({ ...row, owner: assignmentAt(row.contract.customer.assignments, row.disbursedAt) }))
       .filter((row) => disbursementWithinScope(actor.id, scope, selection, row.owner));
+    const attributedApprovedContracts = approvedContracts
+      .filter((row) => row.approvedAt)
+      .map((row) => ({
+        ...row,
+        owner: assignmentAt(row.customer.assignments, row.approvedAt!),
+      }))
+      .filter((row) => disbursementWithinScope(actor.id, scope, selection, row.owner));
     const approvedAmount = approvedContracts.reduce((total, contract) => total.plus(amount(contract.loanAmount)), new Prisma.Decimal(0));
     const disbursedAmount = attributedDisbursements.reduce((total, row) => total.plus(row.amount), new Prisma.Decimal(0));
     const cohortDisbursedAmount = attributedCohortDisbursements.reduce((total, row) => total.plus(row.amount), new Prisma.Decimal(0));
-    const approvedCount = contracts.filter(({ status }) => ['APPROVED', 'AWAITING_CUSTOMER_CONFIRMATION', 'COMPLETED'].includes(status)).length;
-    const waitingCount = statusCounts.get('PENDING_REVIEW') ?? 0;
     const disbursementRate = approvedAmount.isZero()
       ? null
       : cohortDisbursedAmount.dividedBy(approvedAmount).times(100).toDecimalPlaces(2).toNumber();
@@ -1224,6 +1252,7 @@ export class ReportsService {
       actor.id,
       contracts,
       attributedDisbursements,
+      attributedApprovedContracts,
     );
     const trendSeries = this.disbursementSeries(attributedDisbursements, period, bounds);
 
@@ -1273,10 +1302,16 @@ export class ReportsService {
             name: 'Tổng cộng',
             principal: disbursedAmount.toFixed(2),
             share: disbursedAmount.isZero() ? 0 : 100,
-            approved: approvedCount,
-            pending: waitingCount,
-            rejected: statusCounts.get('REJECTED') ?? 0,
-            approvalRate: contracts.length ? approvedCount / contracts.length * 100 : 0,
+            approved: staffRows.reduce((sum, row) => sum + Number(row.approved), 0),
+            pending: staffRows.reduce((sum, row) => sum + Number(row.pending), 0),
+            rejected: staffRows.reduce((sum, row) => sum + Number(row.rejected), 0),
+            approvalRate: (() => {
+              const assignedCount = staffRows.reduce((sum, row) => sum + (
+                Number(row.approved) + Number(row.pending) + Number(row.rejected)
+              ), 0);
+              const approvedSum = staffRows.reduce((sum, row) => sum + Number(row.approved), 0);
+              return assignedCount ? approvedSum / assignedCount * 100 : 0;
+            })(),
           },
         },
       },
@@ -1338,9 +1373,11 @@ export class ReportsService {
     actorId: string,
     contracts: Array<{
       status: string;
+      createdById?: string | null;
       customer: { assignments: Array<{ adviserId: string; branchId: string; adviser: { displayName: string } }> };
     }>,
     disbursements: AttributedDisbursement[],
+    approvedContracts: Array<{ owner: AssignmentAtEvent | null }> = [],
   ): Array<Record<string, string | number>> {
     const matchesSelection = (id: string, branchId?: string) =>
       (!filters.selection.adviserId || id === filters.selection.adviserId)
@@ -1359,6 +1396,11 @@ export class ReportsService {
         staff.set(row.owner.adviserId, row.owner.adviser.displayName);
       }
     }
+    for (const row of approvedContracts) {
+      if (row.owner && matchesSelection(row.owner.adviserId, row.owner.branchId)) {
+        staff.set(row.owner.adviserId, row.owner.adviser.displayName);
+      }
+    }
     if (filters.metadata.access === 'self') {
       const own = filters.metadata.advisers.find(({ id }) => id === actorId);
       if (own) staff.set(own.id, own.name);
@@ -1367,12 +1409,14 @@ export class ReportsService {
     const total = disbursements.reduce((sum, row) => sum.plus(row.amount), new Prisma.Decimal(0));
     return [...staff.entries()]
       .map(([id, name]) => {
-        const assignedContracts = contracts.filter(({ customer }) =>
-          customer.assignments.some((assignment) =>
+        const assignedContracts = contracts.filter((contract) => {
+          const assignmentOwned = contract.customer.assignments.some((assignment) =>
             assignment.adviserId === id
-            && (!filters.selection.branchId || assignment.branchId === filters.selection.branchId)));
-        const approved = assignedContracts.filter(({ status }) =>
-          ['APPROVED', 'AWAITING_CUSTOMER_CONFIRMATION', 'COMPLETED'].includes(status)).length;
+            && (!filters.selection.branchId || assignment.branchId === filters.selection.branchId));
+          if (assignmentOwned) return true;
+          return contract.customer.assignments.length === 0 && contract.createdById === id;
+        });
+        const approved = approvedContracts.filter(({ owner }) => owner?.adviserId === id).length;
         const principal = disbursements
           .filter(({ owner }) => owner?.adviserId === id)
           .reduce((sum, row) => sum.plus(row.amount), new Prisma.Decimal(0));

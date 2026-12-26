@@ -446,6 +446,69 @@ describe('getReportPeriodBounds', () => {
     });
   });
 
+  it('keeps a pending contract in the created-in-period metric and adviser totals', async () => {
+    const bounds = getReportPeriodBounds(ReportPeriod.MONTH, 0);
+    const pendingContract = {
+      id: 'contract-a',
+      status: 'PENDING_REVIEW',
+      createdAt: new Date(bounds.start.getTime() + 24 * 60 * 60 * 1000),
+      createdById: 'adviser-a',
+      customer: { assignments: [] },
+    };
+    const prisma = {
+      userRoleGrant: {
+        findMany: jest.fn()
+          .mockImplementationOnce(async () => [{
+            branchId: 'branch-a',
+            role: { permissions: [{ scope: AccessScope.BRANCH }] },
+          }])
+          .mockImplementationOnce(async () => [{
+            branchId: 'branch-a',
+            user: { id: 'adviser-a', displayName: 'Tư vấn A' },
+          }]),
+      },
+      branch: {
+        findMany: jest.fn()
+          .mockImplementationOnce(async () => [{ id: 'branch-a', name: 'Chi nhánh A', parentId: null }])
+          .mockImplementationOnce(async () => [{ id: 'branch-a', name: 'Chi nhánh A' }]),
+      },
+      loanContract: {
+        findMany: jest.fn()
+          .mockImplementationOnce(async () => [pendingContract])
+          .mockImplementationOnce(async () => []),
+      },
+      loanContractDisbursement: { findMany: jest.fn(async () => []) },
+      loanRequest: { findMany: jest.fn(async () => []) },
+    } as unknown as PrismaService;
+
+    const report = await new ReportsService(prisma).getReport(
+      { id: 'manager-a', type: 'STAFF' },
+      ReportType.LOANS,
+      { period: ReportPeriod.MONTH, offset: 0, branchId: 'branch-a', adviserId: 'adviser-a' },
+    );
+
+    expect(report.metrics.find(({ key }) => key === 'applications')?.value).toBe(1);
+    expect(report.statuses.find(({ key }) => key === 'PENDING_REVIEW')).toMatchObject({
+      count: 1,
+      percentage: 100,
+    });
+    expect(report.staffTable?.rows).toEqual([
+      expect.objectContaining({
+        id: 'adviser-a',
+        name: 'Tư vấn A',
+        approved: 0,
+        pending: 1,
+        rejected: 0,
+      }),
+    ]);
+    expect(report.staffTable?.footer).toMatchObject({
+      name: 'Tổng cộng',
+      approved: 0,
+      pending: 1,
+      rejected: 0,
+    });
+  });
+
   describe('reportEmployeeOptions', () => {
     it('includes employees with any branch role, filters by selected branch, and removes duplicates', () => {
       const grants = [
@@ -463,6 +526,43 @@ describe('getReportPeriodBounds', () => {
         { id: 'adviser', name: 'Bình Tư vấn' },
       ]);
     });
+  });
+
+  it('counts approved contracts for the adviser who owned the customer at approval time', () => {
+    const service = new ReportsService({} as PrismaService);
+    const owner = {
+      id: 'assignment-a',
+      adviserId: 'adviser-a',
+      branchId: 'branch-a',
+      isPrimary: true,
+      assignedAt: new Date('2026-11-01T00:00:00.000Z'),
+      endedAt: null,
+      adviser: { displayName: 'Tư vấn A' },
+    };
+    const rows = (service as any).staffBreakdown(
+      {
+        selection: {},
+        metadata: {
+          access: 'all',
+          branchId: null,
+          adviserId: null,
+          branches: [{ id: 'branch-a', name: 'Chi nhánh A' }],
+          advisers: [{ id: 'adviser-a', name: 'Tư vấn A' }],
+        },
+      },
+      'manager-a',
+      [],
+      [],
+      [{ owner }],
+    );
+
+    expect(rows).toEqual([
+      expect.objectContaining({
+        id: 'adviser-a',
+        name: 'Tư vấn A',
+        approved: 1,
+      }),
+    ]);
   });
 
   describe('assignmentAt', () => {

@@ -746,6 +746,9 @@ export class CustomersService {
     if (dto.name === undefined && dto.color === undefined && dto.isActive === undefined) {
       throw new BadRequestException({ code: 'CUSTOMER_STATUS_UPDATE_EMPTY' });
     }
+    if (code === 'ASSIGNED' && dto.name !== undefined) {
+      throw new ConflictException({ code: 'CUSTOMER_STATUS_REQUIRED' });
+    }
     if (['CONVERTED', 'ASSIGNED'].includes(code) && dto.isActive === false) {
       throw new ConflictException({ code: 'CUSTOMER_STATUS_REQUIRED' });
     }
@@ -2707,13 +2710,21 @@ export class CustomersService {
     customer: { id: string; branchId: string; status: string },
     request?: ActorRequest,
   ) {
-    const assignedStatus = typeof tx.customerStatusDefinition.findFirst === 'function'
-      ? await tx.customerStatusDefinition.findFirst({
-        where: { name: { equals: 'Phân công', mode: 'insensitive' }, isActive: true },
-        orderBy: [{ isSystem: 'asc' }, { sortOrder: 'asc' }],
-        select: { code: true },
+    const canonicalAssignedStatus = typeof tx.customerStatusDefinition.findUnique === 'function'
+      ? await tx.customerStatusDefinition.findUnique({
+        where: { code: 'ASSIGNED' },
+        select: { code: true, isActive: true, name: true },
       })
       : null;
+    const assignedStatus = canonicalAssignedStatus?.isActive
+      ? canonicalAssignedStatus
+      : typeof tx.customerStatusDefinition.findFirst === 'function'
+        ? await tx.customerStatusDefinition.findFirst({
+          where: { name: { equals: 'Phân công', mode: 'insensitive' }, isActive: true },
+          orderBy: [{ isSystem: 'asc' }, { sortOrder: 'asc' }],
+          select: { code: true },
+        })
+        : null;
     const assignedStatusCode = assignedStatus?.code ?? 'ASSIGNED';
     if (customer.status === assignedStatusCode) return;
     const reason = 'Tự động chuyển trạng thái khi phân công khách hàng.';

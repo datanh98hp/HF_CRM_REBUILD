@@ -4,7 +4,7 @@
 
 Finance CRM là monorepo quản lý khách hàng, tư vấn tài chính, yêu cầu vay, hợp đồng, kế hoạch công việc và KPI cho hệ thống HFinance/VietP2P. Tên mã nguồn và sản phẩm là `finance-crm`, tập trung vào quy trình nội bộ dành cho nhân viên, quản lý chi nhánh và quản trị viên; khách hàng được quản lý bởi nhân viên, không có luồng đăng nhập hoặc PWA dành cho khách hàng trong phạm vi hiện tại.
 
-> **Trạng thái tài liệu:** nội dung mô tả kiến trúc/luồng đã đối chiếu với mã nguồn và commit ngày 2026-12-04. Trạng thái triển khai theo giai đoạn, bằng chứng kiểm thử và các cổng còn chặn nằm ở [implementation-status.md](docs/phase-0/implementation-status.md) — tài liệu đó là nguồn sự thật khi có khác biệt.
+> **Trạng thái tài liệu:** nội dung mô tả kiến trúc/luồng đã đối chiếu với mã nguồn và commit ngày 2026-12-04. Yêu cầu và phạm vi tổng hợp hiện hành nằm ở [docs/REQUIRES.md](docs/REQUIRES.md); trạng thái triển khai trong tài liệu này là snapshot, không thay thế việc xác minh trực tiếp mã nguồn và môi trường.
 
 Dự án được xây theo kiến trúc modular monolith, không chia thành các dịch vụ backend độc lập trong MVP:
 
@@ -148,13 +148,14 @@ Hồ sơ khách hàng lưu họ tên, số điện thoại chuẩn hóa, email t
 Trạng thái vòng đời gồm:
 
 - `NEW`;
+- `ASSIGNED`;
 - `CONTACTED`;
 - `QUALIFIED`;
 - `IN_PROGRESS`;
 - `CONVERTED`;
 - `CLOSED`.
 
-Chuyển trạng thái phải có lý do và audit. `CONVERTED` chỉ hợp lệ khi khách hàng có hợp đồng vay được tạo/liên kết trong CRM.
+Chuyển trạng thái phải có lý do và audit. Khi phân công khách hàng, hệ thống tự chuyển sang trạng thái `ASSIGNED` hệ thống nếu trạng thái đó đang hoạt động, ghi lịch sử trạng thái và không ghi đè một chuyển đổi nếu hồ sơ đã ở trạng thái `ASSIGNED`. Danh mục trạng thái bảo vệ `ASSIGNED` và `CONVERTED`: không cho xóa hoặc ngừng hoạt động; không cho đổi tên `ASSIGNED`. `CONVERTED` chỉ hợp lệ khi khách hàng có hợp đồng vay được tạo/liên kết trong CRM.
 
 Một khách hàng có một tư vấn viên chính tại một thời điểm. Lịch sử phân công được giữ riêng và có thông tin người thực hiện phân công.
 
@@ -339,15 +340,12 @@ Các chức năng/kiểm tra còn cần runtime evidence độc lập:
 - P0-5: chat realtime đã bị bỏ khỏi kế hoạch hiện tại — không triển khai socket gateway, model, route hay UI.
 - P0-6: web staff đã có 21 route, gồm khách hàng/trạng thái/import, hợp đồng/sản phẩm, kế hoạch/task/lịch, nhật ký, báo cáo, nhân viên/chi nhánh/vai trò và các dialog mobile; sidebar/route lọc theo permission và scope. Dashboard tổng quan còn thiếu. CUSTOMER login/PWA đã bị loại khỏi phạm vi.
 
-Chi tiết và tiến độ chuẩn ghi trong:
+Các tài liệu tham khảo chính:
 
 - `README.md`;
 - `AGENT.md`;
-- `docs/phase-0/mvp-scope.md`;
-- `docs/phase-0/decision-log.md`;
-- `docs/phase-0/implementation-status.md`;
-- `docs/phase-0/p0-implementation-plan.md`;
-- `docs/phase-0/p0/`.
+- `docs/REQUIRES.md`;
+- `docs/README.md`.
 
 ## 12. Quyền và quyết định còn mở
 

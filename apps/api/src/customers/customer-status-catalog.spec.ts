@@ -45,10 +45,12 @@ describe('CustomersService customer status catalog', () => {
       customer: {
         count: jest.fn(async () => 0),
         groupBy: jest.fn(async () => []),
+        update: jest.fn(async ({ data }: any) => data),
       },
       customerStatusHistory: {
         count: jest.fn(async () => 0),
         groupBy: jest.fn(async () => []),
+        create: jest.fn(async ({ data }: any) => data),
       },
     };
     prisma = {
@@ -78,6 +80,32 @@ describe('CustomersService customer status catalog', () => {
     ]);
   });
 
+  it('uses the ASSIGNED status when a customer is assigned', async () => {
+    tx.customerStatusDefinition.findUnique.mockResolvedValue({
+      code: 'ASSIGNED',
+      name: 'Phân công',
+      isActive: true,
+    });
+
+    await (service as any).setAssignedCustomerStatus(
+      tx,
+      admin,
+      { id: 'customer-id', branchId: 'branch-id', status: 'NEW' },
+    );
+
+    expect(tx.customer.update).toHaveBeenCalledWith({
+      where: { id: 'customer-id' },
+      data: { status: 'ASSIGNED' },
+    });
+    expect(tx.customerStatusHistory.create).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        customerId: 'customer-id',
+        fromStatus: 'NEW',
+        toStatus: 'ASSIGNED',
+      }),
+    });
+  });
+
   it('blocks catalog management for accounts without a global ADMIN or OPERATOR role', async () => {
     prisma.userRoleGrant.findFirst.mockResolvedValue(null);
 
@@ -105,6 +133,12 @@ describe('CustomersService customer status catalog', () => {
   it('does not allow hiding the system conversion status', async () => {
     await expect(service.updateCustomerStatus(admin, 'CONVERTED', { isActive: false }))
       .rejects.toBeInstanceOf(ConflictException);
+    expect(prisma.$transaction).not.toHaveBeenCalled();
+  });
+
+  it('does not allow renaming the system assigned status', async () => {
+    await expect(service.updateCustomerStatus(admin, 'ASSIGNED', { name: 'Khác' }))
+      .rejects.toMatchObject({ response: { code: 'CUSTOMER_STATUS_REQUIRED' } });
     expect(prisma.$transaction).not.toHaveBeenCalled();
   });
 

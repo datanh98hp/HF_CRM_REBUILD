@@ -52,7 +52,7 @@ API probes: `GET /health` (process liveness) and `GET /ready` (PostgreSQL and Re
 
 1. Copy `.env.prod.example` to `.env.prod`, replace domain placeholders and set real DNS/TLS values. Keep populated `.env.*` files outside source control.
 2. Set `POSTGRES_PASSWORD`, `AUTH_ACCESS_TOKEN_SECRET`, `BOOTSTRAP_ADMIN_PASSWORD` and `BACKUP_ENCRYPTION_KEY` to unique secret-manager values. Do not use example or placeholder secrets.
-3. Build and start the production stack with `npm run docker:prod:up`. The `migrate` one-shot service applies committed migrations before API and worker start.
+3. Build and start the production stack with `npm run docker:prod:up`. The `migrate` one-shot service applies committed migrations before API and worker start. Do not run `npm run db:migrate:deploy` directly on the host when `DATABASE_URL` uses the Compose hostname `postgres`; that name is only resolvable inside the Compose network. To run migrations separately, use `docker compose --env-file .env.prod -f docker-compose.yml -f docker-compose.prod.yml run --rm migrate`.
 4. Run `npm run docker:prod:seed` to provision the bootstrap operator and seed the customer status/workflow and KPI catalogs, plus the 24 VietP2P loan products. If a customer already exists, the seed also creates one clearly marked sample loan request; customer records are never seeded in production. Existing workflow transitions and product codes are preserved on reruns; seeded products remain drafts until their terms are confirmed and approved formulas are configured.
 
 The production overlay publishes Caddy on ports `80/443`. Caddy proxies `WEB_DOMAIN` to the web container and `API_DOMAIN` to the API container. PostgreSQL and Redis are private to the Compose network. Use real DNS records, open ports 80/443 and replace both example domains before starting Caddy.
@@ -66,6 +66,8 @@ For production mode on a local machine, use `.env.prod.local` and the production
 - `npm run docker:prod-local:down`
 
 Production-local uses `NODE_ENV=production`, the production Docker images/config, bind-mounted data under `./data/prod-local/`, 2 API replicas, 2 worker replicas and Caddy load balancing. The `up` script runs the Compose `migrate` service before starting API and worker containers, applying committed migrations. The default LAN URL is `https://192.168.20.209`; set `WEB_DOMAIN` and `API_DOMAIN` in `.env.prod.local` if the host uses another IP. Caddy routes `/api/*`, `/health`, `/ready` and `/api/docs*` to the API replicas, and all other paths to the web container. Port `80` redirects to HTTPS on `443`. PostgreSQL, Redis, web and API ports remain unpublished.
+
+If running only the production-local migration, use `docker compose --env-file .env.prod.local -f docker-compose.yml -f docker-compose.prod.yml -f docker-compose.prod-local.yml run --rm migrate`. Compose starts PostgreSQL and waits for its health check before running the migration. Running `npm run db:migrate:deploy` directly on the host will fail when its database URL points to `postgres:5432`, because that service name is internal to Docker.
 
 On Windows, keep Windows Firewall enabled and allow inbound TCP ports `80,443` from `LocalSubnet` on the active network profile. If the rule is missing, run PowerShell as Administrator:
 

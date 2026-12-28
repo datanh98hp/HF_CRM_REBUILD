@@ -34,20 +34,12 @@ import { WorkspaceLayout } from '@/components/workspace-layout';
 import { useCrmSession } from '@/components/crm-session';
 import { request } from '@/lib/crm-api';
 import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 type ImportReadiness = {
   ready: boolean;
   status: 'READY' | 'BLOCKED';
   missingRequirements: string[];
   messageVi: string;
-};
-
-type BranchOption = {
-  id: string;
-  code: string;
-  name: string;
-  status: string;
 };
 
 type ImportBatch = {
@@ -151,11 +143,6 @@ export function CustomerImportPage() {
   const apiMutationVersion = useApiMutationVersion();
   const [readiness, setReadiness] = useState<ImportReadiness | null>(null);
   const [readinessError, setReadinessError] = useState('');
-  const [branches, setBranches] = useState<BranchOption[]>([]);
-  const [branchId, setBranchId] = useState('');
-  const [branchesLoading, setBranchesLoading] = useState(false);
-  const [branchesLoaded, setBranchesLoaded] = useState(false);
-  const [branchesError, setBranchesError] = useState('');
   const [batches, setBatches] = useState<ImportBatch[]>([]);
   const [targetBatchId, setTargetBatchId] = useState('');
   const [pageError, setPageError] = useState('');
@@ -172,43 +159,15 @@ export function CustomerImportPage() {
   const [activePanel, setActivePanel] = useState<MobilePanel>('prepare');
 
   useEffect(() => {
-    if (!session) {
-      setBranches([]);
-      setBranchId('');
-      setBranchesLoading(false);
-      setBranchesLoaded(false);
-      setBranchesError('');
-      return;
-    }
+    if (!session) return;
     let active = true;
-    setBranchesLoading(true);
-    setBranchesLoaded(false);
-    setBranchesError('');
-    setBranches([]);
-    setBranchId('');
     void Promise.allSettled([
       request<ImportReadiness>('/customers/import-batches/readiness', {}, session.accessToken),
-      request<BranchOption[]>('/access/branches', {}, session.accessToken),
       request<ImportBatch[]>('/customers/import-batches', {}, session.accessToken),
-    ]).then(([readinessResult, branchesResult, batchesResult]) => {
+    ]).then(([readinessResult, batchesResult]) => {
       if (!active) return;
       if (readinessResult.status === 'fulfilled') setReadiness(readinessResult.value);
       else setReadinessError(messageFor(readinessResult.reason, 'Không thể kiểm tra trạng thái nhập dữ liệu.'));
-      if (branchesResult.status === 'fulfilled') {
-        const activeBranches = branchesResult.value.filter((branch) => branch.status === 'ACTIVE');
-        setBranches(activeBranches);
-        setBranchId((current) =>
-          activeBranches.some((branch) => branch.id === current)
-            ? current
-            : activeBranches[0]?.id ?? '',
-        );
-      } else {
-        setBranches([]);
-        setBranchId('');
-        setBranchesError(messageFor(branchesResult.reason, 'Không thể tải danh sách chi nhánh.'));
-      }
-      setBranchesLoading(false);
-      setBranchesLoaded(true);
       if (batchesResult.status === 'fulfilled') setBatches(batchesResult.value);
       else setPageError(messageFor(batchesResult.reason, 'Không thể tải lịch sử nhập.'));
     });
@@ -273,12 +232,11 @@ export function CustomerImportPage() {
   }, [session, hasPendingBatches]);
 
   async function uploadSelectedFile() {
-    if (!session || !selectedFile || !branchId || !readiness?.ready || isUploading) return;
+    if (!session || !selectedFile || !readiness?.ready || isUploading) return;
     setIsUploading(true);
     setUploadError('');
     const formData = new FormData();
     formData.append('file', selectedFile);
-    formData.append('branchId', branchId);
     try {
       const batch = await request<ImportBatch>('/customers/import-batches', {
         method: 'POST',
@@ -521,49 +479,6 @@ Trần Quốc Bảo,0987654321,,,,,,,`}
               </CardAction>
             </CardHeader>
             <CardContent className="space-y-4 px-4 sm:px-5">
-              <div className="space-y-1.5">
-                <label htmlFor="customer-import-branch" className="w-fit text-sm font-medium">Chi nhánh được phụ trách</label>
-                <Select
-                  value={branchId}
-                  disabled={branchesLoading || branches.length === 0}
-                  items={branches.map((branch) => ({
-                    value: branch.id,
-                    label: `${branch.code} · ${branch.name}`,
-                  }))}
-                  onValueChange={(value) => {
-                    if (typeof value !== 'string') return;
-                    setBranchId(value);
-                    if (selectedFile) idempotencyKey.current = createIdempotencyKey();
-                  }}
-                >
-                  <SelectTrigger id="customer-import-branch" className="h-11 w-full rounded-xl md:h-10">
-                    <SelectValue
-                      placeholder={
-                        branchesLoading
-                          ? 'Đang tải danh sách chi nhánh…'
-                          : 'Chọn chi nhánh'
-                      }
-                    />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {branches.map((branch) => (
-                      <SelectItem key={branch.id} value={branch.id}>
-                        {branch.code} · {branch.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                {branchesError ? (
-                  <p className="text-sm text-destructive" role="alert">
-                    {branchesError}
-                  </p>
-                ) : branchesLoaded && branches.length === 0 ? (
-                  <p className="text-sm text-muted-foreground" role="status">
-                    Tài khoản chưa được phụ trách chi nhánh đang hoạt động nào.
-                  </p>
-                ) : null}
-              </div>
-
               <label
                 htmlFor="customer-import-file"
                 className={`flex min-h-36 cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/40 px-4 py-5 text-center transition-colors ${readiness?.ready ? 'hover:bg-muted' : 'cursor-not-allowed opacity-60'}`}
@@ -606,7 +521,7 @@ Trần Quốc Bảo,0987654321,,,,,,,`}
                   variant="default"
                   aria-disabled={isUploading || undefined}
                   aria-busy={isUploading || undefined}
-                  disabled={!readiness?.ready || !selectedFile || !branchId}
+                  disabled={!readiness?.ready || !selectedFile}
                   onClick={(event) => {
                     if (isUploading) {
                       event.preventDefault();

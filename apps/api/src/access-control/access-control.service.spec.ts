@@ -33,6 +33,19 @@ describe('AccessControlService resource scopes', () => {
     await expect(service.hasResourceAccess(userId, 'customers.read', undefined, { assigneeId: 'other' })).resolves.toBe(false);
   });
 
+  it('allows assigned resources outside the role grant branch', async () => {
+    grants = grant(AccessScope.ASSIGNED, branchId);
+
+    await expect(service.hasResourceAccess(userId, 'customers.read', undefined, {
+      assigneeId: userId,
+      branchId: 'outside',
+    })).resolves.toBe(true);
+    await expect(service.hasResourceAccess(userId, 'customers.read', undefined, {
+      assigneeId: 'other',
+      branchId: 'outside',
+    })).resolves.toBe(false);
+  });
+
   it('restricts branch grants to the branch and its descendants', async () => {
     grants = grant(AccessScope.BRANCH, branchId);
     await expect(service.hasResourceAccess(userId, 'customers.read', undefined, { branchId: childId })).resolves.toBe(true);

@@ -217,6 +217,7 @@ export class CustomerImportWorkerService {
             sex: customer.sex,
             placeOfIssue: customer.placeOfIssue,
             provenance: 'IMPORT',
+            status: 'NEW',
             branchId: batch.branchId,
             createdById: batch.createdById,
           })),

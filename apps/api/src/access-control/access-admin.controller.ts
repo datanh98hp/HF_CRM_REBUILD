@@ -25,6 +25,7 @@ import {
   CreateRoleDto,
   CreateRoleGrantDto,
   CreateUserDto,
+  DeleteBranchDto,
   DeleteUserDto,
   DisableUserDto,
   RevokeRoleGrantDto,
@@ -96,6 +97,17 @@ export class AccessAdminController {
     @Req() request: ActorRequest,
   ) {
     return this.access.updateBranchStatus(actor, branchId, dto, request);
+  }
+
+  @RequirePermission('branches.manage', AccessScope.ALL)
+  @Delete('branches/:branchId')
+  deleteBranch(
+    @CurrentActor() actor: ActorContext,
+    @Param('branchId', ParseUUIDPipe) branchId: string,
+    @Body() dto: DeleteBranchDto,
+    @Req() request: ActorRequest,
+  ) {
+    return this.access.softDeleteBranch(actor, branchId, dto.reason, request);
   }
 
   @RequirePermission('branches.manage', AccessScope.ALL)

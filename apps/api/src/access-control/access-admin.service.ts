@@ -119,7 +119,9 @@ export class AccessAdminService {
   async listBranches(actor: ActorContext) {
     const branchIds = await this.accessibleBranchIds(actor.id, 'branches.read');
     return this.prisma.branch.findMany({
-      where: branchIds === null ? undefined : { id: { in: branchIds } },
+      where: branchIds === null
+        ? { deletedAt: null }
+        : { deletedAt: null, id: { in: branchIds } },
       select: {
         id: true, code: true, name: true, parentId: true, status: true, managerUserId: true, createdAt: true,
         manager: { select: { id: true, username: true, displayName: true, status: true } },
@@ -131,12 +133,12 @@ export class AccessAdminService {
   async assignBranchManager(actor: ActorContext, branchId: string, managerUserId: string, request?: ActorRequest) {
     await this.access.assertPermission(actor.id, 'branches.manage', AccessScope.ALL);
     const [branch, user, managerRole, adviserRole] = await Promise.all([
-      this.prisma.branch.findUnique({ where: { id: branchId }, select: { id: true, parentId: true, managerUserId: true } }),
+      this.prisma.branch.findUnique({ where: { id: branchId }, select: { id: true, parentId: true, managerUserId: true, deletedAt: true } }),
       this.prisma.user.findUnique({ where: { id: managerUserId }, select: { id: true, username: true, displayName: true, status: true, roleGrants: { select: { branchId: true, role: { select: { key: true } } } } } }),
       this.prisma.role.findUnique({ where: { key: 'MANAGE' }, select: { id: true } }),
       this.prisma.role.findUnique({ where: { key: 'ADVISING' }, select: { id: true } }),
     ]);
-    if (!branch) throw new NotFoundException({ code: 'BRANCH_NOT_FOUND' });
+    if (!branch || branch.deletedAt) throw new NotFoundException({ code: 'BRANCH_NOT_FOUND' });
     if (!user || user.status !== 'ACTIVE') throw new NotFoundException({ code: 'ACTIVE_MANAGER_NOT_FOUND' });
     if (!managerRole) throw new NotFoundException({ code: 'MANAGE_ROLE_NOT_FOUND' });
     if (user.roleGrants.some((grant) => grant.role.key === 'OPERATOR')) {
@@ -187,12 +189,68 @@ export class AccessAdminService {
     });
   }
 
+  async softDeleteBranch(
+    actor: ActorContext,
+    branchId: string,
+    reason: string,
+    request?: ActorRequest,
+  ) {
+    await this.access.assertPermission(actor.id, 'branches.manage', AccessScope.ALL);
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      include: {
+        parent: { select: { id: true } },
+        children: { where: { deletedAt: null }, select: { id: true, status: true } },
+      },
+    });
+    if (!branch || branch.deletedAt) throw new NotFoundException({ code: 'BRANCH_NOT_FOUND' });
+
+    return this.prisma.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT "id" FROM "Branch" WHERE "id" = ${branchId}::uuid FOR UPDATE`;
+      const current = await tx.branch.findUnique({
+        where: { id: branchId },
+        select: { id: true, status: true, managerUserId: true, deletedAt: true },
+      });
+      if (!current || current.deletedAt) throw new NotFoundException({ code: 'BRANCH_NOT_FOUND' });
+
+      const activeChild = await tx.branch.findFirst({
+        where: { parentId: branchId, deletedAt: null, status: BranchStatus.ACTIVE },
+        select: { id: true },
+      });
+      if (activeChild) throw new ConflictException({ code: 'BRANCH_HAS_ACTIVE_CHILDREN' });
+
+      const deletedAt = new Date();
+      const updated = await tx.branch.update({
+        where: { id: branchId },
+        data: {
+          deletedAt,
+          status: BranchStatus.INACTIVE,
+          managerUserId: null,
+        },
+      });
+      await tx.userRoleGrant.deleteMany({ where: { branchId } });
+
+      await this.audit.write(tx, {
+        actor,
+        action: 'organization.branch.soft_deleted',
+        targetType: 'branch',
+        targetId: branchId,
+        branchId,
+        reason,
+        beforeState: { status: current.status, managerUserId: current.managerUserId },
+        afterState: { status: BranchStatus.INACTIVE, deletedAt: deletedAt.toISOString(), managerUserId: null },
+        requestId: getRequestId(request),
+      });
+      return updated;
+    });
+  }
+
   async updateBranchStatus(actor: ActorContext, branchId: string, dto: UpdateBranchStatusDto, request?: ActorRequest) {
     await this.assertBranchPermission(actor.id, 'branches.manage', branchId);
 
     return this.prisma.$transaction(async (tx) => {
-      const currentBranch = await tx.branch.findUnique({ where: { id: branchId }, select: { parentId: true } });
-      if (!currentBranch) throw new NotFoundException({ code: 'BRANCH_NOT_FOUND' });
+      const currentBranch = await tx.branch.findUnique({ where: { id: branchId }, select: { parentId: true, deletedAt: true } });
+      if (!currentBranch || currentBranch.deletedAt) throw new NotFoundException({ code: 'BRANCH_NOT_FOUND' });
       if (dto.status === BranchStatus.ACTIVE && currentBranch.parentId) {
         await tx.$queryRaw`SELECT "id" FROM "Branch" WHERE "id" = ${currentBranch.parentId}::uuid FOR UPDATE`;
       }
@@ -204,7 +262,7 @@ export class AccessAdminService {
           manager: { select: { status: true } },
         },
       });
-      if (!branch) throw new NotFoundException({ code: 'BRANCH_NOT_FOUND' });
+      if (!branch || branch.deletedAt) throw new NotFoundException({ code: 'BRANCH_NOT_FOUND' });
       if (branch.status === dto.status) return branch;
 
       if (dto.status === BranchStatus.ACTIVE) {
@@ -252,8 +310,8 @@ export class AccessAdminService {
     return this.prisma.$transaction(async (tx) => {
       if (parentId) {
         await tx.$queryRaw`SELECT "id" FROM "Branch" WHERE "id" = ${parentId}::uuid FOR UPDATE`;
-        const parent = await tx.branch.findUnique({ where: { id: parentId }, select: { status: true } });
-        if (!parent || parent.status !== BranchStatus.ACTIVE) throw new NotFoundException({ code: 'BRANCH_PARENT_NOT_FOUND' });
+        const parent = await tx.branch.findUnique({ where: { id: parentId }, select: { status: true, deletedAt: true } });
+        if (!parent || parent.deletedAt || parent.status !== BranchStatus.ACTIVE) throw new NotFoundException({ code: 'BRANCH_PARENT_NOT_FOUND' });
       }
       const branch = await tx.branch.create({
         data: { code: dto.code.trim().toUpperCase(), name: dto.name.trim(), parentId, status: 'INACTIVE' },

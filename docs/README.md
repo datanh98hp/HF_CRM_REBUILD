@@ -2,6 +2,7 @@
 
 ## Tài liệu hiện hành
 
+- [Hướng dẫn sử dụng Finance CRM](huong-dan-su-dung.md) — hướng dẫn thao tác theo từng quy trình, có sơ đồ minh họa và lưu ý bảo mật.
 - [Yêu cầu Finance CRM](REQUIRES.md) — phạm vi hiện hành, yêu cầu nghiệp vụ, yêu cầu hệ thống, tiêu chí nghiệm thu và các quyết định còn mở.
 
 ## Hướng dẫn dự án và mã nguồn

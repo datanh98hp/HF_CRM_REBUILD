@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/select';
 import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Combobox } from '@/components/ui/combobox';
 import { CurrencyInput } from '@/components/ui/currency-input';
 import { Download, FileText, History, Phone, Trash2, Upload, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
@@ -1320,31 +1321,24 @@ export function CustomerWorkspace({
   const paginatedCustomers = customers;
   const eligibleAdvisers = useMemo(
     () => advisers.filter((user) => user.status === 'ACTIVE' && user.roleGrants.some(
-      (grant) => grant.role.key === 'ADVISING' && (!grant.branch || adviserBranchScope.has(grant.branch.id)),
+      (grant) => grant.role.key === 'ADVISING',
     )),
-    [advisers, adviserBranchScope],
+    [advisers],
+  );
+  const adviserOptions = useMemo(
+    () => eligibleAdvisers.map((adviser) => ({
+      value: adviser.id,
+      label: `${adviser.displayName} · @${adviser.username}`,
+    })),
+    [eligibleAdvisers],
   );
   const selectedBulkCustomerList = useMemo(() => Array.from(bulkSelectedCustomers.values()), [bulkSelectedCustomers]);
   const eligibleBulkAdvisers = useMemo(() => {
     if (!selectedBulkCustomerList.length) return [];
-    const branchById = new Map(branches.map((branch) => [branch.id, branch]));
-    const grantCoversBranch = (grantBranchId: string | null, targetBranchId: string) => {
-      if (!grantBranchId) return true;
-      let branch = branchById.get(targetBranchId);
-      const visited = new Set<string>();
-      while (branch && !visited.has(branch.id)) {
-        if (branch.id === grantBranchId) return true;
-        visited.add(branch.id);
-        branch = branch.parentId ? branchById.get(branch.parentId) : undefined;
-      }
-      return false;
-    };
-    return advisers.filter((user) => user.status === 'ACTIVE' && selectedBulkCustomerList.every(
-      (customer) => user.roleGrants.some(
-        (grant) => grant.role.key === 'ADVISING' && grantCoversBranch(grant.branch?.id ?? null, customer.branchId),
-      ),
+    return advisers.filter((user) => user.status === 'ACTIVE' && user.roleGrants.some(
+      (grant) => grant.role.key === 'ADVISING',
     ));
-  }, [advisers, branches, selectedBulkCustomerList]);
+  }, [advisers, selectedBulkCustomerList]);
   const currentAssignment = assignments.find((assignment) => assignment.endedAt === null);
 
   async function loadCustomers(cursor: string | undefined, targetPage: number, version: number, usePageIndex = false) {
@@ -1828,6 +1822,10 @@ export function CustomerWorkspace({
   async function assignAdviser(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selected) return;
+    if (!eligibleAdvisers.some((adviser) => adviser.id === adviserId)) {
+      setError('Hãy chọn nhân viên chăm sóc.');
+      return;
+    }
     setError('');
     setNotice('');
     setSaving(true);
@@ -2279,14 +2277,14 @@ export function CustomerWorkspace({
             <label className="grid gap-1 text-sm font-medium text-slate-800">Nơi cấp
               <input value={placeOfIssue} onChange={(event) => setPlaceOfIssue(event.target.value)} maxLength={160} className={inputClass} />
             </label>
+            <label className="grid gap-1 text-sm font-medium text-slate-800">Nguồn dữ liệu *
+              <input value={provenance} onChange={(event) => setProvenance(event.target.value)} minLength={2} required className={inputClass} />
+            </label>
             <label className="grid gap-1 text-sm font-medium text-slate-800">Chi nhánh *
               <select value={branchId} onChange={(event) => setBranchId(event.target.value)} required className={inputClass}>
                 <option value="">Chọn chi nhánh trong phạm vi được cấp</option>
                 {activeBranches.map((branch) => <option key={branch.id} value={branch.id}>{branch.code} · {branch.name}</option>)}
               </select>
-            </label>
-            <label className="grid gap-1 text-sm font-medium text-slate-800">Nguồn dữ liệu *
-              <input value={provenance} onChange={(event) => setProvenance(event.target.value)} minLength={2} required className={inputClass} />
             </label>
           </form>
           {activeBranches.length === 0 && <p className="text-sm text-amber-800">Không có chi nhánh hoạt động trong phạm vi được cấp.</p>}
@@ -2328,19 +2326,16 @@ export function CustomerWorkspace({
                   <p className="text-sm font-medium text-slate-800" aria-live="polite">Đã chọn {bulkSelectedCustomers.size}/{MAX_BULK_ASSIGNMENT_CUSTOMERS}</p>
                   <label className="grid min-w-0 gap-1 text-sm font-medium text-slate-800">
                     Nhân viên chăm sóc
-                    <Select
+                    <Combobox
+                      ariaLabel="Chọn nhân viên chăm sóc"
+                      placeholder="Chọn một nhân viên"
+                      searchPlaceholder="Tìm theo tên hoặc tài khoản"
+                      emptyMessage="Không tìm thấy nhân viên."
+                      options={adviserOptions}
                       value={bulkAdviserId}
-                      itemToStringLabel={(value) => eligibleBulkAdvisers.find((adviser) => adviser.id === value)?.username
-                        ?? (value ? 'Nhân viên không khả dụng' : '')}
-                      onValueChange={(value) => { if (typeof value === 'string') setBulkAdviserId(value); }}
-                    >
-                      <SelectTrigger className="w-full bg-white" aria-label="Chọn nhân viên chăm sóc">
-                        <SelectValue placeholder="Chọn một nhân viên" />
-                      </SelectTrigger>
-                      <SelectContent align="start">
-                        {eligibleBulkAdvisers.map((adviser) => <SelectItem key={adviser.id} value={adviser.id} label={adviser.username}>{adviser.username}</SelectItem>)}
-                      </SelectContent>
-                    </Select>
+                      onValueChange={setBulkAdviserId}
+                      disabled={saving}
+                    />
                   </label>
                   <label className="grid min-w-0 gap-1 text-sm font-medium text-slate-800">
                     Lý do phân công (không bắt buộc)
@@ -2353,7 +2348,7 @@ export function CustomerWorkspace({
                     Bỏ chọn
                   </button> */}
                   {bulkSelectedCustomers.size > 0 && !canReadUsers && <p className="text-xs text-amber-800 sm:col-span-2 xl:col-span-full">Bạn cần quyền đọc danh sách nhân viên để chọn người chăm sóc.</p>}
-                  {bulkSelectedCustomers.size > 0 && canReadUsers && eligibleBulkAdvisers.length === 0 && <p className="text-xs text-amber-800 sm:col-span-2 xl:col-span-full">Không có nhân viên ADVISING đang hoạt động trong phạm vi chi nhánh của toàn bộ khách đã chọn.</p>}
+                  {bulkSelectedCustomers.size > 0 && canReadUsers && eligibleBulkAdvisers.length === 0 && <p className="text-xs text-amber-800 sm:col-span-2 xl:col-span-full">Không có nhân viên chăm sóc đang hoạt động.</p>}
                 </form>}
                 <div className="overflow-x-auto">
                   <table className={`w-full ${canDeleteCustomers ? 'min-w-[760px]' : 'min-w-[680px]'} text-left text-sm`}>
@@ -2911,16 +2906,22 @@ export function CustomerWorkspace({
                     {canAssignCustomers && !canReadUsers && <p className="mt-2 text-sm text-amber-800">Không có quyền đọc danh sách nhân viên để chọn tư vấn viên.</p>}
                     {showAssignmentForm && <form onSubmit={assignAdviser} className="mt-3 grid gap-2 rounded-lg bg-slate-50 p-3">
                       <label className="grid gap-1 text-sm font-medium text-slate-800">Tư vấn viên
-                        <select value={adviserId} onChange={(event) => setAdviserId(event.target.value)} required className={inputClass}>
-                          <option value="">Chọn tư vấn viên đang hoạt động</option>
-                          {eligibleAdvisers.map((adviser) => <option key={adviser.id} value={adviser.id}>{adviser.username}</option>)}
-                        </select>
+                        <Combobox
+                          ariaLabel="Chọn nhân viên chăm sóc"
+                          placeholder="Chọn nhân viên đang hoạt động"
+                          searchPlaceholder="Tìm theo tên hoặc tài khoản"
+                          emptyMessage="Không tìm thấy nhân viên."
+                          options={adviserOptions}
+                          value={adviserId}
+                          onValueChange={setAdviserId}
+                          disabled={saving}
+                        />
                       </label>
-                      {eligibleAdvisers.length === 0 && <p className="text-sm text-amber-800">Không có tư vấn viên đang hoạt động thuộc chi nhánh này.</p>}
+                      {eligibleAdvisers.length === 0 && <p className="text-sm text-amber-800">Không có tư vấn viên đang hoạt động.</p>}
                       <label className="grid gap-1 text-sm font-medium text-slate-800">Lý do phân công (không bắt buộc)
                         <textarea value={assignmentReason} onChange={(event) => setAssignmentReason(event.target.value)} minLength={2} maxLength={1000} rows={2} className={inputClass} />
                       </label>
-                      <button disabled={saving || eligibleAdvisers.length === 0} className={secondaryButtonClass}>Lưu phân công</button>
+                      <button disabled={saving || !eligibleAdvisers.length || !eligibleAdvisers.some((adviser) => adviser.id === adviserId)} className={secondaryButtonClass}>Lưu phân công</button>
                     </form>}
                     {assignments.length > 1 && <details className="mt-3 text-sm">
                       <summary className="cursor-pointer font-medium text-teal-800">Lịch sử phân công ({assignments.length})</summary>

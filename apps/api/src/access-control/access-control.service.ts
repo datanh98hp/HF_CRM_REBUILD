@@ -160,7 +160,7 @@ export class AccessControlService {
           if (!grant.branchId || !resource.branchId) continue;
           if (!(await this.isBranchInScope(resource.branchId, grant.branchId))) continue;
         }
-        if (grant.branchId) {
+        if (grant.branchId && effectiveScope !== AccessScope.ASSIGNED) {
           if (!resource.branchId || !(await this.isBranchInScope(resource.branchId, grant.branchId))) continue;
         }
         return true;

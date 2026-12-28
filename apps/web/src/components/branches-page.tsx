@@ -2,7 +2,7 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
-import { Plus } from 'lucide-react';
+import { Plus, Trash2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -132,6 +132,31 @@ export function BranchesPage() {
       setNotice(activating ? 'Đã kích hoạt chi nhánh.' : 'Đã ngừng hoạt động chi nhánh.');
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Không thể cập nhật trạng thái chi nhánh.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function deleteBranch(branch: BranchOption) {
+    if (!session) return;
+    const reason = window.prompt(`Lý do xóa mềm chi nhánh ${branch.name}:`);
+    if (reason === null) return;
+    if (reason.trim().length < 3) {
+      setError('Lý do xóa cần có ít nhất 3 ký tự.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await request(`/access/branches/${branch.id}`, {
+        method: 'DELETE',
+        body: JSON.stringify({ reason: reason.trim() }),
+      }, session.accessToken);
+      setBranches((current) => current.filter((item) => item.id !== branch.id));
+      setNotice('Đã xóa mềm chi nhánh. Dữ liệu và lịch sử liên quan vẫn được giữ lại.');
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Không thể xóa mềm chi nhánh.');
     } finally {
       setBusy(false);
     }
@@ -270,6 +295,17 @@ export function BranchesPage() {
                             <td>
                               <Button variant="outline" size="sm" type="button" disabled={busy || Boolean(disabledReason)} title={disabledReason || undefined} onClick={() => void toggleBranchStatus(branch)}>
                                 {branch.status === 'ACTIVE' ? 'Ngừng hoạt động' : 'Kích hoạt'}
+                              </Button>
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                type="button"
+                                className="text-rose-700"
+                                disabled={busy || branch.status === 'ACTIVE'}
+                                title={branch.status === 'ACTIVE' ? 'Ngừng hoạt động chi nhánh trước khi xóa mềm.' : 'Xóa mềm chi nhánh'}
+                                onClick={() => void deleteBranch(branch)}
+                              >
+                                <Trash2 data-icon="inline-start" />Xóa
                               </Button>
                               {disabledReason && <small>{disabledReason}</small>}
                               {canManageBranchManagers && (

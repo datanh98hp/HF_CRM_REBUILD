@@ -306,12 +306,13 @@ export class CustomersService {
 
   async create(actor: ActorContext, dto: CreateCustomerDto, request?: ActorRequest) {
     this.assertStaff(actor);
-    await this.assertBranchManagePermission(actor, 'customers.manage', dto.branchId);
+    const branchId = dto.branchId;
+    await this.assertBranchManagePermission(actor, 'customers.manage', branchId);
     const phone = normalizeVietnamesePhone(dto.phone);
     const phoneNormalized = phone;
     const emailNormalized = normalizeCustomerEmail(dto.email);
     const dateOfBirth = dto.dateOfBirth ? new Date(dto.dateOfBirth) : null;
-    await this.assertBranchExists(dto.branchId);
+    await this.assertBranchExists(branchId);
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -343,7 +344,7 @@ export class CustomersService {
           placeOfOrigin: dto.placeOfOrigin?.trim() || null,
           sex: dto.sex ?? null,
           placeOfIssue: dto.placeOfIssue?.trim() || null,
-          branchId: dto.branchId, createdById: actor.id,
+          branchId, createdById: actor.id,
         },
         include: { assignments: { where: { endedAt: null } } },
       });
@@ -864,7 +865,7 @@ export class CustomersService {
     const customer = await this.customerOrThrow(customerId);
     this.assertStaff(actor);
     await this.assertCustomerAccess(actor, 'customers.assign', customer);
-    await this.assertAdviserInBranch(dto.adviserId, customer.branchId);
+    await this.assertActiveAdviser(dto.adviserId);
     const reason = dto.reason?.trim();
     return this.prisma.$transaction(async (tx) => {
       await tx.customerAssignment.updateMany({ where: { customerId, endedAt: null }, data: { endedAt: new Date() } });
@@ -886,9 +887,7 @@ export class CustomersService {
     for (const customer of customers) {
       await this.assertCustomerAccess(actor, 'customers.assign', customer);
     }
-    for (const branchId of new Set(customers.map(({ branchId }) => branchId))) {
-      await this.assertAdviserInBranch(dto.adviserId, branchId);
-    }
+    await this.assertActiveAdviser(dto.adviserId);
     const reason = dto.reason?.trim();
 
     return this.prisma.$transaction(async (tx) => {
@@ -2869,14 +2868,14 @@ export class CustomersService {
     }
   }
 
-  private async assertAdviserInBranch(adviserId: string, branchId: string) {
+  private async assertActiveAdviser(adviserId: string) {
     const adviser = await this.prisma.user.findUnique({
       where: { id: adviserId },
-      include: { roleGrants: { where: { role: { key: 'ADVISING' } }, select: { branchId: true } } },
+      include: { roleGrants: { where: { role: { key: 'ADVISING' } }, select: { id: true } } },
     });
-    if (!adviser || adviser.status !== 'ACTIVE') throw new BadRequestException({ code: 'ADVISER_NOT_ACTIVE' });
-    const valid = await Promise.all(adviser.roleGrants.map((grant) => grant.branchId === null || this.access.isBranchInScope(branchId, grant.branchId)));
-    if (!valid.some(Boolean)) throw new BadRequestException({ code: 'ADVISER_OUTSIDE_CUSTOMER_BRANCH' });
+    if (!adviser || adviser.status !== 'ACTIVE' || adviser.deletedAt || adviser.roleGrants.length === 0) {
+      throw new BadRequestException({ code: 'ADVISER_NOT_ACTIVE' });
+    }
   }
 
   private async syncDuplicateCandidates(tx: Prisma.TransactionClient, customer: CustomerRecord) {

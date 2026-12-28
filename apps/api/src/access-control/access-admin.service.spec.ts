@@ -23,9 +23,13 @@ describe('AccessAdminService branch status', () => {
       status: BranchStatus.INACTIVE,
       parent: null,
       manager: { status: 'ACTIVE' },
+      deletedAt: null,
     };
     tx = {
       $queryRaw: jest.fn(async () => []),
+      userRoleGrant: {
+        deleteMany: jest.fn(async () => ({ count: 0 })),
+      },
       branch: {
         findUnique: jest.fn(async () => branch),
         findFirst: jest.fn(async () => null),
@@ -104,6 +108,27 @@ describe('AccessAdminService branch status', () => {
       reason: 'Branch is ready',
     })).rejects.toBeInstanceOf(ConflictException);
     expect(tx.branch.update).not.toHaveBeenCalled();
+  });
+
+  it('soft-deletes an inactive branch and revokes all branch role grants', async () => {
+    const result = await service.softDeleteBranch(actor, branchId, 'Branch is closing');
+
+    expect(result.deletedAt).toBeInstanceOf(Date);
+    expect(tx.branch.update).toHaveBeenCalledWith({
+      where: { id: branchId },
+      data: {
+        deletedAt: expect.any(Date),
+        status: BranchStatus.INACTIVE,
+        managerUserId: null,
+      },
+    });
+    expect(tx.userRoleGrant.deleteMany).toHaveBeenCalledWith({ where: { branchId } });
+    expect(audit.write).toHaveBeenCalledWith(tx, expect.objectContaining({
+      action: 'organization.branch.soft_deleted',
+      targetType: 'branch',
+      targetId: branchId,
+      reason: 'Branch is closing',
+    }));
   });
 });
 

@@ -53,14 +53,14 @@ export interface CustomerImportUpload {
 }
 
 export interface CreateCustomerImportBatchInput {
-  branchId: string;
+  branchId?: string;
 }
 
 @Injectable()
 export class CustomerImportsService {
   constructor(
     @Inject(PrismaService)
-    private readonly prisma: Pick<PrismaService, '$queryRaw' | 'customerImportBatch' | 'branch'>,
+    private readonly prisma: Pick<PrismaService, '$queryRaw' | 'customerImportBatch' | 'branch' | 'userRoleGrant'>,
     @Inject(AccessControlService)
     private readonly access: Pick<AccessControlService, 'hasPermission'>,
     @Inject(BackgroundQueueService)
@@ -132,19 +132,20 @@ export class CustomerImportsService {
     }
     const format: CustomerImportFileFormat = extension === '.csv' ? 'csv' : 'xlsx';
 
-    await this.assertImportPermission(actor.id, input.branchId);
+    const resolvedBranchId = await this.resolveActorBranch(actor.id, input.branchId);
+    await this.assertImportPermission(actor.id, resolvedBranchId);
     const existing = await this.prisma.customerImportBatch.findUnique({
       where: { createdById_idempotencyKey: { createdById: actor.id, idempotencyKey: requestKey } },
     });
     if (existing) {
-      if (existing.branchId !== input.branchId) {
+      if (existing.branchId !== resolvedBranchId) {
         throw new ConflictException({ code: 'IDEMPOTENCY_KEY_REUSED' });
       }
       return this.serializeBatch(existing);
     }
 
     const branch = await this.prisma.branch.findFirst({
-      where: { id: input.branchId, status: 'ACTIVE' },
+      where: { id: resolvedBranchId, status: 'ACTIVE', deletedAt: null },
       select: { id: true },
     });
     if (!branch) throw new NotFoundException({ code: 'BRANCH_NOT_FOUND' });
@@ -163,7 +164,7 @@ export class CustomerImportsService {
     try {
       batch = await this.prisma.customerImportBatch.create({
         data: {
-          branchId: input.branchId,
+          branchId: resolvedBranchId,
           createdById: actor.id,
           idempotencyKey: requestKey,
           tempFileKey: temporaryFile.storageKey,
@@ -183,7 +184,7 @@ export class CustomerImportsService {
         const duplicate = await this.prisma.customerImportBatch.findUnique({
           where: { createdById_idempotencyKey: { createdById: actor.id, idempotencyKey: requestKey } },
         });
-        if (duplicate?.branchId === input.branchId) return this.serializeBatch(duplicate);
+        if (duplicate?.branchId === resolvedBranchId) return this.serializeBatch(duplicate);
         throw new ConflictException({ code: 'IDEMPOTENCY_KEY_REUSED' });
       }
       throw error;
@@ -237,6 +238,29 @@ export class CustomerImportsService {
         : [],
       failureDetailsExpired: batch.invalidRows + batch.failedInsertRows > 0 && !failureDetailsAvailable,
     };
+  }
+
+  private async resolveActorBranch(actorId: string, requestedBranchId?: string): Promise<string> {
+    if (requestedBranchId) return requestedBranchId;
+
+    const grant = await this.prisma.userRoleGrant.findFirst({
+      where: {
+        userId: actorId,
+        branchId: { not: null },
+        branch: { status: 'ACTIVE', deletedAt: null },
+      },
+      orderBy: { createdAt: 'asc' },
+      select: { branchId: true },
+    });
+    if (grant?.branchId) return grant.branchId;
+
+    const fallback = await this.prisma.branch.findFirst({
+      where: { status: 'ACTIVE', deletedAt: null },
+      orderBy: { code: 'asc' },
+      select: { id: true },
+    });
+    if (!fallback) throw new BadRequestException({ code: 'IMPORT_BRANCH_REQUIRED' });
+    return fallback.id;
   }
 
   private async assertImportPermission(actorId: string, branchId?: string): Promise<void> {

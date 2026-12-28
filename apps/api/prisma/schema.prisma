@@ -138,6 +138,7 @@ model Branch {
   parentId  String?      @db.Uuid
   managerUserId String?  @db.Uuid
   status    BranchStatus @default(INACTIVE)
+  deletedAt DateTime?    @db.Timestamptz(3)
   parent    Branch?      @relation("BranchHierarchy", fields: [parentId], references: [id], onDelete: Restrict)
   manager   User?        @relation("BranchManager", fields: [managerUserId], references: [id], onDelete: Restrict)
   children  Branch[]     @relation("BranchHierarchy")
@@ -157,6 +158,7 @@ model Branch {
 
   @@index([parentId, status])
   @@index([name])
+  @@index([deletedAt])
 }
 
 model User {

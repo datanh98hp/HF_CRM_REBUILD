@@ -1,0 +1,2 @@
+ALTER TABLE "LoanContract"
+ADD COLUMN "notes" VARCHAR(2000);

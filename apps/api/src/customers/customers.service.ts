@@ -239,19 +239,31 @@ export class CustomersService {
         },
       },
     });
+    const isGlobalAdmin = Boolean(await this.prisma.userRoleGrant.findFirst({
+      where: {
+        userId: actor.id,
+        branchId: null,
+        role: { key: { in: ['ADMIN', 'OPERATOR'] } },
+        user: { status: 'ACTIVE', deletedAt: null },
+      },
+      select: { id: true },
+    }));
     const compareDates = (left: Date | null, right: Date | null) => {
       if (left === null) return right === null ? 0 : 1;
       if (right === null) return -1;
       return left.getTime() - right.getTime();
     };
-    candidates.sort((left, right) => (
-      compareDates(
-        left.statusHistory?.[0]?.createdAt ?? left.createdAt,
-        right.statusHistory?.[0]?.createdAt ?? right.createdAt,
-      )
-      || compareDates(left.assignments[0]?.assignedAt ?? null, right.assignments[0]?.assignedAt ?? null)
-      || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0)
-    ));
+    candidates.sort((left, right) => {
+      const leftStatusUpdatedAt = left.statusHistory?.[0]?.createdAt ?? left.createdAt;
+      const rightStatusUpdatedAt = right.statusHistory?.[0]?.createdAt ?? right.createdAt;
+      return (isGlobalAdmin
+        ? compareDates(rightStatusUpdatedAt, leftStatusUpdatedAt)
+        : compareDates(leftStatusUpdatedAt, rightStatusUpdatedAt))
+        || (isGlobalAdmin
+          ? compareDates(right.assignments[0]?.assignedAt ?? null, left.assignments[0]?.assignedAt ?? null)
+          : compareDates(left.assignments[0]?.assignedAt ?? null, right.assignments[0]?.assignedAt ?? null))
+        || (left.id < right.id ? -1 : left.id > right.id ? 1 : 0);
+    });
     const cursorIndex = query.cursor ? candidates.findIndex((candidate) => candidate.id === query.cursor) : -1;
     const candidatesAfterCursor = query.cursor
       ? cursorIndex >= 0 ? candidates.slice(cursorIndex + 1) : []
@@ -865,7 +877,7 @@ export class CustomersService {
     const customer = await this.customerOrThrow(customerId);
     this.assertStaff(actor);
     await this.assertCustomerAccess(actor, 'customers.assign', customer);
-    await this.assertActiveAdviser(dto.adviserId);
+    await this.assertActiveAdviser(dto.adviserId, [customer.branchId], actor.id);
     const reason = dto.reason?.trim();
     return this.prisma.$transaction(async (tx) => {
       await tx.customerAssignment.updateMany({ where: { customerId, endedAt: null }, data: { endedAt: new Date() } });
@@ -887,7 +899,7 @@ export class CustomersService {
     for (const customer of customers) {
       await this.assertCustomerAccess(actor, 'customers.assign', customer);
     }
-    await this.assertActiveAdviser(dto.adviserId);
+    await this.assertActiveAdviser(dto.adviserId, customers.map(({ branchId }) => branchId), actor.id);
     const reason = dto.reason?.trim();
 
     return this.prisma.$transaction(async (tx) => {
@@ -1640,6 +1652,14 @@ export class CustomersService {
     return { items: output, pageSize, nextCursor: hasMore ? scanCursor : null };
   }
 
+  async listLoanContractTypes(actor: ActorContext) {
+    return this.prisma.loanContractTypeDefinition.findMany({
+      where: { isActive: true },
+      select: { code: true, name: true },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+    });
+  }
+
   async listContractDocuments(actor: ActorContext, contractId: string) {
     await this.contractForAction(actor, contractId);
     const documents = await this.prisma.loanContractDocument.findMany({
@@ -2005,6 +2025,7 @@ export class CustomersService {
             loanRequestId: loanRequest?.id,
             formulaVersionId: formula?.id,
             contractNumber,
+            contractType: 'UNCLASSIFIED',
             packageCode: product?.code,
             packageName: product?.name ?? dto.packageName!.trim(),
             packageVersion: formula ? String(formula.version) : null,
@@ -2019,6 +2040,7 @@ export class CustomersService {
             formulaSnapshot,
             formulaInputs: calculation?.inputs as Prisma.InputJsonValue | undefined,
             formulaOutputs: calculation?.outputs as Prisma.InputJsonValue | undefined,
+            notes: dto.notes?.trim() || null,
             createdById: actor.id,
             status: 'PENDING_REVIEW',
           },
@@ -2046,6 +2068,39 @@ export class CustomersService {
       throw new ConflictException({ code: 'CONTRACT_NOT_EDITABLE' });
     }
     if (contract.version !== dto.version) throw new ConflictException({ code: 'CONTRACT_VERSION_CONFLICT' });
+
+    const suppliedFields = Object.keys(dto).filter((key) => key !== 'version');
+    if (dto.contractType !== undefined && suppliedFields.every((key) => key === 'contractType')) {
+      const contractType = dto.contractType.trim();
+      if (!contractType) throw new BadRequestException({ code: 'CONTRACT_TYPE_REQUIRED' });
+      const typeDefinition = await this.prisma.loanContractTypeDefinition.findFirst({ where: { code: contractType, isActive: true }, select: { code: true } });
+      if (!typeDefinition) throw new BadRequestException({ code: 'CONTRACT_TYPE_NOT_FOUND' });
+      const beforeState = { contractType: contract.contractType };
+      const afterState = { contractType };
+      return this.prisma.$transaction(async (tx) => {
+        const updatedCount = await tx.loanContract.updateMany({
+          where: { id: contract.id, version: dto.version, status: { in: ['PENDING_REVIEW', 'REJECTED'] } },
+          data: { contractType, version: { increment: 1 } },
+        });
+        if (updatedCount.count !== 1) throw new ConflictException({ code: 'CONTRACT_VERSION_CONFLICT' });
+        await tx.loanContractChangeHistory.create({
+          data: { contractId: contract.id, action: 'CONTRACT_TYPE_UPDATED', beforeState, afterState, changedById: actor.id },
+        });
+        await this.audit.write(tx, {
+          actor,
+          action: 'loan_contract.type_updated',
+          targetType: 'loan_contract',
+          targetId: contract.id,
+          branchId: contract.branchId,
+          beforeState,
+          afterState,
+          requestId: requestId(request),
+        });
+        const updated = await tx.loanContract.findUnique({ where: { id: contract.id } });
+        if (!updated) throw new NotFoundException({ code: 'LOAN_CONTRACT_NOT_FOUND' });
+        return this.serializeContract(updated);
+      });
+    }
 
     const packageName = dto.packageName?.trim() ?? contract.packageName;
     const loanType = dto.loanType?.trim() ?? contract.loanType;
@@ -2163,6 +2218,7 @@ export class CustomersService {
 
     const beforeState = {
       contractNumber: contract.contractNumber,
+      contractType: contract.contractType,
       packageName: contract.packageName,
       loanType: contract.loanType,
       paymentMethod: contract.paymentMethod,
@@ -2173,6 +2229,7 @@ export class CustomersService {
     };
     const afterState = {
       contractNumber: isCatalogContract ? contract.contractNumber : dto.contractNumber?.trim() ?? contract.contractNumber,
+      contractType: dto.contractType?.trim() || contract.contractType,
       packageName,
       loanType,
       paymentMethod,
@@ -2181,6 +2238,14 @@ export class CustomersService {
       termMonths,
       status: 'PENDING_REVIEW',
     };
+
+    if (dto.contractType !== undefined) {
+      const typeDefinition = await this.prisma.loanContractTypeDefinition.findFirst({
+        where: { code: afterState.contractType, isActive: true },
+        select: { code: true },
+      });
+      if (!typeDefinition) throw new BadRequestException({ code: 'CONTRACT_TYPE_NOT_FOUND' });
+    }
 
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -2192,6 +2257,7 @@ export class CustomersService {
           },
           data: {
             contractNumber: afterState.contractNumber,
+            contractType: afterState.contractType,
             packageName,
             loanType,
             paymentMethod,
@@ -2783,7 +2849,7 @@ export class CustomersService {
     return this.canAccessCustomer(actor, 'loan-requests.read', customer);
   }
 
-  private async canReadContract(actor: ActorContext, customer: CustomerRecord): Promise<boolean> {
+  private async canReadContract(actor: ActorContext, customer: CustomerAccessRecord): Promise<boolean> {
     return this.canAccessCustomer(actor, 'loan-contracts.read', customer);
   }
 
@@ -2868,14 +2934,42 @@ export class CustomersService {
     }
   }
 
-  private async assertActiveAdviser(adviserId: string) {
-    const adviser = await this.prisma.user.findUnique({
-      where: { id: adviserId },
-      include: { roleGrants: { where: { role: { key: 'ADVISING' } }, select: { id: true } } },
-    });
+  private async assertActiveAdviser(adviserId: string, branchIds: string[], actorId: string) {
+    const [adviser, globalAdministratorGrant] = await Promise.all([
+      this.prisma.user.findUnique({
+        where: { id: adviserId },
+        include: { roleGrants: { where: { role: { key: { in: ['ADVISING', 'MANAGE', 'ADMIN', 'OPERATOR'] } } }, select: { branchId: true, role: { select: { key: true } } } } },
+      }),
+      this.prisma.userRoleGrant.findFirst({
+        where: {
+          userId: actorId,
+          branchId: null,
+          role: { key: { in: ['ADMIN', 'OPERATOR'] } },
+          user: { status: 'ACTIVE', deletedAt: null },
+        },
+        select: { id: true },
+      }),
+    ]);
     if (!adviser || adviser.status !== 'ACTIVE' || adviser.deletedAt || adviser.roleGrants.length === 0) {
       throw new BadRequestException({ code: 'ADVISER_NOT_ACTIVE' });
     }
+    const branches = await this.prisma.branch.findMany({ select: { id: true, parentId: true } });
+    const branchById = new Map(branches.map((branch) => [branch.id, branch]));
+    const hasGlobalManagementRole = adviser.roleGrants.some(({ branchId, role }) =>
+      branchId === null && ['ADMIN', 'OPERATOR'].includes(role.key),
+    );
+    const adviserBranchIds = new Set(adviser.roleGrants.flatMap(({ branchId }) => branchId ? [branchId] : []));
+    const canServeEveryBranch = adviserId === actorId || Boolean(globalAdministratorGrant) || hasGlobalManagementRole || branchIds.every((branchId) => {
+      const visited = new Set<string>();
+      let currentBranchId: string | null = branchId;
+      while (currentBranchId && !visited.has(currentBranchId)) {
+        if (adviserBranchIds.has(currentBranchId)) return true;
+        visited.add(currentBranchId);
+        currentBranchId = branchById.get(currentBranchId)?.parentId ?? null;
+      }
+      return false;
+    });
+    if (!canServeEveryBranch) throw new BadRequestException({ code: 'ADVISER_BRANCH_MISMATCH' });
   }
 
   private async syncDuplicateCandidates(tx: Prisma.TransactionClient, customer: CustomerRecord) {
@@ -2956,11 +3050,12 @@ export class CustomersService {
     };
   }
 
-  private serializeContract(row: { id: string; customerId: string; branchId: string; contractNumber: string; packageCode: string | null; packageName: string; packageVersion: string | null; loanType: string | null; termMonths: number | null; paymentMethod?: string | null; principalGraceMonths?: number | null; version: number; loanAmount?: Prisma.Decimal | null; annualInterestRate?: Prisma.Decimal | null; interestAmount?: Prisma.Decimal | null; monthlyPayment?: Prisma.Decimal | null; formulaSnapshot?: Prisma.JsonValue | null; status: string; approvedAt?: Date | null; completedAt?: Date | null; createdAt: Date }) {
+  private serializeContract(row: { id: string; customerId: string; branchId: string; contractNumber: string; contractType?: string; packageCode: string | null; packageName: string; packageVersion: string | null; loanType: string | null; termMonths: number | null; paymentMethod?: string | null; principalGraceMonths?: number | null; version: number; loanAmount?: Prisma.Decimal | null; annualInterestRate?: Prisma.Decimal | null; interestAmount?: Prisma.Decimal | null; monthlyPayment?: Prisma.Decimal | null; formulaSnapshot?: Prisma.JsonValue | null; notes?: string | null; status: string; approvedAt?: Date | null; completedAt?: Date | null; createdAt: Date }) {
     const allowed = {
       id: row.id,
       customerId: row.customerId,
       contractNumber: row.contractNumber,
+      contractType: row.contractType ?? 'UNCLASSIFIED',
       packageCode: row.packageCode,
       packageName: row.packageName,
       packageVersion: row.packageVersion,
@@ -2972,6 +3067,7 @@ export class CustomersService {
       annualInterestRate: row.annualInterestRate?.toFixed(4) ?? null,
       interestAmount: row.interestAmount?.toFixed(2) ?? null,
       monthlyPayment: row.monthlyPayment?.toFixed(2) ?? null,
+      notes: row.notes ?? null,
       version: row.version,
       status: row.status,
       approvedAt: row.approvedAt ?? null,

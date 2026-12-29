@@ -17,6 +17,7 @@ import { QRCodeSVG } from 'qrcode.react';
 import { AccordionItem } from '@/components/ui/accordion';
 import { Toast } from '@/components/ui/toast';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { ExpandableText } from '@/components/expandable-text';
 import {
   Dialog,
@@ -236,6 +237,8 @@ type Contract = {
   customerId: string;
   version: number;
   contractNumber: string;
+  contractType: string;
+  notes: string | null;
   packageName: string;
   packageCode: string | null;
   packageVersion: string | null;
@@ -264,6 +267,22 @@ type Contract = {
   completedAt: string | null;
   createdAt: string;
 };
+
+function contractTypeLabel(type: string | null | undefined) {
+  if (!type || type === 'UNCLASSIFIED') return 'Chưa phân loại';
+  if (type === 'UNSECURED') return 'Tín chấp';
+  if (type === 'MORTGAGE') return 'Thế chấp';
+  return type;
+}
+
+function ContractTypeBadge({ type }: { type: string | null | undefined }) {
+  const colorClass = type === 'UNSECURED'
+    ? 'border-blue-300 bg-blue-50 text-blue-800'
+    : type === 'MORTGAGE'
+      ? 'border-amber-300 bg-amber-50 text-amber-800'
+      : 'border-slate-300 bg-slate-100 text-slate-700';
+  return <Badge variant="outline" className={colorClass}>{contractTypeLabel(type)}</Badge>;
+}
 type ContractDocument = {
   id: string;
   fileName: string;
@@ -525,6 +544,11 @@ function ContractDetailsDialog({
   const [savingEdit, setSavingEdit] = useState(false);
   const [editError, setEditError] = useState('');
   const [editContractNumber, setEditContractNumber] = useState('');
+  const [editContractType, setEditContractType] = useState('UNCLASSIFIED');
+  const [editingContractType, setEditingContractType] = useState(false);
+  const [contractTypeDraft, setContractTypeDraft] = useState('UNCLASSIFIED');
+  const [savingContractType, setSavingContractType] = useState(false);
+  const [contractTypeError, setContractTypeError] = useState('');
   const [editPackageName, setEditPackageName] = useState('');
   const [editLoanType, setEditLoanType] = useState('');
   const [editLoanAmount, setEditLoanAmount] = useState('');
@@ -691,6 +715,7 @@ function ContractDetailsDialog({
   function startEditing() {
     if (!contract || !isEditable) return;
     setEditContractNumber(contract.contractNumber);
+    setEditContractType(contract.contractType ?? 'UNCLASSIFIED');
     setEditPackageName(contract.packageName);
     setEditLoanType(contract.loanType ?? '');
     setEditLoanAmount(contract.loanAmount ?? '');
@@ -720,6 +745,7 @@ function ContractDetailsDialog({
         body: JSON.stringify({
           version: contract.version,
           contractNumber: isCatalogContract ? undefined : editContractNumber.trim(),
+          contractType: editContractType,
           packageName: editPackageName.trim(),
           loanType: editLoanType.trim(),
           loanAmount: editLoanAmount.trim() || null,
@@ -734,6 +760,30 @@ function ContractDetailsDialog({
       setEditError(errorMessage(error, 'Không thể cập nhật hợp đồng.'));
     } finally {
       setSavingEdit(false);
+    }
+  }
+
+  async function saveContractType(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!contract || !isEditable) return;
+    const contractType = contractTypeDraft.trim();
+    if (!contractType) {
+      setContractTypeError('Vui lòng nhập loại hợp đồng.');
+      return;
+    }
+    setSavingContractType(true);
+    setContractTypeError('');
+    try {
+      const updated = await request<Contract>(`/loan-contracts/${contract.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ version: contract.version, contractType }),
+      }, accessToken);
+      onContractUpdated(updated);
+      setEditingContractType(false);
+    } catch (error) {
+      setContractTypeError(errorMessage(error, 'Không thể cập nhật loại hợp đồng.'));
+    } finally {
+      setSavingContractType(false);
     }
   }
 
@@ -768,6 +818,7 @@ function ContractDetailsDialog({
                   ['Mã gói vay', contract.loanProduct?.code ?? contract.packageCode ?? '—'],
                   ['Loại khoản vay', contract.loanProduct?.loanType ?? contract.loanType ?? '—'],
                   ['Số tiền vay', contract.loanAmount ? `${formatMoney(contract.loanAmount)} ₫` : '—'],
+                  ['Ghi chú', contract.notes || '—'],
                   ['Kỳ hạn', contract.termMonths ? `${contract.termMonths} tháng` : '—'],
                   ['Phương thức thanh toán', loanPaymentMethodLabel(contract.paymentMethod, contract.principalGraceMonths)],
                   ['Lãi suất năm', contract.annualInterestRate
@@ -787,6 +838,22 @@ function ContractDetailsDialog({
                   </div>
                 ))}
               </dl>
+              <div className="mt-3">
+                <p className="text-xs text-slate-500">Phân loại hợp đồng</p>
+                {editingContractType ? <form onSubmit={saveContractType} className="mt-1 grid max-w-md gap-2">
+                  <select autoFocus value={contractTypeDraft} onChange={(event) => setContractTypeDraft(event.target.value)} aria-label="Loại hợp đồng" className={editInputClass}>
+                    {[{ code: 'UNCLASSIFIED', name: 'Chưa phân loại' }, { code: 'UNSECURED', name: 'Tín chấp' }, { code: 'MORTGAGE', name: 'Thế chấp' }, ...(contract.contractType && !['UNCLASSIFIED', 'UNSECURED', 'MORTGAGE'].includes(contract.contractType) ? [{ code: contract.contractType, name: contractTypeLabel(contract.contractType) }] : [])].map((type) => <option key={type.code} value={type.code}>{type.name}</option>)}
+                  </select>
+                  {contractTypeError && <p role="alert" className="text-xs text-red-700">{contractTypeError}</p>}
+                  <div className="flex gap-2">
+                    <Button type="submit" size="sm" disabled={savingContractType || !contractTypeDraft.trim()}>{savingContractType ? 'Đang lưu…' : 'Lưu phân loại'}</Button>
+                    <Button type="button" size="sm" variant="outline" disabled={savingContractType} onClick={() => { setEditingContractType(false); setContractTypeError(''); }}>Hủy</Button>
+                  </div>
+                </form> : <div className="mt-1 flex flex-wrap items-center gap-2">
+                  <ContractTypeBadge type={contract.contractType} />
+                  {isEditable && <Button type="button" variant="ghost" className="h-7 px-2 text-xs" onClick={() => { setContractTypeDraft(contract.contractType || 'UNCLASSIFIED'); setContractTypeError(''); setEditingContractType(true); }}>Thay đổi</Button>}
+                </div>}
+              </div>
             </section>}
 
             {editing && (
@@ -804,6 +871,12 @@ function ContractDetailsDialog({
                     className={editInputClass}
                   />
                   {isCatalogContract && <span className="font-normal text-slate-500">Số hợp đồng do hệ thống tạo và không thể thay đổi.</span>}
+                </label>
+                <label className="grid gap-1 text-xs font-medium text-slate-700">
+                  Phân loại hợp đồng
+                  <select value={editContractType} onChange={(event) => setEditContractType(event.target.value)} className={editInputClass}>
+                    {[{ code: 'UNCLASSIFIED', name: 'Chưa phân loại' }, { code: 'UNSECURED', name: 'Tín chấp' }, { code: 'MORTGAGE', name: 'Thế chấp' }, ...(contract.contractType && !['UNCLASSIFIED', 'UNSECURED', 'MORTGAGE'].includes(contract.contractType) ? [{ code: contract.contractType, name: contractTypeLabel(contract.contractType) }] : [])].map((type) => <option key={type.code} value={type.code}>{type.name}</option>)}
+                  </select>
                 </label>
                 <label className="grid gap-1 text-xs font-medium text-slate-700">
                   Tên gói vay
@@ -1153,6 +1226,8 @@ export function CustomerWorkspace({
   const [requestFormError, setRequestFormError] = useState('');
   const [showContractForm, setShowContractForm] = useState(false);
   const [contractNumber, setContractNumber] = useState('');
+  const contractType = 'UNCLASSIFIED';
+  const [contractNotes, setContractNotes] = useState('');
   const [packageName, setPackageName] = useState('');
   const [loanType, setLoanType] = useState('');
   const [termMonths, setTermMonths] = useState('');
@@ -1317,14 +1392,25 @@ export function CustomerWorkspace({
     }
     return scope;
   }, [branches, selected?.branchId]);
+  const directlyManagedBranchIds = useMemo(
+    () => new Set(staff?.roles.flatMap((role) => role.key === 'MANAGE' && role.scope.branch ? [role.scope.branch.id] : []) ?? []),
+    [staff],
+  );
+  const isGlobalAdministrator = Boolean(staff?.roles.some(
+    (role) => ['ADMIN', 'OPERATOR'].includes(role.key) && role.scope.global,
+  ));
   const visibleCustomers = customers;
   const paginatedCustomers = customers;
-  const eligibleAdvisers = useMemo(
-    () => advisers.filter((user) => user.status === 'ACTIVE' && user.roleGrants.some(
-      (grant) => grant.role.key === 'ADVISING',
-    )),
-    [advisers],
-  );
+  const eligibleAdvisers = useMemo(() => advisers.filter((user) => {
+    if (user.status !== 'ACTIVE') return false;
+    if (isGlobalAdministrator) {
+      return user.roleGrants.some((grant) => ['MANAGE', 'ADMIN', 'OPERATOR'].includes(grant.role.key));
+    }
+    return user.roleGrants.some((grant) => grant.role.key === 'ADVISING'
+      && (user.id === staff?.id || (grant.branch !== null
+        && adviserBranchScope.has(grant.branch.id)
+        && directlyManagedBranchIds.has(grant.branch.id))));
+  }), [adviserBranchScope, advisers, directlyManagedBranchIds, isGlobalAdministrator, staff?.id]);
   const adviserOptions = useMemo(
     () => eligibleAdvisers.map((adviser) => ({
       value: adviser.id,
@@ -1335,10 +1421,23 @@ export function CustomerWorkspace({
   const selectedBulkCustomerList = useMemo(() => Array.from(bulkSelectedCustomers.values()), [bulkSelectedCustomers]);
   const eligibleBulkAdvisers = useMemo(() => {
     if (!selectedBulkCustomerList.length) return [];
-    return advisers.filter((user) => user.status === 'ACTIVE' && user.roleGrants.some(
-      (grant) => grant.role.key === 'ADVISING',
-    ));
-  }, [advisers, selectedBulkCustomerList]);
+    const branchById = new Map(branches.map((branch) => [branch.id, branch]));
+    const branchScopes = selectedBulkCustomerList.map((customer) => {
+      const scope = new Set<string>();
+      let branch = branchById.get(customer.branchId);
+      while (branch && !scope.has(branch.id)) {
+        scope.add(branch.id);
+        branch = branch.parentId ? branchById.get(branch.parentId) : undefined;
+      }
+      return scope;
+    });
+    return advisers.filter((user) => user.status === 'ACTIVE' && (isGlobalAdministrator
+      ? user.roleGrants.some((grant) => ['MANAGE', 'ADMIN', 'OPERATOR'].includes(grant.role.key))
+      : branchScopes.every((scope) => user.roleGrants.some((grant) => grant.role.key === 'ADVISING'
+        && (user.id === staff?.id || (grant.branch !== null
+          && scope.has(grant.branch.id)
+          && directlyManagedBranchIds.has(grant.branch.id)))))));
+  }, [advisers, branches, directlyManagedBranchIds, isGlobalAdministrator, selectedBulkCustomerList, staff?.id]);
   const currentAssignment = assignments.find((assignment) => assignment.endedAt === null);
 
   async function loadCustomers(cursor: string | undefined, targetPage: number, version: number, usePageIndex = false) {
@@ -1413,8 +1512,9 @@ export function CustomerWorkspace({
 
   function refreshCustomerPage(page = customerPage) {
     const version = ++customerListRequestVersion.current;
-    const usePageIndex = customerPageJumpActive.current;
-    void loadCustomers(usePageIndex ? undefined : customerPageCursors.current[page], page, version, usePageIndex);
+    customerPageJumpActive.current = true;
+    customerPageCursors.current = [undefined];
+    void loadCustomers(undefined, page, version, true);
   }
 
   function goToNextCustomerPage() {
@@ -2054,9 +2154,6 @@ export function CustomerWorkspace({
       let contractFormulaInputs: Record<string, unknown> | undefined;
       if (contractProductId) {
         contractFormulaInputs = formulaInputs;
-        if (!loanCalculation || loanCalculation.inputKey !== contractCalculationKey) {
-          throw new Error('Dữ liệu đã đổi. Hãy tính lãi lại trước khi tạo hợp đồng.');
-        }
       }
       const created = await request<Contract>('/loan-contracts', {
         method: 'POST',
@@ -2077,11 +2174,14 @@ export function CustomerWorkspace({
           paymentMethod: paymentMethod || undefined,
           principalGraceMonths: paymentMethod === 'PRINCIPAL_GRACE' ? Number(principalGraceMonths) : undefined,
           contractNumber,
+          contractType,
+          notes: contractNotes.trim() || undefined,
         }),
       }, accessToken);
       setContracts((current) => [created, ...current]);
       setShowContractForm(false);
       setContractNumber('');
+      setContractNotes('');
       setPackageName('');
       setLoanType('');
       setTermMonths('');
@@ -3133,6 +3233,9 @@ export function CustomerWorkspace({
                         <input id="contract-number" value={contractNumber} onChange={(event) => setContractNumber(event.target.value)} readOnly={Boolean(contractProduct)} required minLength={2} maxLength={120} className={inputClass} />
                         <span className="font-normal text-slate-500">{contractProduct ? 'Mã sản phẩm và ngày tạo do hệ thống sinh.' : 'Tự điền theo mã CUS; có thể chỉnh sửa.'}</span>
                       </label>
+                      <label className="grid gap-1 text-xs font-medium text-slate-700" htmlFor="contract-notes">Ghi chú <span className="font-normal text-slate-500">(không bắt buộc)</span>
+                        <textarea id="contract-notes" value={contractNotes} onChange={(event) => setContractNotes(event.target.value)} maxLength={2000} rows={6} placeholder="Nhập ghi chú cho hợp đồng" className={inputClass} />
+                      </label>
                       {contractProduct ? <>
                         <label className="grid gap-1 text-xs font-medium text-slate-700">Số tiền khách vay (₫)
                           <CurrencyInput value={contractLoanAmount} onValueChange={(value) => { setContractLoanAmount(value); setLoanCalculation(null); }} required aria-invalid={Boolean(contractAmountError)} aria-describedby="contract-amount-bounds contract-amount-error" className={inputClass} />
@@ -3156,7 +3259,7 @@ export function CustomerWorkspace({
                           <span id={`contract-formula-${variable.key}-error`} role="alert" className="min-h-4 font-normal text-xs text-red-600">{formulaInputErrors[variable.key]}</span>
                         </label>)}
                         <p className="text-xs text-slate-600">Thay đổi số tiền hoặc kỳ hạn sẽ làm kết quả tính trước đó mất hiệu lực.</p>
-                        {loanCalculation && !currentLoanCalculation && <p role="alert" className="text-xs text-amber-800">Đầu vào đã thay đổi. Tính lại để tiếp tục.</p>}
+                        {loanCalculation && !currentLoanCalculation && <p role="status" className="text-xs text-amber-800">Đầu vào đã thay đổi. Hệ thống sẽ tính lại khi tạo hợp đồng.</p>}
                         <div className="flex flex-wrap items-center gap-2">
                           <button type="button" disabled={saving || formulaInputsLoading || Boolean(formulaInputsError) || !contractLoanAmount || !termMonths || Boolean(contractAmountError) || Boolean(contractTermError) || hasFormulaInputErrors} onClick={() => void calculateContract()} className={secondaryButtonClass}>Tính lãi</button>
                           {currentLoanCalculation && <p role="status" className="text-xs tabular-nums text-slate-700">Phiên bản {currentLoanCalculation.formulaVersion} · Trả/tháng {formatMoney(currentLoanCalculation.outputs.monthlyPayment)} ₫ · Tổng lãi {formatMoney(currentLoanCalculation.outputs.interestAmount)} ₫</p>}
@@ -3244,7 +3347,7 @@ export function CustomerWorkspace({
                       </div>
                           <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                             <Button type="button" variant="outline" disabled={saving} onClick={() => setShowContractForm(false)}>Hủy</Button>
-                            <Button type="submit" disabled={saving || Boolean(contractDocumentError) || Boolean(contractProduct && (formulaInputsLoading || formulaInputsError || !currentLoanCalculation))}>
+                          <Button type="submit" disabled={saving || Boolean(contractDocumentError) || Boolean(contractProduct && (formulaInputsLoading || formulaInputsError))}>
                               {saving ? 'Đang tạo…' : 'Tạo hợp đồng chờ duyệt'}
                             </Button>
                           </DialogFooter>

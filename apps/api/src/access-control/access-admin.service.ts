@@ -344,14 +344,8 @@ export class AccessAdminService {
           branch: { select: { id: true, code: true, name: true } },
         },
       },
+      managedBranches: { select: { id: true, code: true, name: true } },
     };
-    if (branchIds === undefined) {
-      return this.prisma.user.findMany({
-        where: { id: actor.id, deletedAt: null },
-        select: userSelect,
-      });
-    }
-
     let adviserBranchIds: string[] | null = null;
     if (branchIds !== null) {
       const branches = await this.prisma.branch.findMany({ select: { id: true, parentId: true } });
@@ -370,26 +364,39 @@ export class AccessAdminService {
               }
             }
           }
-          branchIds = [...managedBranchIds];
+          branchIds = branchIds === undefined
+            ? [...managedBranchIds]
+            : [...new Set([...branchIds, ...managedBranchIds])];
         }
       }
-      const assignableBranches = new Set(branchIds);
-      for (const branchId of branchIds) {
-        const visited = new Set<string>();
-        let currentBranchId: string | null = branchId;
-        while (currentBranchId && !visited.has(currentBranchId)) {
-          visited.add(currentBranchId);
-          const parentId: string | null = branchById.get(currentBranchId)?.parentId ?? null;
-          if (parentId) assignableBranches.add(parentId);
-          currentBranchId = parentId;
+      if (branchIds !== undefined) {
+        const assignableBranches = new Set(branchIds);
+        for (const branchId of branchIds) {
+          const visited = new Set<string>();
+          let currentBranchId: string | null = branchId;
+          while (currentBranchId && !visited.has(currentBranchId)) {
+            visited.add(currentBranchId);
+            const parentId: string | null = branchById.get(currentBranchId)?.parentId ?? null;
+            if (parentId) assignableBranches.add(parentId);
+            currentBranchId = parentId;
+          }
         }
+        adviserBranchIds = [...assignableBranches];
       }
-      adviserBranchIds = [...assignableBranches];
     }
+
+    if (branchIds === undefined) {
+      return this.prisma.user.findMany({
+        where: { id: actor.id, deletedAt: null },
+        select: userSelect,
+      });
+    }
+
     return this.prisma.user.findMany({
       where: branchIds === null ? { deletedAt: null } : {
         deletedAt: null,
         OR: [
+          { id: actor.id },
           { roleGrants: { some: { branchId: { in: branchIds } } } },
           {
             roleGrants: {

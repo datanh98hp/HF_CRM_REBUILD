@@ -172,6 +172,7 @@ Yêu cầu:
 - một khách hàng chỉ có một tư vấn viên phụ trách chính tại một thời điểm;
 - phân công phải lưu lịch sử adviser cũ/mới, actor, thời gian và lý do;
 - hỗ trợ phân công hàng loạt nhiều khách hàng cho một tư vấn viên;
+- quản lý chi nhánh thấy tư vấn viên thuộc chi nhánh mình quản lý và các chi nhánh con, cùng tài khoản của mình nếu đang là tư vấn viên hoạt động;
 - tối đa 100 khách hàng trong mỗi request phân công hàng loạt;
 - toàn bộ request phải hợp lệ trước khi ghi;
 - khách hàng hoặc tư vấn viên ngoài scope làm từ chối toàn bộ request;

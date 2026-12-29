@@ -938,6 +938,17 @@ try {
     await seedBusinessSamples(tx, roles, admin.id);
     await seedProductionLoanRequest(tx, admin.id);
   });
+  for (const [code, name, sortOrder] of [
+    ['UNCLASSIFIED', 'Chưa phân loại', 0],
+    ['UNSECURED', 'Tín chấp', 1],
+    ['MORTGAGE', 'Thế chấp', 2],
+  ]) {
+    await prisma.loanContractTypeDefinition.upsert({
+      where: { code },
+      create: { code, name, sortOrder, isActive: true },
+      update: { name, sortOrder, isActive: true },
+    });
+  }
   process.stdout.write('Access control catalog and bootstrap operator are ready.\n');
 } finally {
   await prisma.$disconnect();

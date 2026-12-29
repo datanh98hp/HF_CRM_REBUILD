@@ -1,0 +1,4 @@
+CREATE TYPE "LoanContractType" AS ENUM ('UNCLASSIFIED');
+
+ALTER TABLE "LoanContract"
+ADD COLUMN "contractType" "LoanContractType" NOT NULL DEFAULT 'UNCLASSIFIED';

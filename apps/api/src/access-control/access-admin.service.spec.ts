@@ -372,6 +372,7 @@ describe('AccessAdminService manager account disabling', () => {
         where: {
           deletedAt: null,
           OR: [
+            { id: actor.id },
             { roleGrants: { some: { branchId: { in: [branchId] } } } },
             {
               roleGrants: {
@@ -385,6 +386,47 @@ describe('AccessAdminService manager account disabling', () => {
               },
             },
           ],
+        },
+      }));
+    });
+
+    it('includes advisers in managed branches and the current user for own-scoped managers', async () => {
+      const actor = { id: 'branch-manager', type: 'STAFF' as const };
+      const managedBranchId = 'managed-branch';
+      const childBranchId = 'child-branch';
+      const prisma = {
+        userRoleGrant: {
+          findMany: jest.fn(async () => [{
+            branchId: managedBranchId,
+            role: { permissions: [{ permissionKey: 'users.read', scope: AccessScope.OWN }] },
+          }]),
+        },
+        branch: {
+          findMany: jest.fn(async ({ where }: any) => where?.managerUserId
+            ? [{ id: managedBranchId }]
+            : [
+              { id: managedBranchId, parentId: null },
+              { id: childBranchId, parentId: managedBranchId },
+            ]),
+        },
+        user: { findMany: jest.fn(async (_query: any) => []) },
+      };
+      const service = new AccessAdminService(
+        prisma as any,
+        { hasPermission: jest.fn(async () => false) } as any,
+        { write: jest.fn() } as any,
+        { hash: async () => 'encoded-password', verify: async () => true },
+      );
+
+      await service.listUsers(actor);
+
+      expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
+        where: {
+          deletedAt: null,
+          OR: expect.arrayContaining([
+            { id: actor.id },
+            { roleGrants: { some: { branchId: { in: [managedBranchId, childBranchId] } } } },
+          ]),
         },
       }));
     });
@@ -411,7 +453,7 @@ describe('AccessAdminService manager account disabling', () => {
             },
           }]),
         },
-        branch: { findMany: jest.fn(async () => []) },
+        branch: { findMany: jest.fn(async (_query: any) => []) },
         user: { findMany: jest.fn(async (_query: any) => [currentUser]) },
       };
       const service = new AccessAdminService(
@@ -425,7 +467,10 @@ describe('AccessAdminService manager account disabling', () => {
       expect(prisma.user.findMany).toHaveBeenCalledWith(expect.objectContaining({
         where: { id: actor.id, deletedAt: null },
       }));
-      expect(prisma.branch.findMany).not.toHaveBeenCalled();
+      expect(prisma.branch.findMany).toHaveBeenCalledWith({
+        where: { managerUserId: actor.id },
+        select: { id: true },
+      });
     });
   });
 

@@ -294,6 +294,12 @@ export class CustomersController {
     return this.customers.listLoanContracts(actor, query);
   }
 
+  @RequirePermission('loan-contracts.read')
+  @Get('loan-contracts/types')
+  listLoanContractTypes(@CurrentActor() actor: ActorContext) {
+    return this.customers.listLoanContractTypes(actor);
+  }
+
   @Authenticated()
   @Get('loan-contracts/:contractId/documents')
   listContractDocuments(@CurrentActor() actor: ActorContext, @Param('contractId', ParseUUIDPipe) contractId: string) {

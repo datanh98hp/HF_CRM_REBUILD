@@ -207,11 +207,20 @@ export class CreateLoanContractDto {
 
   @IsOptional() @IsObject()
   formulaInputs?: Record<string, unknown>;
+
+  @IsOptional() @IsString() @Length(1, 2000)
+  notes?: string;
+
+  @IsOptional() @IsString() @Length(1, 100)
+  contractType?: string;
 }
 
 export class UpdateLoanContractDto {
   @IsInt() @Min(1)
   version!: number;
+
+  @IsOptional() @IsString() @Length(1, 100)
+  contractType?: string;
 
   @IsOptional() @IsString() @Length(2, 120)
   contractNumber?: string;

@@ -371,6 +371,14 @@ export function StaffPage() {
                               {canManageRoles && <button className="grant-revoke" type="button" title={`Thu hồi vai trò ${displayRoleName(grant.role)}`} disabled={busy} onClick={() => void revokeRole(grant.id)}>×</button>}
                             </span>
                           ))}
+                          {user.managedBranches.map((branch) => (
+                            <span className="grant-entry" key={`managed-${branch.id}`}>
+                              <span className="grant-details">
+                                <span className="grant-role"><span className="table-chip">Quản lý chi nhánh</span></span>
+                                <small className="grant-branch">{branch.name} · {branch.code}</small>
+                              </span>
+                            </span>
+                          ))}
                           {!user.roleGrants.length && '—'}
                           {canManageUsers && canManageRoles && (
                             <details className="inline-role">

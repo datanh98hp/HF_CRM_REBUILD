@@ -539,6 +539,8 @@ model LoanContract {
   loanRequestId      String?                     @db.Uuid
   formulaVersionId   String?                     @db.Uuid
   contractNumber     String                      @unique @db.VarChar(120)
+  contractType       String                      @default("UNCLASSIFIED") @db.VarChar(100)
+  contractTypeDefinition LoanContractTypeDefinition @relation(fields: [contractType], references: [code], onDelete: Restrict)
   packageCode        String?                     @db.VarChar(80)
   packageName        String                      @db.VarChar(200)
   packageVersion     String?                     @db.VarChar(40)
@@ -553,6 +555,7 @@ model LoanContract {
   formulaSnapshot    Json?
   formulaInputs      Json?
   formulaOutputs     Json?
+  notes              String?                     @db.VarChar(2000)
   sourceSystem       String?                     @db.VarChar(80)
   externalContractId String?                     @db.VarChar(160)
   sourceUpdatedAt    DateTime?                   @db.Timestamptz(3)
@@ -585,6 +588,18 @@ model LoanContract {
   @@index([customerId, createdAt])
   @@index([branchId, status, createdAt])
   @@index([sourceSystem, receivedAt])
+}
+
+model LoanContractTypeDefinition {
+  code      String         @id @db.VarChar(100)
+  name      String         @db.VarChar(120)
+  sortOrder Int            @default(0)
+  isActive  Boolean        @default(true)
+  createdAt DateTime       @default(now()) @db.Timestamptz(3)
+  updatedAt DateTime       @updatedAt @db.Timestamptz(3)
+  contracts LoanContract[]
+
+  @@index([isActive, sortOrder])
 }
 
 model LoanContractDisbursement {

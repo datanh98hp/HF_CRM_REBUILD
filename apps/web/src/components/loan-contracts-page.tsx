@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, ChevronLeft, ChevronRight, Download, Eye, File as FileIcon, FileImage, FileText, History, RefreshCw, Search, Trash2, Upload, X } from 'lucide-react';
 import { Button, buttonVariants } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogOverlay, DialogPopup, DialogPortal, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -31,6 +32,9 @@ type Contract = {
   canReview?: boolean;
   canComplete?: boolean;
   contractNumber: string;
+  version: number;
+  contractType: string;
+  notes: string | null;
   packageCode: string | null;
   packageName: string;
   packageVersion: string | null;
@@ -94,6 +98,22 @@ function formatMoney(value: string | null) {
   return formatVndAmount(value, true);
 }
 
+function contractTypeLabel(type: string | null | undefined) {
+  if (!type || type === 'UNCLASSIFIED') return 'Chưa phân loại';
+  if (type === 'UNSECURED') return 'Tín chấp';
+  if (type === 'MORTGAGE') return 'Thế chấp';
+  return type;
+}
+
+function ContractTypeBadge({ type }: { type: string | null | undefined }) {
+  const colorClass = type === 'UNSECURED'
+    ? 'border-blue-300 bg-blue-50 text-blue-800'
+    : type === 'MORTGAGE'
+      ? 'border-amber-300 bg-amber-50 text-amber-800'
+      : 'border-slate-300 bg-slate-100 text-slate-700';
+  return <Badge variant="outline" className={colorClass}>{contractTypeLabel(type)}</Badge>;
+}
+
 function formatLoanAmountBounds(minAmount: string | null, maxAmount: string | null) {
   if (minAmount && maxAmount) return `${formatMoney(minAmount)}–${formatMoney(maxAmount)}`;
   if (minAmount) return `Từ ${formatMoney(minAmount)}`;
@@ -134,6 +154,7 @@ export function LoanContractsPage() {
         accessToken={session.accessToken}
         request={request}
         canReview={can('loan-contracts.review')}
+        canManageContracts={can('loan-contracts.manage')}
         canManageDocuments={isGlobalAdmin}
         canUploadDocuments={can('loan-contracts.manage') || isGlobalAdmin}
       />
@@ -145,12 +166,14 @@ function ContractWorkspace({
   accessToken,
   request: apiRequest,
   canReview,
+  canManageContracts,
   canManageDocuments,
   canUploadDocuments,
 }: {
   accessToken: string;
   request: ContractRequest;
   canReview: boolean;
+  canManageContracts: boolean;
   canManageDocuments: boolean;
   canUploadDocuments: boolean;
 }) {
@@ -163,6 +186,9 @@ function ContractWorkspace({
   const [pageSize, setPageSize] = useState<number>(20);
   const [pageCursors, setPageCursors] = useState<Array<string | undefined>>([undefined]);
   const [contracts, setContracts] = useState<Contract[]>([]);
+  const [contractTypes, setContractTypes] = useState<Array<{ code: string; name: string }>>([
+    { code: 'UNCLASSIFIED', name: 'Chưa phân loại' },
+  ]);
   const [documents, setDocuments] = useState<ContractDocument[]>([]);
   const [history, setHistory] = useState<ContractHistoryItem[]>([]);
   const [nextCursor, setNextCursor] = useState<string | null>(null);
@@ -198,6 +224,13 @@ function ContractWorkspace({
     mediaQuery.addEventListener('change', updateLayout);
     return () => mediaQuery.removeEventListener('change', updateLayout);
   }, []);
+
+  useEffect(() => {
+    if (!canManageContracts) return;
+    void apiRequest<Array<{ code: string; name: string }>>('/loan-contracts/types', {}, accessToken)
+      .then(setContractTypes)
+      .catch((cause: unknown) => setError(cause instanceof Error ? cause.message : 'Không thể tải danh sách loại hợp đồng.'));
+  }, [accessToken, apiRequest, canManageContracts, setError]);
 
   useEffect(() => {
     if (!isMobileLayout) setMobileDetailOpen(false);
@@ -306,6 +339,29 @@ function ContractWorkspace({
       setReloadVersion((version) => version + 1);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Không thể duyệt hợp đồng.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function updateContractType(value: string): Promise<boolean> {
+    if (!selected || !canManageContracts || value === selected.contractType) return false;
+    setSaving(true);
+    setError('');
+    setNotice('');
+    try {
+      const updated = await apiRequest<Contract>(`/loan-contracts/${selected.id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ version: selected.version, contractType: value }),
+      }, accessToken);
+      setContracts((current) => current.map((contract) => contract.id === updated.id
+        ? { ...contract, ...updated }
+        : contract));
+      setNotice('Đã cập nhật loại hợp đồng.');
+      return true;
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : 'Không thể cập nhật loại hợp đồng.');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -526,6 +582,8 @@ function ContractWorkspace({
                       <tr key={contract.id} className={`cursor-pointer border-t border-slate-100 hover:bg-teal-50 ${selectedId === contract.id ? 'bg-teal-50' : ''}`} onClick={() => { setSelectedId(contract.id); if (isMobileLayout) setMobileDetailOpen(true); }}>
                         <td className="px-4 py-3">
                           <p className="font-semibold text-slate-950">{contract.contractNumber}</p>
+                          <div className="mt-1"><ContractTypeBadge type={contract.contractType} /></div>
+                          {contract.notes && <p className="mt-1 line-clamp-2 text-xs text-slate-600">{contract.notes}</p>}
                           <p className="mt-0.5 text-xs text-slate-600">{contract.customerName ?? `Khách hàng ${contract.customerId.slice(0, 8)}`}</p>
                         </td>
                         <td className="px-4 py-3">
@@ -599,6 +657,10 @@ function ContractWorkspace({
               <dl className="grid gap-3 py-4 text-sm sm:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
                 <div><dt className="text-xs text-slate-500">Khách hàng</dt><dd className="mt-1 font-medium text-slate-900">{selected.customerName ?? `Mã ${selected.customerId.slice(0, 8)}`}</dd></div>
                 <div><dt className="text-xs text-slate-500">Gói vay</dt><dd className="mt-1 font-medium text-slate-900">{selected.packageName}{selected.packageVersion ? ` · v${selected.packageVersion}` : ''}</dd></div>
+                <div><dt className="text-xs text-slate-500">Phân loại hợp đồng</dt><dd className="mt-1">{canManageContracts && ['PENDING_REVIEW', 'REJECTED'].includes(selected.status) ? <Select value={selected.contractType} itemToStringLabel={(value) => contractTypes.find((type) => type.code === value)?.name ?? contractTypeLabel(String(value))} onValueChange={(value) => { if (typeof value === 'string') void updateContractType(value); }}>
+                  <SelectTrigger className="h-8 w-fit min-w-40 bg-white text-xs" aria-label="Loại hợp đồng" disabled={saving}><SelectValue /></SelectTrigger>
+                  <SelectContent align="start">{Array.from(new Map([...contractTypes, { code: selected.contractType, name: contractTypeLabel(selected.contractType) }].map((type) => [type.code, type])).values()).map((type) => <SelectItem key={type.code} value={type.code} label={type.name}>{type.name}</SelectItem>)}</SelectContent>
+                </Select> : <ContractTypeBadge type={selected.contractType} />}</dd></div>
                 <div><dt className="text-xs text-slate-500">Số tiền vay</dt><dd className="mt-1 tabular-nums font-medium text-slate-900">{formatMoney(selected.loanAmount)}</dd></div>
                 <div><dt className="text-xs text-slate-500">Khoản trả/tháng</dt><dd className="mt-1 tabular-nums font-medium text-slate-900">{formatMoney(selected.monthlyPayment)}</dd></div>
                 <div><dt className="text-xs text-slate-500">Kỳ hạn</dt><dd className="mt-1 font-medium text-slate-900">{selected.termMonths ? `${selected.termMonths} tháng` : '—'}</dd></div>

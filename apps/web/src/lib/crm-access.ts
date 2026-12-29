@@ -11,6 +11,7 @@ export type ManagedUser = {
     role: { key: string; name: string };
     branch: { id: string; code: string; name: string } | null;
   }[];
+  managedBranches: { id: string; code: string; name: string }[];
 };
 
 export type AccessScope = PermissionScope;

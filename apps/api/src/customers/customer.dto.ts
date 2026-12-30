@@ -33,6 +33,16 @@ import { CUSTOMER_SEX_VALUES } from './customer-fields.js';
 export const CUSTOMER_STATUS_COLORS = ['blue', 'cyan', 'green', 'amber', 'violet', 'gray'] as const;
 const CUSTOMER_STATUS_COLOR_PATTERN = new RegExp(`^(?:${CUSTOMER_STATUS_COLORS.join('|')}|#[\\da-f]{6})$`, 'i');
 
+export class ContractCustomFieldDto {
+  @IsString()
+  @Length(1, 100)
+  name!: string;
+
+  @IsString()
+  @Length(0, 2000)
+  value!: string;
+}
+
 export enum LoanProductType {
   SHORT_TERM_SUPPORT = 'Gói hỗ trợ ngắn hạn',
   MEDIUM_LONG_TERM_PRODUCT = 'Gói sản phẩm trung, dài hạn',
@@ -211,6 +221,9 @@ export class CreateLoanContractDto {
   @IsOptional() @IsString() @Length(1, 2000)
   notes?: string;
 
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => ContractCustomFieldDto)
+  customFields?: ContractCustomFieldDto[];
+
   @IsOptional() @IsString() @Length(1, 100)
   contractType?: string;
 }
@@ -218,6 +231,12 @@ export class CreateLoanContractDto {
 export class UpdateLoanContractDto {
   @IsInt() @Min(1)
   version!: number;
+
+  @IsOptional() @IsArray() @ArrayMaxSize(20) @ValidateNested({ each: true }) @Type(() => ContractCustomFieldDto)
+  customFields?: ContractCustomFieldDto[];
+
+  @IsOptional() @IsString() @Length(0, 2000)
+  notes?: string;
 
   @IsOptional() @IsString() @Length(1, 100)
   contractType?: string;

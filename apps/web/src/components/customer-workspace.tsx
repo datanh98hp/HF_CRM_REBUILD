@@ -12,7 +12,7 @@ import { buttonVariants } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Combobox } from '@/components/ui/combobox';
 import { CurrencyInput } from '@/components/ui/currency-input';
-import { Download, FileText, History, Phone, Trash2, Upload, X } from 'lucide-react';
+import { Download, FileText, History, Phone, Plus, Trash2, Upload, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { AccordionItem } from '@/components/ui/accordion';
 import { Toast } from '@/components/ui/toast';
@@ -239,6 +239,7 @@ type Contract = {
   contractNumber: string;
   contractType: string;
   notes: string | null;
+  customFields?: Array<{ name: string; value: string }>;
   packageName: string;
   packageCode: string | null;
   packageVersion: string | null;
@@ -555,6 +556,8 @@ function ContractDetailsDialog({
   const [editTermMonths, setEditTermMonths] = useState('');
   const [editPaymentMethod, setEditPaymentMethod] = useState('');
   const [editPrincipalGraceMonths, setEditPrincipalGraceMonths] = useState('');
+  const [editNotes, setEditNotes] = useState('');
+  const [editCustomFields, setEditCustomFields] = useState<Array<{ name: string; value: string }>>([]);
   const [pendingContractDocument, setPendingContractDocument] = useState<File | null>(null);
   const [uploadingContractDocument, setUploadingContractDocument] = useState(false);
   const [contractDocumentUploadError, setContractDocumentUploadError] = useState('');
@@ -722,6 +725,8 @@ function ContractDetailsDialog({
     setEditTermMonths(contract.termMonths === null ? '' : String(contract.termMonths));
     setEditPaymentMethod(supportsPrincipalGrace(`${contract.loanProduct?.name ?? contract.packageName} ${contract.loanProduct?.loanType ?? contract.loanType ?? ''}`) ? 'PRINCIPAL_GRACE' : contract.paymentMethod ?? '');
     setEditPrincipalGraceMonths(contract.principalGraceMonths ? String(contract.principalGraceMonths) : '');
+    setEditNotes(contract.notes ?? '');
+    setEditCustomFields((contract.customFields ?? []).map((field) => ({ name: field.name, value: field.value })));
     setEditError('');
     setEditing(true);
   }
@@ -735,6 +740,15 @@ function ContractDetailsDialog({
     }
     if (supportsPrincipalGrace(`${editPackageName} ${editLoanType}`) && (!editPrincipalGraceMonths || editPaymentMethod !== 'PRINCIPAL_GRACE')) {
       setEditError('Khoản vay Bất động sản bắt buộc chọn ân hạn gốc 12 hoặc 24 tháng.');
+      return;
+    }
+    const customFieldNames = editCustomFields.map((field) => field.name.trim()).filter(Boolean);
+    if (editCustomFields.some((field) => !field.name.trim() && field.value.trim())) {
+      setEditError('Vui lòng nhập tên cho từng trường thông tin bổ sung.');
+      return;
+    }
+    if (new Set(customFieldNames.map((name) => name.toLocaleLowerCase('vi-VN'))).size !== customFieldNames.length) {
+      setEditError('Tên các trường thông tin bổ sung không được trùng nhau.');
       return;
     }
     setSavingEdit(true);
@@ -752,6 +766,10 @@ function ContractDetailsDialog({
           termMonths: editTermMonths ? Number(editTermMonths) : null,
           paymentMethod: editPaymentMethod || null,
           principalGraceMonths: editPaymentMethod === 'PRINCIPAL_GRACE' ? Number(editPrincipalGraceMonths) : null,
+          notes: editNotes.trim(),
+          customFields: editCustomFields
+            .map((field) => ({ name: field.name.trim(), value: field.value.trim() }))
+            .filter((field) => field.name),
         }),
       }, accessToken);
       onContractUpdated(updated);
@@ -838,6 +856,24 @@ function ContractDetailsDialog({
                   </div>
                 ))}
               </dl>
+              {(contract.customFields ?? []).length > 0 && (
+                <section className="mt-4 rounded-xl border border-teal-200 bg-teal-50/40 p-4" aria-labelledby="contract-custom-fields-heading">
+                  <div className="flex items-center justify-between gap-3">
+                    <h4 id="contract-custom-fields-heading" className="font-semibold text-slate-900">Thông tin bổ sung</h4>
+                    <span className="rounded-full border border-teal-200 bg-white px-2 py-0.5 text-xs font-medium text-teal-700">
+                      {(contract.customFields ?? []).length} trường
+                    </span>
+                  </div>
+                  <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                    {(contract.customFields ?? []).map((field) => (
+                      <div key={field.name} className="rounded-lg border border-teal-100 bg-white px-3 py-2.5">
+                        <dt className="text-xs font-medium text-slate-500">{field.name}</dt>
+                        <dd className="mt-1 break-words text-sm font-semibold text-slate-900">{field.value || '—'}</dd>
+                      </div>
+                    ))}
+                  </dl>
+                </section>
+              )}
               <div className="mt-3">
                 <p className="text-xs text-slate-500">Phân loại hợp đồng</p>
                 {editingContractType ? <form onSubmit={saveContractType} className="mt-1 grid max-w-md gap-2">
@@ -976,6 +1012,74 @@ function ContractDetailsDialog({
                     {loanPaymentMethods.filter((method) => method.value !== 'PRINCIPAL_GRACE').map((method) => <option key={method.value} value={method.value}>{method.label}</option>)}
                   </select>
                 </label>}
+                <div className="grid gap-2 border-t border-slate-200 pt-3">
+                  <div className="flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-xs font-medium text-slate-700">Thông tin bổ sung</p>
+                      <p className="mt-0.5 text-xs text-slate-500">Cập nhật tên và giá trị các trường tùy chỉnh.</p>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      disabled={savingEdit || editCustomFields.length >= 20}
+                      onClick={() => setEditCustomFields((current) => [...current, { name: '', value: '' }])}
+                    >
+                      <Plus aria-hidden="true" />
+                      Thêm trường
+                    </Button>
+                  </div>
+                  {editCustomFields.map((field, index) => (
+                    <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem] sm:items-end">
+                      <label className="grid gap-1 text-xs font-medium text-slate-700" htmlFor={`edit-contract-custom-name-${index}`}>
+                        Tên trường
+                        <Input
+                          id={`edit-contract-custom-name-${index}`}
+                          value={field.name}
+                          onChange={(event) => setEditCustomFields((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item))}
+                          maxLength={100}
+                          disabled={savingEdit}
+                          className="h-10 bg-white"
+                        />
+                      </label>
+                      <label className="grid gap-1 text-xs font-medium text-slate-700" htmlFor={`edit-contract-custom-value-${index}`}>
+                        Giá trị
+                        <Input
+                          id={`edit-contract-custom-value-${index}`}
+                          value={field.value}
+                          onChange={(event) => setEditCustomFields((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, value: event.target.value } : item))}
+                          maxLength={2000}
+                          disabled={savingEdit}
+                          className="h-10 bg-white"
+                        />
+                      </label>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        disabled={savingEdit}
+                        onClick={() => setEditCustomFields((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                        aria-label={`Xóa trường bổ sung ${field.name || index + 1}`}
+                        className="h-10 w-10 text-slate-500"
+                      >
+                        <Trash2 aria-hidden="true" />
+                      </Button>
+                    </div>
+                  ))}
+                </div>
+                <label className="grid gap-1 text-xs font-medium text-slate-700" htmlFor="edit-contract-notes">
+                  Ghi chú <span className="font-normal text-slate-500">(không bắt buộc)</span>
+                  <textarea
+                    id="edit-contract-notes"
+                    value={editNotes}
+                    onChange={(event) => setEditNotes(event.target.value)}
+                    maxLength={2000}
+                    rows={4}
+                    disabled={savingEdit}
+                    placeholder="Nhập ghi chú cho hợp đồng"
+                    className={editInputClass}
+                  />
+                </label>
                 <p className="text-xs text-slate-600">Sau khi lưu, hợp đồng sẽ được chuyển về trạng thái Chờ duyệt.</p>
                 {editError && <p role="alert" className="text-sm text-red-700">{editError}</p>}
               </form>
@@ -1228,6 +1332,7 @@ export function CustomerWorkspace({
   const [contractNumber, setContractNumber] = useState('');
   const contractType = 'UNCLASSIFIED';
   const [contractNotes, setContractNotes] = useState('');
+  const [contractCustomFields, setContractCustomFields] = useState<Array<{ name: string; value: string }>>([]);
   const [packageName, setPackageName] = useState('');
   const [loanType, setLoanType] = useState('');
   const [termMonths, setTermMonths] = useState('');
@@ -2147,6 +2252,15 @@ export function CustomerWorkspace({
       setError(contractDocumentError);
       return;
     }
+    const customFieldNames = contractCustomFields.map((field) => field.name.trim()).filter(Boolean);
+    if (contractCustomFields.some((field) => !field.name.trim() && field.value.trim())) {
+      setError('Vui lòng nhập tên cho từng trường thông tin bổ sung.');
+      return;
+    }
+    if (new Set(customFieldNames.map((name) => name.toLocaleLowerCase('vi-VN'))).size !== customFieldNames.length) {
+      setError('Tên các trường thông tin bổ sung không được trùng nhau.');
+      return;
+    }
     setError('');
     setNotice('');
     setSaving(true);
@@ -2176,12 +2290,16 @@ export function CustomerWorkspace({
           contractNumber,
           contractType,
           notes: contractNotes.trim() || undefined,
+          customFields: contractCustomFields
+            .map((field) => ({ name: field.name.trim(), value: field.value.trim() }))
+            .filter((field) => field.name),
         }),
       }, accessToken);
       setContracts((current) => [created, ...current]);
       setShowContractForm(false);
       setContractNumber('');
       setContractNotes('');
+      setContractCustomFields([]);
       setPackageName('');
       setLoanType('');
       setTermMonths('');
@@ -3163,11 +3281,13 @@ export function CustomerWorkspace({
                       <h3 id="contracts-heading" className="font-semibold text-slate-950">Hợp đồng</h3>
                       {canManageContracts && <button type="button" onClick={() => {
                         setContractNumber(generatedContractNumber(contractProduct?.code));
+                        setContractCustomFields([]);
                         setShowContractForm(true);
                       }} className="text-sm font-semibold text-teal-700 hover:underline">Tạo hợp đồng</button>}
                     </div>
                     <Dialog open={showContractForm} onOpenChange={(open) => {
                       if (!open) setContractDocument(null);
+                      if (!open) setContractCustomFields([]);
                       setShowContractForm(open);
                     }}>
                       {canManageContracts && <DialogContent className="max-h-[85dvh] sm:max-w-2xl" closeLabel="Đóng">
@@ -3232,9 +3352,6 @@ export function CustomerWorkspace({
                       <label className="grid gap-1 text-xs font-medium text-slate-700" htmlFor="contract-number">Số hợp đồng
                         <input id="contract-number" value={contractNumber} onChange={(event) => setContractNumber(event.target.value)} readOnly={Boolean(contractProduct)} required minLength={2} maxLength={120} className={inputClass} />
                         <span className="font-normal text-slate-500">{contractProduct ? 'Mã sản phẩm và ngày tạo do hệ thống sinh.' : 'Tự điền theo mã CUS; có thể chỉnh sửa.'}</span>
-                      </label>
-                      <label className="grid gap-1 text-xs font-medium text-slate-700" htmlFor="contract-notes">Ghi chú <span className="font-normal text-slate-500">(không bắt buộc)</span>
-                        <textarea id="contract-notes" value={contractNotes} onChange={(event) => setContractNotes(event.target.value)} maxLength={2000} rows={6} placeholder="Nhập ghi chú cho hợp đồng" className={inputClass} />
                       </label>
                       {contractProduct ? <>
                         <label className="grid gap-1 text-xs font-medium text-slate-700">Số tiền khách vay (₫)
@@ -3345,9 +3462,75 @@ export function CustomerWorkspace({
                         </div>}
                         {contractDocumentError && <p role="alert" className="text-xs text-red-600">{contractDocumentError}</p>}
                       </div>
+                      <div className="grid gap-2 border-t border-slate-200 pt-4">
+                        <div className="flex items-center justify-between gap-3">
+                          <div>
+                            <p className="text-xs font-medium text-slate-700">Thông tin bổ sung</p>
+                            <p className="mt-0.5 text-xs text-slate-500">Thêm các trường tùy chọn với tên và giá trị.</p>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={saving || contractCustomFields.length >= 20}
+                            onClick={() => setContractCustomFields((current) => [...current, { name: '', value: '' }])}
+                          >
+                            <Plus aria-hidden="true" />
+                            Thêm trường
+                          </Button>
+                        </div>
+                        {contractCustomFields.map((field, index) => (
+                          <div key={index} className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_2.5rem] sm:items-end">
+                            <label className="grid gap-1 text-xs font-medium text-slate-700" htmlFor={`contract-custom-name-${index}`}>
+                              Tên trường
+                              <Input
+                                id={`contract-custom-name-${index}`}
+                                value={field.name}
+                                onChange={(event) => setContractCustomFields((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, name: event.target.value } : item))}
+                                maxLength={100}
+                                disabled={saving}
+                                placeholder="Ví dụ: Mã tài sản"
+                                className="h-10 bg-white"
+                              />
+                            </label>
+                            <label className="grid gap-1 text-xs font-medium text-slate-700" htmlFor={`contract-custom-value-${index}`}>
+                              Giá trị
+                              <Input
+                                id={`contract-custom-value-${index}`}
+                                value={field.value}
+                                onChange={(event) => setContractCustomFields((current) => current.map((item, itemIndex) => itemIndex === index ? { ...item, value: event.target.value } : item))}
+                                maxLength={2000}
+                                disabled={saving}
+                                placeholder="Nhập giá trị"
+                                className="h-10 bg-white"
+                              />
+                            </label>
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              disabled={saving}
+                              onClick={() => setContractCustomFields((current) => current.filter((_, itemIndex) => itemIndex !== index))}
+                              aria-label={`Xóa trường bổ sung ${field.name || index + 1}`}
+                              className="h-10 w-10 text-slate-500"
+                            >
+                              <Trash2 aria-hidden="true" />
+                            </Button>
+                          </div>
+                        ))}
+                      </div>
+                      <label className="grid gap-1 border-t border-slate-200 pt-4 text-xs font-medium text-slate-700" htmlFor="contract-notes">Ghi chú <span className="font-normal text-slate-500">(không bắt buộc)</span>
+                        <textarea id="contract-notes" value={contractNotes} onChange={(event) => setContractNotes(event.target.value)} maxLength={2000} rows={4} placeholder="Nhập ghi chú cho hợp đồng" className={inputClass} />
+                      </label>
                           <DialogFooter className="flex-col-reverse gap-2 sm:flex-row sm:justify-end">
                             <Button type="button" variant="outline" disabled={saving} onClick={() => setShowContractForm(false)}>Hủy</Button>
-                          <Button type="submit" disabled={saving || Boolean(contractDocumentError) || Boolean(contractProduct && (formulaInputsLoading || formulaInputsError))}>
+                          <Button type="submit" disabled={
+                            saving ||
+                            Boolean(contractDocumentError) ||
+                            contractCustomFields.some((field) => !field.name.trim() && field.value.trim()) ||
+                            new Set(contractCustomFields.map((field) => field.name.trim().toLocaleLowerCase('vi-VN')).filter(Boolean)).size !== contractCustomFields.map((field) => field.name.trim()).filter(Boolean).length ||
+                            Boolean(contractProduct && (formulaInputsLoading || formulaInputsError))
+                          }>
                               {saving ? 'Đang tạo…' : 'Tạo hợp đồng chờ duyệt'}
                             </Button>
                           </DialogFooter>

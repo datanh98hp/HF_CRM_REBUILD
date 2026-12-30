@@ -184,6 +184,38 @@ const CONTRACT_DOCUMENT_MIME_TYPES: Record<string, string> = {
   '.png': 'image/png',
 };
 
+function normalizeContractCustomFields(fields: unknown): Prisma.InputJsonArray {
+  if (fields === undefined) return [];
+  if (!Array.isArray(fields) || fields.length > 20) {
+    throw new BadRequestException({ code: 'CONTRACT_CUSTOM_FIELDS_INVALID' });
+  }
+
+  const normalized: Prisma.InputJsonObject[] = [];
+  const names = new Set<string>();
+  for (const field of fields) {
+    if (!field || typeof field !== 'object' || Array.isArray(field)) {
+      throw new BadRequestException({ code: 'CONTRACT_CUSTOM_FIELDS_INVALID' });
+    }
+    const name = typeof (field as { name?: unknown }).name === 'string'
+      ? (field as { name: string }).name.trim()
+      : '';
+    const value = typeof (field as { value?: unknown }).value === 'string'
+      ? (field as { value: string }).value.trim()
+      : '';
+    if (!name) continue;
+    if (name.length > 100 || value.length > 2000) {
+      throw new BadRequestException({ code: 'CONTRACT_CUSTOM_FIELDS_INVALID' });
+    }
+    const key = name.toLocaleLowerCase('vi-VN');
+    if (names.has(key)) {
+      throw new BadRequestException({ code: 'CONTRACT_CUSTOM_FIELD_NAME_DUPLICATE' });
+    }
+    names.add(key);
+    normalized.push({ name, value });
+  }
+  return normalized;
+}
+
 @Injectable()
 export class CustomersService {
   constructor(
@@ -1964,6 +1996,7 @@ export class CustomersService {
       throw new BadRequestException({ code: 'CONTRACT_LOAN_TYPE_REQUIRED' });
     }
     validatePaymentMethod(dto.paymentMethod, dto.principalGraceMonths, `${product?.name ?? dto.packageName ?? ''} ${product?.loanType ?? dto.loanType ?? ''}`);
+    const customFields = normalizeContractCustomFields(dto.customFields);
     const providedContractNumber = dto.contractNumber?.trim();
     if (!product && !providedContractNumber) throw new BadRequestException({ code: 'CONTRACT_NUMBER_REQUIRED' });
     try {
@@ -2041,6 +2074,7 @@ export class CustomersService {
             formulaInputs: calculation?.inputs as Prisma.InputJsonValue | undefined,
             formulaOutputs: calculation?.outputs as Prisma.InputJsonValue | undefined,
             notes: dto.notes?.trim() || null,
+            customFields,
             createdById: actor.id,
             status: 'PENDING_REVIEW',
           },
@@ -2112,6 +2146,10 @@ export class CustomersService {
         : new Prisma.Decimal(dto.loanAmount);
     const paymentMethod = dto.paymentMethod === undefined ? contract.paymentMethod : dto.paymentMethod;
     const principalGraceMonths = dto.principalGraceMonths === undefined ? contract.principalGraceMonths : dto.principalGraceMonths;
+    const customFields = dto.customFields === undefined
+      ? normalizeContractCustomFields(contract.customFields)
+      : normalizeContractCustomFields(dto.customFields);
+    const notes = dto.notes === undefined ? contract.notes : dto.notes.trim() || null;
     const isCatalogContract = contract.productId !== null;
     if (isCatalogContract && dto.contractNumber !== undefined && dto.contractNumber.trim() !== contract.contractNumber) {
       throw new BadRequestException({ code: 'CATALOG_CONTRACT_NUMBER_IMMUTABLE' });
@@ -2225,6 +2263,8 @@ export class CustomersService {
       principalGraceMonths: contract.principalGraceMonths,
       loanAmount: contract.loanAmount?.toFixed(2) ?? null,
       termMonths: contract.termMonths,
+      customFields: normalizeContractCustomFields(contract.customFields),
+      notes: contract.notes,
       status: contract.status,
     };
     const afterState = {
@@ -2236,6 +2276,8 @@ export class CustomersService {
       principalGraceMonths,
       loanAmount: loanAmount?.toFixed(2) ?? null,
       termMonths,
+      customFields,
+      notes,
       status: 'PENDING_REVIEW',
     };
 
@@ -2264,6 +2306,8 @@ export class CustomersService {
             principalGraceMonths,
             termMonths,
             loanAmount,
+            customFields,
+            notes,
             ...(isCatalogContract ? {
               formulaSnapshot,
               formulaInputs,
@@ -3050,7 +3094,7 @@ export class CustomersService {
     };
   }
 
-  private serializeContract(row: { id: string; customerId: string; branchId: string; contractNumber: string; contractType?: string; packageCode: string | null; packageName: string; packageVersion: string | null; loanType: string | null; termMonths: number | null; paymentMethod?: string | null; principalGraceMonths?: number | null; version: number; loanAmount?: Prisma.Decimal | null; annualInterestRate?: Prisma.Decimal | null; interestAmount?: Prisma.Decimal | null; monthlyPayment?: Prisma.Decimal | null; formulaSnapshot?: Prisma.JsonValue | null; notes?: string | null; status: string; approvedAt?: Date | null; completedAt?: Date | null; createdAt: Date }) {
+  private serializeContract(row: { id: string; customerId: string; branchId: string; contractNumber: string; contractType?: string; packageCode: string | null; packageName: string; packageVersion: string | null; loanType: string | null; termMonths: number | null; paymentMethod?: string | null; principalGraceMonths?: number | null; version: number; loanAmount?: Prisma.Decimal | null; annualInterestRate?: Prisma.Decimal | null; interestAmount?: Prisma.Decimal | null; monthlyPayment?: Prisma.Decimal | null; formulaSnapshot?: Prisma.JsonValue | null; notes?: string | null; customFields?: Prisma.JsonValue | null; status: string; approvedAt?: Date | null; completedAt?: Date | null; createdAt: Date }) {
     const allowed = {
       id: row.id,
       customerId: row.customerId,
@@ -3068,6 +3112,7 @@ export class CustomersService {
       interestAmount: row.interestAmount?.toFixed(2) ?? null,
       monthlyPayment: row.monthlyPayment?.toFixed(2) ?? null,
       notes: row.notes ?? null,
+      customFields: Array.isArray(row.customFields) ? row.customFields : [],
       version: row.version,
       status: row.status,
       approvedAt: row.approvedAt ?? null,

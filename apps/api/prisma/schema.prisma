@@ -556,6 +556,7 @@ model LoanContract {
   formulaInputs      Json?
   formulaOutputs     Json?
   notes              String?                     @db.VarChar(2000)
+  customFields       Json                        @default("[]")
   sourceSystem       String?                     @db.VarChar(80)
   externalContractId String?                     @db.VarChar(160)
   sourceUpdatedAt    DateTime?                   @db.Timestamptz(3)

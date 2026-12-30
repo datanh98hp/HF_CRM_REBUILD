@@ -238,11 +238,17 @@ describe('CustomersService contract approval', () => {
       contractNumber: 'CONSULTANT-EDITED-NUMBER',
       loanAmount: '1000',
       termMonths: 10,
+      customFields: [
+        { name: 'Mã tài sản', value: 'TS-001' },
+      ],
     });
 
     const createdData = tx.loanContract.create.mock.calls[0][0].data;
     expect(createdData.contractNumber).toMatch(/^LP_SHORT_HĐ_\d{2}_\d{2}_\d{2}_\d{2}_\d{2}$/);
     expect(createdData.contractNumber).not.toBe('CONSULTANT-EDITED-NUMBER');
+    expect(createdData.customFields).toEqual([
+      { name: 'Mã tài sản', value: 'TS-001' },
+    ]);
   });
 
   it('updates a rejected custom contract and returns it to pending review', async () => {
@@ -266,6 +272,8 @@ describe('CustomersService contract approval', () => {
       loanType: 'Gói hỗ trợ ngắn hạn',
       loanAmount: new Prisma.Decimal('5000000'),
       termMonths: 6,
+      notes: 'Cập nhật từ dialog',
+      customFields: [{ name: 'Mã tài sản', value: 'TS-002' }],
       status: LoanContractStatus.PENDING_REVIEW,
       version: 5,
     };
@@ -278,6 +286,10 @@ describe('CustomersService contract approval', () => {
       loanType: savedContract.loanType,
       loanAmount: '5000000',
       termMonths: 6,
+      notes: 'Cập nhật từ dialog',
+      customFields: [
+        { name: 'Mã tài sản', value: 'TS-002' },
+      ],
     })).resolves.toEqual(expect.objectContaining({
       contractNumber: savedContract.contractNumber,
       packageName: savedContract.packageName,
@@ -286,6 +298,8 @@ describe('CustomersService contract approval', () => {
       termMonths: 6,
       status: LoanContractStatus.PENDING_REVIEW,
       version: 5,
+      notes: savedContract.notes,
+      customFields: expect.any(Array),
     }));
     expect(tx.loanContract.updateMany).toHaveBeenCalledWith(expect.objectContaining({
       where: expect.objectContaining({ version: 4, status: { in: ['PENDING_REVIEW', 'REJECTED'] } }),

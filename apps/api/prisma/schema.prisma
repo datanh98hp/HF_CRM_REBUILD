@@ -331,6 +331,7 @@ model WebhookCall {
   requestId     String       @unique @db.VarChar(64)
   method        String       @db.VarChar(10)
   sourceIp      String?      @db.VarChar(64)
+  sourceHost    String?      @db.VarChar(255)
   requestBody   String       @db.Text
   responseBody  String?      @db.Text
   statusCode    Int?

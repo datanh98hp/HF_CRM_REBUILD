@@ -1,7 +1,7 @@
 # Yêu cầu Finance CRM
 
 **Phiên bản:** Tái cấu trúc theo tài liệu Giai đoạn 0  
-**Ngày cập nhật:** 2026-12-28  
+**Ngày cập nhật:** 2026-12-31
 **Nguồn:** các tài liệu Giai đoạn 0 đã được hợp nhất vào tài liệu này.  
 **Tính chất:** tài liệu yêu cầu tổng hợp hiện hành. Khi tài liệu nguồn khác nhau, mục “quyết định hiện hành” có ưu tiên cao hơn mô tả lịch sử hoặc phương án đề xuất.
 
@@ -461,10 +461,10 @@ Các giá trị trên không được suy ra hoặc mặc định thành dữ li
 
 ## 7. Tình trạng triển khai được ghi nhận trong nguồn
 
-Thông tin dưới đây là snapshot trong tài liệu nguồn, đối chiếu ngày 2026-12-04; chưa được xác minh lại với mã nguồn hoặc môi trường vào ngày cập nhật tài liệu này.
+Thông tin triển khai bên dưới được rà lại theo mã nguồn ngày 2026-12-31. Đây không phải xác nhận trạng thái database, cấu hình hoặc runtime.
 - P0-0/P0-1/P0-2/P0-3/P0-4 có mã nguồn và mức kiểm chứng đã ghi nhận;
 - P0-5 bị loại khỏi kế hoạch hiện tại;
-- P0-6 có 21 route staff và đang triển khai; dashboard tổng quan/UI end-to-end còn mở;
+- Web staff có 24 route page gồm dashboard, khách hàng, import, sản phẩm/hợp đồng vay, kế hoạch/task, báo cáo và quản trị. Dashboard page tồn tại; kiểm thử end-to-end/runtime vẫn cần xác minh riêng;
 - CUSTOMER PWA, mock auth và OTP completion đã bị loại khỏi phạm vi;
 - production chưa chạy migration/seed/grants xác nhận;
 - backup/restore đã chạy trên DB dev/test cô lập, chưa nghiệm thu production;

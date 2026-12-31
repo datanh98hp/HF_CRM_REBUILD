@@ -1,4 +1,6 @@
 [
+  { "key": "webhooks.read", "groupKey": "system-admin", "description": "Read incoming webhook configurations and call history | Xem cấu hình và lịch sử gọi webhook đầu vào." },
+  { "key": "webhooks.manage", "groupKey": "system-admin", "description": "Create, update and disable incoming webhook configurations | Tạo, cập nhật và tắt cấu hình webhook đầu vào." },
   { "key": "auth.me", "groupKey": "identity", "description": "Read current authenticated actor | Xem thông tin tài khoản đang đăng nhập." },
   { "key": "branches.read", "groupKey": "organization", "description": "Read branches within granted scope | Xem chi nhánh trong phạm vi được cấp." },
   { "key": "branches.manage", "groupKey": "organization", "description": "Create and manage branches within granted scope | Tạo và quản lý chi nhánh trong phạm vi được cấp." },

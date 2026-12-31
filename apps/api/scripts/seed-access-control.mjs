@@ -836,6 +836,24 @@ async function seedBusinessSamples(tx, roles, createdById) {
   await seedTasks(tx, roles, createdById, branches.primary, adviser);
 }
 
+async function ensureSystemBranch(tx, managerUserId) {
+  return tx.branch.upsert({
+    where: { code: 'SYSTEM' },
+    create: {
+      code: 'SYSTEM',
+      name: 'H\u1ec7 th\u1ed1ng',
+      managerUserId,
+      status: BranchStatus.ACTIVE,
+    },
+    update: {
+      name: 'H\u1ec7 th\u1ed1ng',
+      managerUserId,
+      status: BranchStatus.ACTIVE,
+      deletedAt: null,
+    },
+  });
+}
+
 try {
   await prisma.$transaction(async (tx) => {
     for (const permission of permissionCatalog) {
@@ -935,6 +953,7 @@ try {
       });
     }
 
+    await ensureSystemBranch(tx, admin.id);
     await seedBusinessSamples(tx, roles, admin.id);
     await seedProductionLoanRequest(tx, admin.id);
   });

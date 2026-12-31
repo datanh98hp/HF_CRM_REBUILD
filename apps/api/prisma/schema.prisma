@@ -153,6 +153,7 @@ model Branch {
   tasks Task[]
   evidenceFiles FileAsset[]
   customerImportBatches CustomerImportBatch[]
+  webhookConfigs WebhookConfig[]
   createdAt DateTime     @default(now()) @db.Timestamptz(3)
   updatedAt DateTime     @updatedAt @db.Timestamptz(3)
 
@@ -202,6 +203,7 @@ model User {
   linkedTaskResultEvidence TaskResultEvidence[] @relation("TaskResultEvidenceLinker")
   createdCustomerImportBatches CustomerImportBatch[] @relation("CustomerImportBatchCreator")
   confirmedCustomerImportBatches CustomerImportBatch[] @relation("CustomerImportBatchConfirmer")
+  webhookConfigs WebhookConfig[] @relation("WebhookConfigCreator")
   decidedCustomerImportRows CustomerImportRow[] @relation("CustomerImportRowDecider")
   notificationSetting UserNotificationSetting?
   notificationsReceived UserNotification[] @relation("NotificationRecipient")
@@ -299,6 +301,48 @@ model AuditEvent {
   @@index([branchId, createdAt])
   @@index([targetType, targetId, createdAt])
   @@index([action, createdAt])
+}
+
+model WebhookConfig {
+  id            String        @id @default(uuid()) @db.Uuid
+  name          String        @db.VarChar(120)
+  endpointKey   String        @unique @db.VarChar(64)
+  apiKeyHash    String        @db.Char(64)
+  apiKeyEncrypted String?     @db.Text
+  eventType     String        @db.VarChar(40)
+  branchId      String?       @db.Uuid
+  createdById   String        @db.Uuid
+  isActive      Boolean       @default(true)
+  deletedAt     DateTime?     @db.Timestamptz(3)
+  branch        Branch?       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  createdBy     User          @relation("WebhookConfigCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  calls         WebhookCall[]
+  createdAt     DateTime      @default(now()) @db.Timestamptz(3)
+  updatedAt     DateTime      @updatedAt @db.Timestamptz(3)
+
+  @@index([eventType, isActive])
+  @@index([deletedAt, createdAt])
+  @@index([createdAt])
+}
+
+model WebhookCall {
+  id            String       @id @default(uuid()) @db.Uuid
+  configId      String       @db.Uuid
+  requestId     String       @unique @db.VarChar(64)
+  method        String       @db.VarChar(10)
+  sourceIp      String?      @db.VarChar(64)
+  requestBody   String       @db.Text
+  responseBody  String?      @db.Text
+  statusCode    Int?
+  success       Boolean      @default(false)
+  errorCode     String?      @db.VarChar(120)
+  durationMs    Int?
+  config        WebhookConfig @relation(fields: [configId], references: [id], onDelete: Restrict)
+  createdAt     DateTime     @default(now()) @db.Timestamptz(3)
+
+  @@index([configId, createdAt])
+  @@index([success, createdAt])
+  @@index([requestId])
 }
 
 model UserNotificationSetting {
@@ -461,7 +505,7 @@ model DuplicateCandidate {
 
 model LoanRequest {
   id           String            @id @default(uuid()) @db.Uuid
-  customerId   String            @db.Uuid
+  customerId   String?           @db.Uuid
   branchId     String            @db.Uuid
   productId    String?           @db.Uuid
   requestedAmount Decimal?        @db.Decimal(18, 2)
@@ -471,7 +515,7 @@ model LoanRequest {
   notes        String?           @db.VarChar(4000)
   status       LoanRequestStatus @default(OPEN)
   recordedById String?           @db.Uuid
-  customer     Customer          @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  customer     Customer?         @relation(fields: [customerId], references: [id], onDelete: Restrict)
   branch       Branch            @relation(fields: [branchId], references: [id], onDelete: Restrict)
   product      LoanProduct?      @relation(fields: [productId], references: [id], onDelete: Restrict)
   recordedBy   User?             @relation("LoanRequestRecorder", fields: [recordedById], references: [id], onDelete: SetNull)

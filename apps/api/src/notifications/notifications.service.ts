@@ -109,7 +109,7 @@ export class NotificationsService {
         where: { id: targetId },
         select: { customerId: true },
       });
-      return loanRequest
+      return loanRequest?.customerId
         ? { targetType: 'customer', targetId: loanRequest.customerId }
         : { targetType, targetId };
     }
@@ -232,7 +232,7 @@ export class NotificationsService {
         where: { id: targetId },
         select: { customerId: true },
       });
-      if (!loanRequest) return [];
+      if (!loanRequest?.customerId) return [];
       const assignments = await tx.customerAssignment.findMany({
         where: { customerId: loanRequest.customerId, endedAt: null },
         select: { adviserId: true },

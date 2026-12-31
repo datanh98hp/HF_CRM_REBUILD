@@ -12,6 +12,7 @@ import { CustomerImportsModule } from './customer-imports/customer-imports.modul
 import { ReportsModule } from './reports/reports.module.js';
 import { NotificationsModule } from './notifications/notifications.module.js';
 import { DashboardModule } from './dashboard/dashboard.module.js';
+import { WebhooksModule } from './webhooks/webhooks.module.js';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { DashboardModule } from './dashboard/dashboard.module.js';
     CustomersModule,
     PlansModule,
     ReportsModule,
+    WebhooksModule,
     HealthModule,
   ],
 })

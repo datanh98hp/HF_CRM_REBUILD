@@ -1,0 +1,1 @@
+ALTER TABLE "WebhookConfig" ALTER COLUMN "branchId" DROP NOT NULL;

@@ -4,7 +4,7 @@
 
 Finance CRM là monorepo quản lý khách hàng, tư vấn tài chính, yêu cầu vay, hợp đồng, kế hoạch công việc và KPI cho hệ thống HFinance/VietP2P. Tên mã nguồn và sản phẩm là `finance-crm`, tập trung vào quy trình nội bộ dành cho nhân viên, quản lý chi nhánh và quản trị viên; khách hàng được quản lý bởi nhân viên, không có luồng đăng nhập hoặc PWA dành cho khách hàng trong phạm vi hiện tại.
 
-> **Trạng thái tài liệu:** nội dung mô tả kiến trúc/luồng đã đối chiếu với mã nguồn và commit ngày 2026-12-04. Yêu cầu và phạm vi tổng hợp hiện hành nằm ở [docs/REQUIRES.md](docs/REQUIRES.md); trạng thái triển khai trong tài liệu này là snapshot, không thay thế việc xác minh trực tiếp mã nguồn và môi trường.
+> **Trạng thái tài liệu:** mô tả cấu trúc và chức năng được rà theo cây mã nguồn hiện tại. Các hành vi chi tiết và quyết định nghiệp vụ cần đối chiếu [docs/REQUIRES.md](docs/REQUIRES.md); trạng thái database/runtime phải được xác minh riêng và không suy ra từ tài liệu.
 
 Dự án được xây theo kiến trúc modular monolith, không chia thành các dịch vụ backend độc lập trong MVP:
 
@@ -65,7 +65,7 @@ API sử dụng DTO validation toàn cục, whitelist fields và từ chối fie
 
 ### 3.2. PostgreSQL và Prisma
 
-PostgreSQL là nguồn dữ liệu nghiệp vụ duy nhất. Prisma schema (37 model) quản lý:
+PostgreSQL là nguồn dữ liệu nghiệp vụ duy nhất. Prisma schema quản lý:
 
 - tổ chức chi nhánh cha/con, người dùng, session, role, permission và grant;
 - khách hàng, phân công, lịch sử trạng thái và candidate trùng lặp;
@@ -75,7 +75,7 @@ PostgreSQL là nguồn dữ liệu nghiệp vụ duy nhất. Prisma schema (37 m
 - batch/row import khách hàng;
 - audit event.
 
-Các enum chính (19) gồm `BranchStatus`, `UserStatus`, `AccessScope`, `CustomerStatus`, `CustomerVerificationStatus`, `DuplicateReviewStatus`, `LoanRequestSource`, `LoanRequestStatus`, `LoanProductStatus`, `LoanContractStatus`, `PlanStatus`, `PlanApprovalDecision`, `TaskStatus`, `TaskVerificationStatus`, `FileScanStatus`, `CustomerImportBatchStatus`, `CustomerImportRowStatus`, `CustomerImportDuplicateDecision` và `ContractOtpChallengeStatus`.
+Schema hiện có 40 model và 18 enum (đếm từ `schema.prisma`). Các enum chính gồm `BranchStatus`, `UserStatus`, `AccessScope`, `CustomerStatus`, `CustomerVerificationStatus`, `DuplicateReviewStatus`, `LoanRequestSource`, `LoanRequestStatus`, `LoanProductStatus`, `LoanContractStatus`, `PlanStatus`, `PlanApprovalDecision`, `TaskStatus`, `TaskVerificationStatus`, `FileScanStatus`, `CustomerImportBatchStatus`, `CustomerImportRowStatus`, `CustomerImportDuplicateDecision` và `ContractOtpChallengeStatus`.
 
 Schema và migration được lưu trong `apps/api/prisma`. Dữ liệu seed chỉ phù hợp cho phát triển/test và không được coi là dữ liệu cấu hình production.
 
@@ -87,7 +87,7 @@ Worker hiện xử lý hai loại job: `system.healthcheck` và `customer-import
 
 ### 3.4. Web Next.js
 
-Giao diện staff dùng Next.js App Router và bộ component shadcn-style/Base UI/Tailwind. Các route hiện có (21 `page.tsx` trong `apps/web/src/app`) gồm:
+Giao diện staff dùng Next.js App Router và bộ component shadcn-style/Base UI/Tailwind. Các route hiện có (24 `page.tsx` trong `apps/web/src/app`) gồm:
 
 - `/login` và `/change-password`;
 - `/profile`;
@@ -98,14 +98,15 @@ Giao diện staff dùng Next.js App Router và bộ component shadcn-style/Base 
 - `/plans/catalog`;
 - `/tasks` và `/tasks/calendar`;
 - `/audit`;
-- `/reports/summary`, `/reports/customers`, `/reports/plans`, `/reports/loans`;
+- `/reports/summary`, `/reports/customers`, `/reports/plans`, `/reports/loans`, `/reports/tasks`;
+- `/dashboard`;
 - `/staff`;
 - `/branches`;
 - `/roles`.
 
 Điều hướng sidebar và route được lọc theo effective permissions cùng scope cần thiết. Role hệ thống `MANAGE` không nhận quyền chức năng mặc định; quyền cần thiết phải được cấp qua role tùy chỉnh. Đây là UX, không thay thế authorization tại API.
 
-Chưa có route dashboard tổng quan, route chat hay PWA shell; CUSTOMER role login, mock token và customer-facing PWA không còn thuộc phạm vi. Web hiện không có manifest/service worker nên chưa phải PWA.
+Có route `/dashboard`; chưa có route chat hay PWA shell; CUSTOMER role login, mock token và customer-facing PWA không còn thuộc phạm vi. Web hiện không có manifest/service worker nên chưa phải PWA.
 
 ## 4. Bảo mật và phân quyền
 
@@ -226,7 +227,7 @@ Production upload không được coi là triển khai an toàn cho tới khi c�
 
 ### 7.2. Import
 
-P0-4 đã có code đầy đủ (API, parser, worker, UI, scanner) và đã nghiệm thu pipeline trên stack test cô lập; bản mở rộng partial-row còn chờ áp dụng migration và kiểm chứng. Thiết kế đã chốt là **auto-import, không có bước preview/xác nhận thủ công**:
+Pipelines nhập khách hàng có API, parser, worker, UI và scanner. Readiness kiểm tra migration schema (cột `failureDetailsExpiresAt`), temp storage, ClamAV, queue và worker trước khi nhận upload. Không suy ra readiness của môi trường chạy từ mã nguồn. Thiết kế đã chốt là **auto-import, không có bước preview/xác nhận thủ công**:
 
 - chỉ nhận CSV/XLSX ≤20 MB; từ chối XLS/XLSM, MIME/chữ ký không khớp, workbook mã hoá hoặc vượt resource cap;
 - quét ClamAV `INSTREAM` trước khi parse; thiếu scanner/queue/worker thì readiness trả `BLOCKED` và upload bị từ chối;
@@ -235,7 +236,7 @@ P0-4 đã có code đầy đủ (API, parser, worker, UI, scanner) và đã nghi
 - chi tiết lỗi chỉ giữ số dòng + mã lỗi đã whitelist trong 30 ngày; batch terminal xoá tệp tạm, mapping, sheet và các count tổng (`totalRows`/`validRows`/`skippedRows`), audit chỉ ghi counts;
 - retry ở trạng thái `COMMITTING` chỉ hoàn tất cleanup/finalization, không import lại.
 
-Scanner/quarantine, retention/legal hold, quyền xoá và cấu hình volume dùng chung vẫn là release gate; readiness giữ `BLOCKED` cho tới khi migration partial-row được áp dụng trên môi trường đích.
+Các yêu cầu production về scanner/quarantine, retention/legal hold, quyền xoá và cấu hình storage cần được xác nhận riêng theo `docs/REQUIRES.md`.
 
 ### 7.3. Chat
 
@@ -271,7 +272,7 @@ Các biến quan trọng gồm:
 - `AUTH_REFRESH_TOKEN_TTL_DAYS`;
 - `WORKER_CONCURRENCY`;
 - `CONTRACT_DOCUMENT_DIRECTORY`;
-- contract attachments are stored as `Assets/contacts/{contractId}-{originalFileName}`; legacy files in `Assets/contracts` remain readable;
+- Contract documents use private local storage at `data/storage/contracts-docs` by default or configured S3-compatible storage; legacy files under `src/Assets/contacts`, `src/Assets/contracts` and `/tmp/contracts` remain readable;
 - `MINIO_ENDPOINT`, `MINIO_ACCESS_KEY`, `MINIO_SECRET_KEY`, `MINIO_BUCKET`;
 - bootstrap admin credentials;
 - backup encryption key.
@@ -302,10 +303,10 @@ Docker production được thiết kế theo mô hình migration one-shot trư�
 
 ## 10. Kiểm thử và bằng chứng hiện tại
 
-Mức hiện tại cần được đọc theo source/tree và kết quả kiểm tra đã ghi trong tài liệu repository, không phải global production readiness:
+Mã nguồn và ghi nhận kiểm thử được mô tả dưới đây không chứng nhận production readiness:
 
 - API, web và Prisma foundation đã có cấu trúc build/typecheck.
-- P0-1 có schema auth/RBAC/audit, auth session và API quản trị; role hệ thống `MANAGE` không cấp quyền chức năng mặc định. Với `.env.dev`, đã xác nhận hai migration dọn grants `MANAGE` cùng đủ 30 migration đang up to date; production chưa kiểm tra. P1000 trước đó do chạy Prisma host không nạp `.env.dev` và dùng URL fallback.
+- P0-1 có schema auth/RBAC/audit, auth session và API quản trị; role hệ thống `MANAGE` không cấp quyền chức năng mặc định. Các ghi nhận database từ năm 2026 chỉ có giá trị lịch sử, không xác nhận trạng thái môi trường hiện tại.
 - P0-2 có customer/loan/contract code, migration và tests trong môi trường cô lập; hồ sơ khách hàng có thêm các trường tùy chọn CCCD, địa chỉ, quê quán, giới tính và nơi cấp. Migration hồ sơ đã được áp dụng và xác minh trên PostgreSQL test.
 - P0-3 có plan/task/result/verification/KPI API, migration và UI `/plans`, `/plans/catalog`, `/tasks`; upload/download evidence và xóa attachment bởi ADMIN toàn cục đã có code.
 - P0-4 có API import (readiness/upload/history/detail), parser CSV/XLSX, ClamAV `INSTREAM`, worker `customer-import.process`, import atomic, migration batch/row và UI `/customers/import`.
@@ -313,7 +314,7 @@ Mức hiện tại cần được đọc theo source/tree và kết quả kiểm
 - Có unit test backup crypto với synthetic payload.
 - Có các route staff đã được probe theo kích thước desktop và 375px trong các lượt kiểm tra ghi nhận.
 
-Đối chiếu và kiểm tra 2026-11-23: cả migration partial-row P0-4 và migration hồ sơ khách hàng đã áp dụng trên PostgreSQL test cô lập. 5 cột hồ sơ mới và cột retention/terminal constraint đã xác minh. Integration mixed-row đạt: 1 dòng hợp lệ, 1 dòng trùng, 1 dòng sai. 4 API suite tập trung/37 test đạt. Kiểm tra migration status ngày 2026-12-04 với `.env.dev` xác nhận 30/30 migration đã áp dụng trên database development; production chưa được migrate hoặc kiểm chứng với dữ liệu thật.
+Ghi chú lịch sử: một số migration và luồng import từng được kiểm tra trên database test cô lập trong năm 2026. Kết quả đó không xác nhận trạng thái database/runtime hiện tại.
 
 Các chức năng/kiểm tra còn cần runtime evidence độc lập:
 
@@ -323,9 +324,8 @@ Các chức năng/kiểm tra còn cần runtime evidence độc lập:
 - RPO/RTO;
 - scanner/quarantine;
 - retention/legal hold;
-- xác nhận hoàn tất hợp đồng bằng OTP, hiện không có endpoint CUSTOMER;
-- áp dụng migration partial-row và integration mixed-row cho import;
-- dashboard/report đầy đủ;
+- trạng thái migration production, backup/restore, scanner/quarantine, retention/legal hold và ma trận bảo mật cần được xác minh trên môi trường đích;
+- UI end-to-end và đối chiếu báo cáo/dashboard với dữ liệu runtime;
 - CI/CD pipeline;
 - dependency/container vulnerability scan hiện hành;
 - testing production-readiness security matrix.
@@ -336,9 +336,9 @@ Các chức năng/kiểm tra còn cần runtime evidence độc lập:
 - P0-1: auth, RBAC, organization, branch, grant và audit foundation đã có.
 - P0-2: backend và UI customer/loan/contract đang triển khai ở mức lát cắt baseline; một số chính sách tài chính và grant production vẫn mở.
 - P0-3: kế hoạch/task/kết quả/xác minh/KPI và UI liên quan đã có code/migration trong phạm vi code hiện tại.
-- P0-4: pipeline import nền và partial-row đã nghiệm thu trên stack test cô lập; migration partial-row/hồ sơ đã áp dụng trên DB test, readiness `READY` khi schema đích có cột retention.
+- P0-4: pipeline import nền có API, parser, worker, scanner và UI; readiness runtime xác minh schema, temp storage, ClamAV, queue và worker.
 - P0-5: chat realtime đã bị bỏ khỏi kế hoạch hiện tại — không triển khai socket gateway, model, route hay UI.
-- P0-6: web staff đã có 21 route, gồm khách hàng/trạng thái/import, hợp đồng/sản phẩm, kế hoạch/task/lịch, nhật ký, báo cáo, nhân viên/chi nhánh/vai trò và các dialog mobile; sidebar/route lọc theo permission và scope. Dashboard tổng quan còn thiếu. CUSTOMER login/PWA đã bị loại khỏi phạm vi.
+- Web staff hiện có 24 route page, gồm dashboard, khách hàng/trạng thái/import, hợp đồng/sản phẩm, kế hoạch/task/lịch, nhật ký, báo cáo khách hàng/kế hoạch/khoản vay/công việc/tổng quan, nhân viên/chi nhánh/vai trò; sidebar/route lọc theo permission và scope. CUSTOMER login/PWA đã bị loại khỏi phạm vi.
 
 Các tài liệu tham khảo chính:
 

@@ -6,7 +6,7 @@ import { correlationIdMiddleware } from './common/correlation-id.middleware.js';
 import { RuntimeConfigService } from './runtime-config/runtime-config.service.js';
 
 async function bootstrap(): Promise<void> {
-  const app = await NestFactory.create(AppModule, { bufferLogs: true });
+  const app = await NestFactory.create(AppModule, { bufferLogs: true, rawBody: true });
   const allowedWebOrigins = (process.env.WEB_ORIGINS ?? 'http://localhost:3000,http://127.0.0.1:3000')
     .split(',').map((origin) => origin.trim()).filter(Boolean);
   app.enableCors({ origin: allowedWebOrigins, credentials: true });

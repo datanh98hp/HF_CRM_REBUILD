@@ -8,5 +8,6 @@ import { ContractDocumentStorageService } from './contract-document-storage.serv
   imports: [CustomerImportFilesModule],
   controllers: [CustomersController],
   providers: [CustomersService, ContractDocumentStorageService],
+  exports: [CustomersService],
 })
 export class CustomersModule {}

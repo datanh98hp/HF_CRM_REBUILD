@@ -2,9 +2,9 @@
 
 Finance CRM is planned as a modular monolith: NestJS REST API, Next.js staff web client, PostgreSQL as the business source of truth through Prisma, and Redis for background queue transport/cache.
 
-## Implementation snapshot — last reconciled 2026-12-04
+## Current implementation overview
 
-The following implementation details are a historical snapshot reconciled on 2026-12-04, not a verification of the repository or runtime on the current date. P0-0 provides the Prisma/PostgreSQL client foundation, Redis/BullMQ queue and worker lifecycle, validated runtime configuration, and operational probes. P0-1 provides staff authentication and scoped organization/access-control APIs, with staff web screens for users, branches and roles. The system `MANAGE` role no longer receives default functional permissions; the two grants migrations were confirmed applied on the development database when checked with `.env.dev` (30/30 migrations up to date). Production migration status was unverified. The earlier P1000 came from running Prisma on the host without loading `.env.dev`, so it used the local fallback URL. P0-2 provides customer, assignment, care history, loan product/formula, loan request/contract and document workflows. Customer profiles include optional CCCD, address, place of origin, sex and place of issue fields; the migration was applied and verified on the isolated test database. P0-3 includes scoped plan/task APIs, immutable result revisions, audited verification decisions, verified-only KPI aggregation, and a task/KPI/calendar workspace. Task evidence supports upload and download through scanned private storage; global ADMIN can delete attachments with audit. Production storage/scanner validation remained open. P0-4 provides the background customer import pipeline (CSV/XLSX upload, local temp storage, ClamAV scan, worker parsing, atomic dedupe/import, file cleanup, count-only audit) with a staff UI at `/customers/import`. P0-5 (realtime chat) was skipped from the active implementation plan. P0-6 was in active implementation with 21 staff route pages, including customer status management, audit, reports and task calendar. The sidebar and routes were gated by effective permissions and scope; the API remained the security boundary. Recent work also added mobile detail dialogs, scoped branch/user lists, session-expiry logout, shared contract-status styling, normalized currency formatting, and manager notifications stored in PostgreSQL and delivered to connected clients over SSE. CUSTOMER role login, mock tokens, customer-facing APIs and PWA were out of scope. The dashboard remained incomplete. CI pipeline work was excluded. See [docs/REQUIRES.md](docs/REQUIRES.md) for the consolidated requirements and recorded implementation limitations.
+The repository currently contains a staff CRM with a NestJS REST API, Next.js web app, PostgreSQL/Prisma persistence, Redis/BullMQ background jobs, customer import, plans/tasks/KPI, dashboard, reports, notifications over SSE, and loan products, requests and contracts. The web app has 24 route pages under `apps/web/src/app`. Customer import is an automatic background pipeline and requires its database schema, local temporary storage, ClamAV, queue and worker to be ready. This describes code structure only; it does not certify any database environment or production deployment.
 
 ## Requirements accepted so far
 
@@ -24,7 +24,7 @@ The following implementation details are a historical snapshot reconciled on 202
 
 ## Prerequisites
 
-- Node.js 24 LTS (the installed Node.js 24.22.2 meets this prerequisite).
+- Node.js 24 LTS.
 - npm.
 - Bash (Git Bash on Windows).
 - Docker Desktop or another Docker Compose implementation for local PostgreSQL and Redis.
@@ -167,4 +167,4 @@ Both scripts select the Compose project for each environment (`hf_crm`, `hf-crm-
 
 If API suites fail to load with missing modules (`exceljs`, `unzipper`, `@aws-sdk/client-s3`) or a stale Prisma Client, run `npm install` and `npm run db:generate` (or run the checks inside the toolbox container) before retrying.
 
-No production-readiness claim is made by this scaffold. See `AGENT.md`, the Phase 0 decision log, and P0 stage plans for required controls, gates and remaining configuration.
+No production-readiness claim is made by this repository. See `AGENT.md` and `docs/REQUIRES.md` for requirements, controls and remaining decisions.

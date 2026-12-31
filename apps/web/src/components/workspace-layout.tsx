@@ -6,7 +6,7 @@ import { AppShell } from '@/components/app-shell';
 import { useCrmSession } from '@/components/crm-session';
 import type { PermissionScope } from '@/components/crm-session';
 
-type Section = 'dashboard' | 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-tasks' | 'report-summary' | 'report-loans' | null;
+type Section = 'dashboard' | 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'webhooks' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-tasks' | 'report-summary' | 'report-loans' | null;
 const sectionPaths: Record<Exclude<Section, null>, string> = {
   customers: '/customers',
   dashboard: '/dashboard',
@@ -19,6 +19,7 @@ const sectionPaths: Record<Exclude<Section, null>, string> = {
   branches: '/branches',
   roles: '/roles',
   audit: '/audit',
+  webhooks: '/webhooks',
   plans: '/plans',
   catalog: '/plans/catalog',
   tasks: '/tasks',
@@ -83,6 +84,7 @@ export function WorkspaceLayout({
       canReadBranches={can('branches.read')}
       canReadRoles={can('roles.read', 'ALL')}
       canReadAudit={can('audit.read')}
+      canReadWebhooks={can('webhooks.read') || can('roles.manage')}
       canReadCustomers={can('customers.read')}
       canImportCustomers={can('customers.import', 'BRANCH') || can('customers.import', 'ALL')}
       canManageCustomerStatuses={Boolean(

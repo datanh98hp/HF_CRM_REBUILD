@@ -14,6 +14,7 @@ export interface ActorRequest {
   headers: Record<string, string | string[] | undefined>;
   params: Record<string, string | undefined>;
   body?: unknown;
+  rawBody?: Buffer;
   ip?: string;
 }
 

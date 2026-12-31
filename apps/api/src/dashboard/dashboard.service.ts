@@ -158,7 +158,7 @@ export class DashboardService {
       recentLoanRequests: recentLoanRequests.map((item) => ({
         id: item.id, topic: item.topic, notes: item.notes, status: item.status, source: item.source,
         requestedAmount: item.requestedAmount?.toString() ?? null, requestedTermMonths: item.requestedTermMonths,
-        createdAt: item.createdAt.toISOString(), customerName: item.customer.fullName,
+        createdAt: item.createdAt.toISOString(), customerName: item.customer?.fullName ?? null,
         productName: item.product?.name ?? null, branchName: item.branch.name,
       })),
       customerStatuses: definitions.map((item) => ({ ...item, count: counts.get(item.code) ?? 0 })),

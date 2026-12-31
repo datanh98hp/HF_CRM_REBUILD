@@ -1091,12 +1091,14 @@ export class CustomersService {
     let total = 0;
     const manageAccessByCustomer = new Map<string, Promise<boolean>>();
     const branchManagerById = new Map<string, Promise<boolean>>();
-    const canManageStatus = (customer: CustomerAccessRecord) => {
-      let access = manageAccessByCustomer.get(customer.id);
+    const canManageStatus = (customer: CustomerAccessRecord | null, branchId: string) => {
+      const resourceKey = customer?.id ?? `branch:${branchId}`;
+      let access = manageAccessByCustomer.get(resourceKey);
       if (!access) {
         access = (async () => {
           if (!hasManagePermission) return false;
           if (hasGlobalManage) return true;
+          if (!customer) return this.access.hasPermission(actor.id, 'loan-requests.manage', AccessScope.BRANCH, branchId);
           if (hasManagedBranches) {
             let isBranchManager = branchManagerById.get(customer.branchId);
             if (!isBranchManager) {
@@ -1107,7 +1109,7 @@ export class CustomersService {
           }
           return this.canAccessCustomer(actor, 'loan-requests.manage', customer);
         })();
-        manageAccessByCustomer.set(customer.id, access);
+        manageAccessByCustomer.set(resourceKey, access);
       }
       return access;
     };
@@ -1121,10 +1123,10 @@ export class CustomersService {
       for (const row of rows) {
         items.push({
           ...this.serializeLoanRequest(row),
-          customerName: row.customer.fullName,
-          customerPhone: row.customer.phone,
+          customerName: row.customer?.fullName ?? null,
+          customerPhone: row.customer?.phone ?? null,
           productName: row.product?.name ?? null,
-          canManageStatus: await canManageStatus(row.customer),
+          canManageStatus: await canManageStatus(row.customer, row.branchId),
         });
       }
     } else {
@@ -1142,20 +1144,23 @@ export class CustomersService {
         if (rows.length === 0) break;
 
         for (const row of rows) {
-          let canRead = accessibleCustomers.get(row.customerId);
+          const resourceKey = row.customerId ?? `branch:${row.branchId}`;
+          let canRead = accessibleCustomers.get(resourceKey);
           if (canRead === undefined) {
-            canRead = await this.canReadLoanRequest(actor, row.customer);
-            accessibleCustomers.set(row.customerId, canRead);
+            canRead = row.customer
+              ? await this.canReadLoanRequest(actor, row.customer)
+              : await this.access.hasPermission(actor.id, 'loan-requests.read', AccessScope.BRANCH, row.branchId);
+            accessibleCustomers.set(resourceKey, canRead);
           }
           if (!canRead) continue;
 
           if (total >= offset && total < pageEnd) {
             items.push({
               ...this.serializeLoanRequest(row),
-              customerName: row.customer.fullName,
-              customerPhone: row.customer.phone,
+              customerName: row.customer?.fullName ?? null,
+              customerPhone: row.customer?.phone ?? null,
               productName: row.product?.name ?? null,
-              canManageStatus: await canManageStatus(row.customer),
+              canManageStatus: await canManageStatus(row.customer, row.branchId),
             });
           }
           total += 1;
@@ -1537,13 +1542,16 @@ export class CustomersService {
 
   async createLoanRequest(actor: ActorContext, dto: CreateLoanRequestDto, request?: ActorRequest) {
     this.assertStaff(actor);
-    const customer = await this.customerOrThrow(dto.customerId);
-    await this.assertCustomerAccess(actor, 'loan-requests.manage', customer);
+    const customer = dto.customerId ? await this.customerOrThrow(dto.customerId) : null;
+    const branchId = customer?.branchId ?? dto.branchId;
+    if (!branchId) throw new BadRequestException({ code: 'LOAN_REQUEST_BRANCH_REQUIRED' });
+    if (customer) await this.assertCustomerAccess(actor, 'loan-requests.manage', customer);
+    else await this.access.assertPermission(actor.id, 'loan-requests.manage', undefined, branchId);
     const product = dto.productId ? await this.loanProductOrThrow(dto.productId) : null;
     if (product) {
       await this.assertLoanProductAccess(actor, 'loan-products.read', product);
       if (product.status !== LoanProductStatus.ACTIVE) throw new ConflictException({ code: 'LOAN_PRODUCT_NOT_ACTIVE' });
-      if (product.branchId && product.branchId !== customer.branchId) throw new NotFoundException({ code: 'LOAN_PRODUCT_NOT_FOUND' });
+      if (product.branchId && product.branchId !== branchId) throw new NotFoundException({ code: 'LOAN_PRODUCT_NOT_FOUND' });
       if (dto.requestedAmount === undefined || dto.requestedTermMonths === undefined) {
         throw new BadRequestException({ code: 'LOAN_PRODUCT_REQUEST_INPUT_REQUIRED' });
       }
@@ -1560,7 +1568,7 @@ export class CustomersService {
     return this.prisma.$transaction(async (tx) => {
       const loanRequest = await tx.loanRequest.create({
         data: {
-          customerId: customer.id, branchId: customer.branchId,
+          customerId: customer?.id ?? null, branchId,
           productId: product?.id,
           requestedAmount: dto.requestedAmount === undefined ? undefined : new Prisma.Decimal(dto.requestedAmount),
           requestedTermMonths: dto.requestedTermMonths,
@@ -1570,8 +1578,8 @@ export class CustomersService {
         },
       });
       await this.audit.write(tx, {
-        actor, action: 'loan_request.created', targetType: 'loan_request', targetId: loanRequest.id, branchId: customer.branchId,
-        afterState: { source: loanRequest.source, customerId: customer.id }, requestId: requestId(request),
+        actor, action: 'loan_request.created', targetType: 'loan_request', targetId: loanRequest.id, branchId,
+        afterState: { source: loanRequest.source, customerId: customer?.id ?? null }, requestId: requestId(request),
       });
       return this.serializeLoanRequest(loanRequest);
     });
@@ -1581,7 +1589,8 @@ export class CustomersService {
     this.assertStaff(actor);
     const row = await this.prisma.loanRequest.findUnique({ where: { id: loanRequestId }, include: { customer: { include: { assignments: { where: { endedAt: null } } } } } });
     if (!row) throw new NotFoundException({ code: 'LOAN_REQUEST_NOT_FOUND' });
-    await this.assertCustomerAccess(actor, 'loan-requests.manage', row.customer);
+    if (row.customer) await this.assertCustomerAccess(actor, 'loan-requests.manage', row.customer);
+    else await this.access.assertPermission(actor.id, 'loan-requests.manage', undefined, row.branchId);
     return this.prisma.$transaction(async (tx) => {
       const updated = await tx.loanRequest.update({ where: { id: row.id }, data: { status: dto.status } });
       await this.audit.write(tx, {
@@ -3077,7 +3086,7 @@ export class CustomersService {
     };
   }
 
-  private serializeLoanRequest(row: { id: string; customerId: string; branchId: string; productId: string | null; requestedAmount: Prisma.Decimal | null; requestedTermMonths: number | null; source: LoanRequestSource; topic: string; notes: string | null; status: string; createdAt: Date; updatedAt: Date }) {
+  private serializeLoanRequest(row: { id: string; customerId: string | null; branchId: string; productId: string | null; requestedAmount: Prisma.Decimal | null; requestedTermMonths: number | null; source: LoanRequestSource; topic: string; notes: string | null; status: string; createdAt: Date; updatedAt: Date }) {
     return {
       id: row.id,
       customerId: row.customerId,

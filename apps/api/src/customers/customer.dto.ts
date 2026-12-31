@@ -160,8 +160,11 @@ export class ResolveDuplicateDto {
 }
 
 export class CreateLoanRequestDto {
-  @IsUUID()
-  customerId!: string;
+  @IsOptional() @IsUUID()
+  customerId?: string;
+
+  @IsOptional() @IsUUID()
+  branchId?: string;
 
   @IsOptional() @IsUUID()
   productId?: string;

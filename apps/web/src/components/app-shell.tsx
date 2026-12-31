@@ -23,6 +23,7 @@ import {
   Tags,
   UserRound,
   UsersRound,
+  Webhook,
   X,
   type LucideIcon,
 } from 'lucide-react';
@@ -30,7 +31,7 @@ import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
 import { NotificationCenter } from '@/components/notification-center';
 
-type AccessSection = 'dashboard' | 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-tasks' | 'report-summary' | 'report-loans' | null;
+type AccessSection = 'dashboard' | 'customers' | 'customer-import' | 'customer-statuses' | 'products' | 'contracts' | 'loan-requests' | 'users' | 'branches' | 'roles' | 'audit' | 'webhooks' | 'plans' | 'catalog' | 'tasks' | 'task-calendar' | 'report-customers' | 'report-plans' | 'report-tasks' | 'report-summary' | 'report-loans' | null;
 type ShellProps = {
   children: ReactNode;
   activeSection: AccessSection;
@@ -41,6 +42,7 @@ type ShellProps = {
   canReadBranches: boolean;
   canReadRoles: boolean;
   canReadAudit: boolean;
+  canReadWebhooks: boolean;
   canReadCustomers: boolean;
   canImportCustomers: boolean;
   canManageCustomerStatuses: boolean;
@@ -80,6 +82,7 @@ export function AppShell({
   canReadBranches,
   canReadRoles,
   canReadAudit,
+  canReadWebhooks,
   canReadCustomers,
   canImportCustomers,
   canManageCustomerStatuses,
@@ -169,6 +172,7 @@ export function AppShell({
         ...(canReadBranches ? [{ key: 'branches', label: 'Chi nhánh', icon: Building2, section: 'branches' as const }] : []),
         ...(canReadRoles ? [{ key: 'roles', label: 'Vai trò & quyền', icon: ShieldCheck, section: 'roles' as const }] : []),
         ...(canReadAudit ? [{ key: 'audit', label: 'Nhật ký hệ thống', icon: ScrollText, section: 'audit' as const }] : []),
+        ...(canReadWebhooks ? [{ key: 'webhooks', label: 'Webhook', icon: Webhook, section: 'webhooks' as const }] : []),
         ...(canManageCustomerStatuses ? [{ key: 'customer-statuses', label: 'Quản lý trạng thái khách hàng', icon: GitBranch, section: 'customer-statuses' as const }] : []),
       ],
     },
@@ -203,6 +207,8 @@ export function AppShell({
           ? 'Vai trò & quyền'
           : activeSection === 'audit'
             ? 'Nhật ký hệ thống'
+          : activeSection === 'webhooks'
+            ? 'Webhook đầu vào'
           : activeSection === 'plans'
             ? 'Kế hoạch'
           : activeSection === 'catalog'

@@ -1448,6 +1448,45 @@
 .dashboard-spin { animation: dashboard-spin 1s linear infinite; }
 @keyframes dashboard-spin { to { transform: rotate(360deg); } }
 
+.webhook-filter-grid { display: grid; grid-template-columns: minmax(230px, 2fr) repeat(4, minmax(135px, 1fr)) auto auto; align-items: end; gap: 10px; margin: 14px 0 18px; }
+.webhook-filter-grid > button { white-space: nowrap; }
+.webhook-filter-field { display: grid; min-width: 0; gap: 5px; color: var(--muted-foreground); font-size: 12px; font-weight: 600; }
+.webhook-create-form { grid-template-columns: minmax(240px, 1fr) minmax(200px, 0.7fr) auto; align-items: end; }
+.webhook-create-form > h2 { grid-column: 1 / -1; margin: 0; }
+.webhook-config-section .section-heading { align-items: center; margin-bottom: 12px; }
+.webhook-config-section .section-heading p { margin: 3px 0 0; font-size: 12px; }
+.webhook-count { flex: 0 0 auto; border-radius: 999px; background: var(--muted); padding: 4px 10px; color: var(--muted-foreground); font-size: 12px; font-weight: 600; }
+.webhook-pagination { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; border-top: 1px solid var(--border); padding: 12px 4px 0; }
+.webhook-pagination-summary { margin: 0; color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.webhook-pagination-controls, .webhook-page-nav, .webhook-page-jump { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.webhook-page-nav { gap: 4px; }
+.webhook-page-count { min-width: 72px; text-align: center; color: var(--muted-foreground); font-size: 12px; font-variant-numeric: tabular-nums; }
+.webhook-key-cell { min-width: 190px; }
+.webhook-key-cell > code { display: inline-block; max-width: 250px; overflow-wrap: anywhere; vertical-align: middle; }
+.webhook-key-cell > button { margin-left: 4px; vertical-align: middle; }
+.webhook-config-link { border: 0; padding: 0; background: transparent; color: var(--foreground); font: inherit; font-weight: 650; text-align: left; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.webhook-guide { max-height: min(70vh, 720px); overflow-y: auto; }
+.webhook-guide h3 { margin: 16px 0 6px; font-size: 14px; }
+.webhook-guide pre { overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--muted); font-size: 12px; }
+.webhook-error-list { display: grid; gap: 7px; }
+.webhook-error-list > div { display: grid; grid-template-columns: minmax(190px, 1fr) 2fr; gap: 10px; border-bottom: 1px solid var(--border); padding: 7px 0; }
+.webhook-origin { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 14px; }
+.webhook-origin > div { min-width: 0; border: 1px solid var(--border); border-radius: 8px; padding: 9px 11px; }
+.webhook-origin dt { color: var(--muted-foreground); font-size: 11px; font-weight: 600; }
+.webhook-origin dd { margin: 3px 0 0; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+
+@media (max-width: 1100px) {
+  .webhook-filter-grid { grid-template-columns: repeat(3, minmax(145px, 1fr)); }
+}
+@media (max-width: 650px) {
+  .webhook-filter-grid { grid-template-columns: minmax(0, 1fr); }
+  .webhook-create-form { grid-template-columns: minmax(0, 1fr); }
+  .webhook-pagination { align-items: stretch; }
+  .webhook-pagination-controls { justify-content: space-between; }
+  .webhook-page-jump { order: 1; }
+  .webhook-origin { grid-template-columns: minmax(0, 1fr); }
+}
+
 @media (max-width: 850px) {
   .dashboard-stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dashboard-main-grid, .dashboard-work-grid { grid-template-columns: 1fr; }

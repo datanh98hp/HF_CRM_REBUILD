@@ -5,11 +5,14 @@ import { redisConnectionOptions } from '../background-queue/redis-connection.js'
 import { CustomerImportWorkerService } from '../customer-imports/customer-import-worker.service.js';
 import { TaskEvidenceRetentionService } from '../plans/task-evidence-retention.service.js';
 import { RuntimeConfigService } from '../runtime-config/runtime-config.service.js';
+import { WebhooksService } from '../webhooks/webhooks.service.js';
+import { WEBHOOK_PROCESSING_RATE_MAX, WEBHOOK_PROCESSING_RATE_WINDOW_MS, WEBHOOK_QUEUE_NAME } from '../webhooks/webhook-queue.constants.js';
 
 @Injectable()
 export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(WorkerRuntimeService.name);
   private worker: Worker | undefined;
+  private webhookWorker: Worker | undefined;
   private failureDetailsCleanupTimer: NodeJS.Timeout | undefined;
   private taskEvidenceCleanupTimer: NodeJS.Timeout | undefined;
 
@@ -17,6 +20,7 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
     private readonly config: RuntimeConfigService,
     private readonly customerImports: CustomerImportWorkerService,
     private readonly taskEvidenceRetention: TaskEvidenceRetentionService,
+    private readonly webhooks: WebhooksService,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -40,7 +44,30 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
       );
     });
 
+    this.webhookWorker = new Worker(
+      WEBHOOK_QUEUE_NAME,
+      async (job: Job<Record<string, unknown>>) => {
+        if (job.name !== 'webhook.process' || typeof job.data.callId !== 'string') {
+          throw new UnrecoverableError('Webhook job metadata is invalid');
+        }
+        await this.webhooks.processQueuedCall(job.data.callId);
+        return { status: 'processed' };
+      },
+      {
+        connection: redisConnectionOptions(this.config.value.redisUrl, null),
+        concurrency: WEBHOOK_PROCESSING_RATE_MAX,
+        limiter: { max: WEBHOOK_PROCESSING_RATE_MAX, duration: WEBHOOK_PROCESSING_RATE_WINDOW_MS },
+      },
+    );
+    this.webhookWorker.on('error', (error: Error) => {
+      this.logger.error('Webhook worker encountered an error', error.name);
+    });
+    this.webhookWorker.on('failed', (job, error: Error) => {
+      this.logger.error(`Webhook job failed (id=${job?.id ?? 'unknown'})`, error.name);
+    });
+
     await this.worker.waitUntilReady();
+    await this.webhookWorker.waitUntilReady();
     await this.cleanupExpiredFailureDetails();
     await this.cleanupExpiredTaskEvidence();
     this.failureDetailsCleanupTimer = setInterval(() => {
@@ -57,6 +84,7 @@ export class WorkerRuntimeService implements OnModuleInit, OnModuleDestroy {
     if (this.failureDetailsCleanupTimer) clearInterval(this.failureDetailsCleanupTimer);
     if (this.taskEvidenceCleanupTimer) clearInterval(this.taskEvidenceCleanupTimer);
     await this.worker?.close();
+    await this.webhookWorker?.close();
   }
 
   private async process(job: Job<Record<string, unknown>>): Promise<{ status: string }> {

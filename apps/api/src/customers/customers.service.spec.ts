@@ -571,6 +571,7 @@ describe('CustomersService contract approval', () => {
 
   it('sorts customers by latest status update, then latest assignment before pagination', async () => {
     access.hasPermission.mockResolvedValue(true);
+    prisma.userRoleGrant.findFirst.mockResolvedValue(null);
     const rows = [
       { id: 'later-status', statusAt: '2026-12-03T00:00:00.000Z', assignedAt: '2026-12-01T00:00:00.000Z' },
       { id: 'earlier-status-later-assignment', statusAt: '2026-12-01T00:00:00.000Z', assignedAt: '2026-12-03T00:00:00.000Z' },

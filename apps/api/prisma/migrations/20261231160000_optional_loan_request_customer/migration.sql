@@ -1,0 +1,1 @@
+ALTER TABLE "LoanRequest" ALTER COLUMN "customerId" DROP NOT NULL;

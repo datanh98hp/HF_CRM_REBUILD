@@ -15,9 +15,9 @@ import { useApiMutationVersion } from '@/hooks/use-api-mutation-version';
 
 type LoanRequest = {
   id: string;
-  customerId: string;
-  customerName: string;
-  customerPhone: string;
+  customerId: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
   productId: string | null;
   productName: string | null;
   requestedAmount: string | null;
@@ -301,7 +301,7 @@ function LoanRequestsWorkspace({
                 <article key={item.id} className="flex min-w-0 flex-col rounded-xl border border-slate-200 bg-white p-4">
                   <div className="min-w-0">
                     <div className="flex min-w-0 items-center justify-between gap-2">
-                      <h3 className="min-w-0 truncate text-sm font-semibold text-slate-900" title={item.customerName}>{item.customerName || 'Khách hàng'}</h3>
+                      <h3 className="min-w-0 truncate text-sm font-semibold text-slate-900" title={item.customerName ?? ''}>{item.customerName || 'Chưa gắn khách hàng'}</h3>
                       {canManage && item.canManageStatus ? (
                         <Select
                           value={item.status}
@@ -356,7 +356,7 @@ function LoanRequestsWorkspace({
                       </div>
                       <div className="min-w-0">
                         <dt className="text-slate-500">Điện thoại</dt>
-                        <dd className="mt-0.5 truncate text-slate-800" title={maskCustomerPhone ? MASKED_CUSTOMER_PHONE : item.customerPhone}>{maskCustomerPhone ? MASKED_CUSTOMER_PHONE : item.customerPhone || '—'}</dd>
+                        <dd className="mt-0.5 truncate text-slate-800" title={maskCustomerPhone ? MASKED_CUSTOMER_PHONE : item.customerPhone ?? ''}>{maskCustomerPhone ? MASKED_CUSTOMER_PHONE : item.customerPhone || '—'}</dd>
                       </div>
                     </dl>
                   </div>

@@ -16,7 +16,8 @@ import {
 import { AccessControlService } from './access-control.service.js';
 
 interface PermissionMetadata {
-  key: string;
+  key?: string;
+  keys?: string[];
   scope?: import('../generated/prisma/client.js').AccessScope;
 }
 
@@ -49,6 +50,17 @@ export class PermissionGuard implements CanActivate {
     }
 
     const targetBranchId = request.params.branchId;
+    if (permission.keys) {
+      await this.accessControl.assertAnyPermission(
+        request.actor.id,
+        permission.keys,
+        targetBranchId,
+      );
+      return true;
+    }
+    if (!permission.key) {
+      throw new ForbiddenException({ code: 'PERMISSION_NOT_CONFIGURED' });
+    }
     await this.accessControl.assertPermission(
       request.actor.id,
       permission.key,

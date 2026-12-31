@@ -21,7 +21,8 @@ function fail(message) {
 }
 
 function runDocker(args) {
-  const result = spawnSync('docker', args, {
+  const dockerCommand = process.platform === 'win32' ? 'docker.exe' : 'docker';
+  const result = spawnSync(dockerCommand, args, {
     cwd: repoRoot,
     encoding: 'utf8',
     windowsHide: true,
@@ -30,7 +31,7 @@ function runDocker(args) {
   if (result.status !== 0) {
     if (result.stdout) process.stderr.write(result.stdout);
     if (result.stderr) process.stderr.write(result.stderr);
-    throw new Error(`docker ${args.join(' ')} failed with exit code ${result.status ?? 'unknown'}`);
+    throw new Error(`${dockerCommand} ${args.join(' ')} failed with exit code ${result.status ?? 'unknown'}`);
   }
   return result.stdout.trim();
 }

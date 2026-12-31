@@ -50,6 +50,7 @@ export function toRolePermissionInput(permissions: readonly RolePermissionRecord
 
 export const permissionGroupLabels: Record<string, string> = {
   'access-control': 'Quản trị truy cập',
+  'system-admin': 'Quản trị hệ thống',
   advising: 'Tư vấn',
   audit: 'Nhật ký hoạt động',
   customers: 'Khách hàng',

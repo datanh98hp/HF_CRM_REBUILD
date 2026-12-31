@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useRouter } from 'next/navigation';
 import { KeyRound, MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { Menu as MenuPrimitive } from '@base-ui/react/menu';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import {
@@ -55,19 +56,6 @@ export function StaffPage() {
 
   useEffect(() => {
     setTargetUserId(new URLSearchParams(window.location.search).get('userId') ?? '');
-  }, []);
-
-  useEffect(() => {
-    function closeMenusOutside(event: PointerEvent) {
-      const target = event.target;
-      if (!(target instanceof Node)) return;
-      document.querySelectorAll<HTMLDetailsElement>('.user-actions[open]').forEach((menu) => {
-        if (!menu.contains(target)) menu.open = false;
-      });
-    }
-
-    document.addEventListener('pointerdown', closeMenusOutside);
-    return () => document.removeEventListener('pointerdown', closeMenusOutside);
   }, []);
 
   const loadUsers = useCallback(async (token: string) => {
@@ -393,31 +381,60 @@ export function StaffPage() {
                         </td>
                         <td><span className={`user-status ${user.status === 'ACTIVE' ? 'is-active' : 'is-disabled'}`}>{user.status === 'ACTIVE' ? 'Hoạt động' : 'Vô hiệu hóa'}</span></td>
                         {canManageUsers && <td>
-                          <details className="user-actions">
-                            <summary aria-label={`Thao tác với tài khoản ${user.displayName}`}><MoreHorizontal aria-hidden /></summary>
-                            <div className="user-actions-menu">
-                              <button type="button" disabled={busy} onClick={(event) => {
-                                event.currentTarget.closest('details')?.removeAttribute('open');
-                                void toggleUser(user);
-                              }}>{user.status === 'ACTIVE' ? 'Vô hiệu hóa' : 'Kích hoạt'}</button>
-                              {canDeleteUsers && <>
-                                <div className="user-actions-divider" />
-                                <button type="button" disabled={busy} onClick={(event) => {
-                                  event.currentTarget.closest('details')?.removeAttribute('open');
-                                  setError('');
-                                  setNotice('');
-                                  setResetTarget(user);
-                                }}>Đặt lại mật khẩu</button>
-                                <button className="is-danger" type="button" disabled={busy} onClick={(event) => {
-                                  event.currentTarget.closest('details')?.removeAttribute('open');
-                                  setError('');
-                                  setNotice('');
-                                  setDeleteTarget(user);
-                                  setDeleteReason('');
-                                }}>Xóa tài khoản</button>
-                              </>}
-                            </div>
-                          </details>
+                          <MenuPrimitive.Root>
+                            <MenuPrimitive.Trigger
+                              render={
+                                <Button
+                                  type="button"
+                                  variant="ghost"
+                                  size="icon"
+                                  aria-label={`Thao tác với tài khoản ${user.displayName}`}
+                                  disabled={busy}
+                                />
+                              }
+                            >
+                              <MoreHorizontal aria-hidden />
+                            </MenuPrimitive.Trigger>
+                            <MenuPrimitive.Portal>
+                              <MenuPrimitive.Positioner align="end" side="bottom" sideOffset={4}>
+                                <MenuPrimitive.Popup className="min-w-40 rounded-lg border border-line bg-popover p-1 text-popover-foreground shadow-lg outline-none">
+                                  <MenuPrimitive.Item
+                                    className="flex cursor-default items-center rounded-md px-3 py-2 text-sm outline-none data-highlighted:bg-muted"
+                                    disabled={busy}
+                                    onClick={() => void toggleUser(user)}
+                                  >
+                                    {user.status === 'ACTIVE' ? 'Vô hiệu hóa' : 'Kích hoạt'}
+                                  </MenuPrimitive.Item>
+                                  {canDeleteUsers && <>
+                                    <MenuPrimitive.Separator className="my-1 border-t border-line" />
+                                    <MenuPrimitive.Item
+                                      className="flex cursor-default items-center rounded-md px-3 py-2 text-sm outline-none data-highlighted:bg-muted"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setError('');
+                                        setNotice('');
+                                        setResetTarget(user);
+                                      }}
+                                    >
+                                      Đặt lại mật khẩu
+                                    </MenuPrimitive.Item>
+                                    <MenuPrimitive.Item
+                                      className="flex cursor-default items-center rounded-md px-3 py-2 text-sm text-rose-700 outline-none data-highlighted:bg-rose-500/10"
+                                      disabled={busy}
+                                      onClick={() => {
+                                        setError('');
+                                        setNotice('');
+                                        setDeleteTarget(user);
+                                        setDeleteReason('');
+                                      }}
+                                    >
+                                      Xóa tài khoản
+                                    </MenuPrimitive.Item>
+                                  </>}
+                                </MenuPrimitive.Popup>
+                              </MenuPrimitive.Positioner>
+                            </MenuPrimitive.Portal>
+                          </MenuPrimitive.Root>
                         </td>}
                       </tr>
                     ))}</tbody>

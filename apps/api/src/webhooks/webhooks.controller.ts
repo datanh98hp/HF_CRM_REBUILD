@@ -2,7 +2,7 @@ import { Body, Controller, Delete, Get, Headers, Param, ParseUUIDPipe, Patch, Po
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentActor } from '../common/actor-context.js';
 import type { ActorContext, ActorRequest } from '../common/actor-context.js';
-import { Public, RequirePermission } from '../common/auth-metadata.js';
+import { Public, RequireAnyPermission } from '../common/auth-metadata.js';
 import { CreateWebhookConfigDto, UpdateWebhookConfigDto, WebhookCallsQueryDto } from './webhooks.dto.js';
 import { WebhooksService } from './webhooks.service.js';
 
@@ -12,35 +12,35 @@ import { WebhooksService } from './webhooks.service.js';
 export class WebhooksController {
   constructor(private readonly webhooks: WebhooksService) {}
 
-  @RequirePermission('webhooks.manage')
+  @RequireAnyPermission('webhooks.manage', 'roles.manage')
   @Post('configs')
   createConfig(@CurrentActor() actor: ActorContext, @Body() dto: CreateWebhookConfigDto) { return this.webhooks.createConfig(actor, dto); }
 
-  @RequirePermission('webhooks.read')
+  @RequireAnyPermission('webhooks.read', 'roles.manage')
   @Get('configs')
   listConfigs(@CurrentActor() actor: ActorContext) { return this.webhooks.listConfigs(actor); }
 
-  @RequirePermission('webhooks.manage')
+  @RequireAnyPermission('webhooks.manage', 'roles.manage')
   @Patch('configs/:id')
   updateConfig(@CurrentActor() actor: ActorContext, @Param('id', ParseUUIDPipe) id: string, @Body() dto: UpdateWebhookConfigDto) { return this.webhooks.updateConfig(actor, id, dto); }
 
-  @RequirePermission('webhooks.manage')
+  @RequireAnyPermission('webhooks.manage', 'roles.manage')
   @Delete('configs/:id')
   deleteConfig(@CurrentActor() actor: ActorContext, @Param('id', ParseUUIDPipe) id: string) { return this.webhooks.deleteConfig(actor, id); }
 
-  @RequirePermission('webhooks.manage')
+  @RequireAnyPermission('webhooks.manage', 'roles.manage')
   @Get('configs/:id/api-key')
   getApiKey(@CurrentActor() actor: ActorContext, @Param('id', ParseUUIDPipe) id: string) { return this.webhooks.getApiKey(actor, id); }
 
-  @RequirePermission('webhooks.manage')
+  @RequireAnyPermission('webhooks.manage', 'roles.manage')
   @Post('configs/:id/rotate-api-key')
   rotateApiKey(@CurrentActor() actor: ActorContext, @Param('id', ParseUUIDPipe) id: string) { return this.webhooks.rotateApiKey(actor, id); }
 
-  @RequirePermission('webhooks.read')
+  @RequireAnyPermission('webhooks.read', 'roles.manage')
   @Get('calls')
   listCalls(@CurrentActor() actor: ActorContext, @Query() query: WebhookCallsQueryDto) { return this.webhooks.listCalls(actor, query); }
 
-  @RequirePermission('webhooks.read')
+  @RequireAnyPermission('webhooks.read', 'roles.manage')
   @Get('calls/:id')
   getCall(@CurrentActor() actor: ActorContext, @Param('id', ParseUUIDPipe) id: string) { return this.webhooks.getCall(actor, id); }
 

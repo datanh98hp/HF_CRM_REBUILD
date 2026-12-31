@@ -48,6 +48,17 @@ esac
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
 cd "$repo_root"
 
+if ! command -v node >/dev/null 2>&1 && command -v node.exe >/dev/null 2>&1; then
+  node() {
+    node.exe "$@"
+  }
+fi
+
+docker_command=docker
+if command -v docker.exe >/dev/null 2>&1; then
+  docker_command=docker.exe
+fi
+
 if [[ "$environment" == "prod-local" ]]; then
   env_file=".env.prod.local"
 else
@@ -75,7 +86,7 @@ else
 fi
 
 compose() {
-  docker compose "${compose_args[@]}" "$@"
+  "$docker_command" compose "${compose_args[@]}" "$@"
 }
 
 validate_compose_data() {

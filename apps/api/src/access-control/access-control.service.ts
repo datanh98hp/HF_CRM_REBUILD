@@ -76,6 +76,20 @@ export class AccessControlService {
     }
   }
 
+  async assertAnyPermission(
+    userId: string,
+    permissionKeys: readonly string[],
+    targetBranchId?: string,
+  ): Promise<void> {
+    for (const permissionKey of permissionKeys) {
+      if (await this.hasPermission(userId, permissionKey, undefined, targetBranchId)) return;
+    }
+    throw new ForbiddenException({
+      code: 'PERMISSION_DENIED',
+      message: 'You do not have permission for this action or scope',
+    });
+  }
+
   async hasDirectBranchPermission(userId: string, permissionKey: string, branchId: string): Promise<boolean> {
     const grants = await this.prisma.userRoleGrant.findMany({
       where: { userId },

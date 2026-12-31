@@ -21,6 +21,10 @@ export function RequirePermission(
   return SetMetadata(REQUIRED_PERMISSION, { key, scope });
 }
 
+export function RequireAnyPermission(...keys: string[]): MethodDecorator & ClassDecorator {
+  return SetMetadata(REQUIRED_PERMISSION, { keys });
+}
+
 export function PasswordChangeAllowed(): MethodDecorator & ClassDecorator {
   return SetMetadata(PASSWORD_CHANGE_ROUTE, true);
 }

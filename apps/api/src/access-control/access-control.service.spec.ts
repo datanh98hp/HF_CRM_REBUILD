@@ -94,4 +94,17 @@ describe('AccessControlService resource scopes', () => {
     });
     await expect(service.hasPermission(userId, 'loan-products.manage', AccessScope.BRANCH, branchId)).resolves.toBe(true);
   });
+
+  it('allows any explicitly requested permission and denies when none are granted', async () => {
+    grants = [{
+      branchId: null,
+      role: { permissions: [{ permissionKey: 'roles.manage', scope: AccessScope.ALL }] },
+    }];
+
+    await expect(service.assertAnyPermission(userId, ['webhooks.manage', 'roles.manage'])).resolves.toBeUndefined();
+
+    grants = [];
+    await expect(service.assertAnyPermission(userId, ['webhooks.manage', 'roles.manage']))
+      .rejects.toMatchObject({ response: { code: 'PERMISSION_DENIED' } });
+  });
 });
